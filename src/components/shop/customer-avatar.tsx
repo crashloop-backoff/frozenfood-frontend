@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { User, X, ZoomIn, ExternalLink, ShieldCheck } from 'lucide-react';
 import { api } from '@/lib/axios';
+import { BRAND_NAME } from '@/lib/brand';
 import { CustomerResponse } from '@/types/api';
 
 export function resolveProfileImageUrl(rawUrl?: string | null): string | null {
@@ -62,6 +63,17 @@ export default function CustomerAvatar({
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [imgError, setImgError] = useState(false);
 
+  useEffect(() => {
+    if (!isPreviewOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsPreviewOpen(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isPreviewOpen]);
+
   const isCustomerAccount =
     Boolean(user?.idUser) &&
     user?.tipeAkun !== 'ADMIN' &&
@@ -104,6 +116,11 @@ export default function CustomerAvatar({
         onClick={() => {
           if (enablePreview) setIsPreviewOpen(true);
         }}
+        aria-label={
+          enablePreview
+            ? `Lihat foto profil ${displayName}`
+            : `Foto profil ${displayName}`
+        }
         title={
           enablePreview
             ? `Klik untuk melihat foto profil ${displayName}`
@@ -148,15 +165,15 @@ export default function CustomerAvatar({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-3xl max-w-sm w-full border border-slate-200 shadow-2xl overflow-hidden"
+            className="bg-white rounded-2xl max-w-sm w-full border border-[#E6E8F0] shadow-2xl overflow-hidden"
           >
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+            <div className="px-5 py-4 border-b border-[#E6E8F0] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="font-heading text-sm font-extrabold text-slate-800">
+                <span className="font-heading text-sm font-extrabold text-[#171725]">
                   Foto Profil Pelanggan
                 </span>
                 {user.tipeAkun && (
-                  <span className="px-2 py-0.5 rounded-md bg-[#4737FF]/10 text-[#4737FF] text-[10px] font-extrabold uppercase">
+                  <span className="px-2 py-0.5 rounded-md bg-[#4737FF]/10 text-[#4737FF] text-xs font-bold uppercase">
                     {user.tipeAkun}
                   </span>
                 )}
@@ -164,14 +181,15 @@ export default function CustomerAvatar({
               <button
                 type="button"
                 onClick={() => setIsPreviewOpen(false)}
-                className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
+                aria-label="Tutup pratinjau foto profil"
+                className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#4B5068] flex items-center justify-center cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="p-6 bg-slate-50 flex flex-col items-center text-center">
-              <div className="w-60 h-60 rounded-2xl overflow-hidden border-4 border-white shadow-md bg-[#E7EFFF] flex items-center justify-center text-[#4737FF]">
+              <div className="w-full max-w-[240px] aspect-square rounded-2xl overflow-hidden border-4 border-white shadow-md bg-[#E7EFFF] flex items-center justify-center text-[#4737FF]">
                 {photoUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
@@ -184,32 +202,32 @@ export default function CustomerAvatar({
                     <span className="font-heading text-5xl font-extrabold mb-2">
                       {initials || 'U'}
                     </span>
-                    <span className="text-[11px] font-semibold text-slate-500">
+                    <span className="text-xs font-semibold text-[#5F6479]">
                       Belum ada foto profil yang diunggah
                     </span>
                   </div>
                 )}
               </div>
 
-              <h3 className="font-heading text-base font-extrabold text-slate-800 mt-4">
+              <h3 className="font-heading text-base font-extrabold text-[#171725] mt-4">
                 {displayName}
               </h3>
               {displayEmail && (
-                <p className="text-xs text-slate-500 mt-0.5">{displayEmail}</p>
+                <p className="text-xs text-[#5F6479] mt-0.5">{displayEmail}</p>
               )}
 
-              <div className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-[#159A68] text-[11px] font-bold">
+              <div className="mt-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-[#0F5132] text-xs font-bold">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Akun Terverifikasi Froznfood 2.0</span>
+                <span>Akun Terverifikasi {BRAND_NAME}</span>
               </div>
             </div>
 
-            <div className="px-5 py-3.5 bg-white border-t border-slate-100 flex items-center justify-end gap-2">
+            <div className="px-5 py-3.5 bg-white border-t border-[#E6E8F0] flex items-center justify-end gap-2">
               {showProfileLinkInModal && (
                 <Link
                   href="/profile"
                   onClick={() => setIsPreviewOpen(false)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold transition-colors"
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold transition-colors"
                 >
                   <span>Kelola / Ganti Foto</span>
                   <ExternalLink className="w-3.5 h-3.5" />
@@ -218,7 +236,7 @@ export default function CustomerAvatar({
               <button
                 type="button"
                 onClick={() => setIsPreviewOpen(false)}
-                className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#171725] text-xs font-semibold cursor-pointer"
               >
                 Tutup
               </button>

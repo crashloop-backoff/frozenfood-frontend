@@ -25,6 +25,8 @@ export interface AttachedProductInfo {
   diskonPersen?: number;
 }
 
+export type ChatSyncStatus = 'synced' | 'local_only';
+
 export interface ChatMessageItem {
   idMessage: string;
   idCustomer: string;
@@ -36,6 +38,8 @@ export interface ChatMessageItem {
   attachedProduct?: AttachedProductInfo | null;
   isRead: boolean;
   createdAt: string;
+  /** Penanda sisi klien saja (tidak dikirim ke payload backend): 'local_only' bila gagal mencapai server dan disimpan di localStorage. */
+  syncStatus?: ChatSyncStatus;
 }
 
 interface ChatUiState {
@@ -127,30 +131,96 @@ export function writeLocalMessages(messages: ChatMessageItem[]): void {
   }
 }
 
+function toServerPayload(
+  msg: ChatMessageItem
+): Omit<ChatMessageItem, 'syncStatus'> {
+  const { syncStatus: _ignored, ...clean } = msg;
+  void _ignored;
+  return clean;
+}
+
+function mergeServerAndUnsyncedLocal(
+  serverMessages: ChatMessageItem[],
+  localMessages: ChatMessageItem[],
+  customerId?: string
+): ChatMessageItem[] {
+  const normalizedServer: ChatMessageItem[] = serverMessages.map((m) => ({
+    ...m,
+    syncStatus: 'synced',
+  }));
+  const serverIds = new Set(normalizedServer.map((m) => m.idMessage));
+
+  const unsyncedLocal = localMessages.filter((m) => {
+    if (customerId && m.idCustomer !== customerId) return false;
+    return m.syncStatus === 'local_only' && !serverIds.has(m.idMessage);
+  });
+
+  if (unsyncedLocal.length === 0) return normalizedServer;
+
+  return [...normalizedServer, ...unsyncedLocal].sort((a, b) =>
+    (a.createdAt || '').localeCompare(b.createdAt || '')
+  );
+}
+
+export async function fetchCustomerMessagesWithStatus(
+  customerId: string
+): Promise<{ messages: ChatMessageItem[]; isOffline: boolean }> {
+  try {
+    const res = await api.get<ChatMessageItem[]>('/api/chats/me');
+    if (Array.isArray(res.data)) {
+      return {
+        messages: mergeServerAndUnsyncedLocal(
+          res.data,
+          readLocalMessages(),
+          customerId
+        ),
+        isOffline: false,
+      };
+    }
+  } catch (err) {
+    console.warn('[chat-store] GET /api/chats/me gagal:', err);
+  }
+
+  const localOnlyList = readLocalMessages()
+    .filter((m) => m.idCustomer === customerId)
+    .map((m) => ({
+      ...m,
+      syncStatus: m.syncStatus ?? ('local_only' as const),
+    }));
+
+  return {
+    messages: localOnlyList,
+    isOffline: true,
+  };
+}
+
 export async function fetchCustomerMessages(
   customerId: string
 ): Promise<ChatMessageItem[]> {
-  try {
-    const res = await api.get<ChatMessageItem[]>('/api/chats/me');
-    if (Array.isArray(res.data)) return res.data;
-  } catch {
-    // Fallback ke local sync jika endpoint backend belum diaktifkan
-  }
-  return readLocalMessages().filter((m) => m.idCustomer === customerId);
+  const result = await fetchCustomerMessagesWithStatus(customerId);
+  return result.messages;
 }
 
 export async function fetchAllAdminMessages(): Promise<ChatMessageItem[]> {
   try {
     const res = await api.get<ChatMessageItem[]>('/api/chats/admin/all');
-    if (Array.isArray(res.data)) return res.data;
+    if (Array.isArray(res.data)) {
+      return mergeServerAndUnsyncedLocal(res.data, readLocalMessages());
+    }
   } catch {
     // Fallback ke local sync
   }
-  return readLocalMessages();
+  return readLocalMessages().map((m) => ({
+    ...m,
+    syncStatus: m.syncStatus ?? ('local_only' as const),
+  }));
 }
 
 export async function sendChatMessage(
-  newMsg: Omit<ChatMessageItem, 'idMessage' | 'createdAt' | 'isRead'>
+  newMsg: Omit<
+    ChatMessageItem,
+    'idMessage' | 'createdAt' | 'isRead' | 'syncStatus'
+  >
 ): Promise<ChatMessageItem> {
   const created: ChatMessageItem = {
     ...newMsg,
@@ -160,17 +230,49 @@ export async function sendChatMessage(
   };
 
   try {
-    const res = await api.post<ChatMessageItem>('/api/chats/send', created);
+    const res = await api.post<ChatMessageItem>(
+      '/api/chats/send',
+      toServerPayload(created)
+    );
     if (res.data && res.data.idMessage) {
-      return res.data;
+      return { ...res.data, syncStatus: 'synced' };
     }
-  } catch {
-    // Simpan ke local sync
+  } catch (err) {
+    console.warn('[chat-store] POST /api/chats/send gagal:', err);
   }
 
+  const localFallback: ChatMessageItem = {
+    ...created,
+    syncStatus: 'local_only',
+  };
   const current = readLocalMessages();
-  writeLocalMessages([...current, created]);
-  return created;
+  writeLocalMessages([...current, localFallback]);
+  return localFallback;
+}
+
+export async function retrySyncLocalMessage(
+  message: ChatMessageItem
+): Promise<{ synced: boolean; message: ChatMessageItem }> {
+  try {
+    const res = await api.post<ChatMessageItem>(
+      '/api/chats/send',
+      toServerPayload(message)
+    );
+    if (res.data && res.data.idMessage) {
+      const remainingLocal = readLocalMessages().filter(
+        (m) => m.idMessage !== message.idMessage
+      );
+      writeLocalMessages(remainingLocal);
+      return {
+        synced: true,
+        message: { ...res.data, syncStatus: 'synced' },
+      };
+    }
+  } catch {
+    // Masih gagal menjangkau server — tetap pertahankan status local_only
+  }
+
+  return { synced: false, message };
 }
 
 export async function markCustomerMessagesRead(
@@ -178,7 +280,7 @@ export async function markCustomerMessagesRead(
   readerRole: 'CUSTOMER' | 'ADMIN'
 ): Promise<void> {
   try {
-    await api.patch(`/api/chats/read/${customerId}`, null, {
+    await api.patch(`/api/chats/read/${encodeURIComponent(customerId)}`, null, {
       params: { readerRole },
     });
   } catch {
@@ -217,6 +319,7 @@ interface AdminChatFeedState {
   hasLoadedOnce: boolean;
   error: string | null;
   refresh: (options?: { silent?: boolean }) => Promise<ChatMessageItem[]>;
+  reset: () => void;
 }
 
 function countAdminUnread(messages: ChatMessageItem[]): number {
@@ -273,6 +376,16 @@ export const useAdminChatFeedStore = create<AdminChatFeedState>((set, get) => ({
     })();
 
     return inFlightAdminFetch;
+  },
+  reset: () => {
+    inFlightAdminFetch = null;
+    set({
+      messages: [],
+      unreadCount: 0,
+      isLoading: false,
+      hasLoadedOnce: false,
+      error: null,
+    });
   },
 }));
 

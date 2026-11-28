@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   GoogleOAuthProvider,
@@ -24,8 +24,34 @@ export default function GoogleLoginButton({
   const login = useAuthStore((state) => state.login);
   const [isLoading, setIsLoading] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [buttonWidth, setButtonWidth] = useState<number>(300);
+  const containerRef = useRef<HTMLDivElement>(null);
 
   const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || '';
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const updateWidth = () => {
+      const measured = Math.floor(el.getBoundingClientRect().width);
+      if (measured > 0) {
+        const clamped = Math.max(220, Math.min(360, measured));
+        setButtonWidth((prev) => (prev === clamped ? prev : clamped));
+      }
+    };
+
+    updateWidth();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateWidth);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+
+    window.addEventListener('resize', updateWidth);
+    return () => window.removeEventListener('resize', updateWidth);
+  }, []);
 
   const reportError = (msg: string) => {
     setLocalError(msg);
@@ -39,7 +65,7 @@ export default function GoogleLoginButton({
   ) => {
     const idToken = credentialResponse.credential;
     if (!idToken) {
-      reportError('Token Google (credential) tidak ditemukan.');
+      reportError('Gagal memverifikasi akun Google. Silakan coba lagi.');
       return;
     }
 
@@ -62,7 +88,7 @@ export default function GoogleLoginButton({
     } catch (error) {
       const msg = getErrorMessage(
         error,
-        'Autentikasi Google gagal atau token tidak valid.'
+        'Gagal masuk dengan akun Google. Silakan coba lagi.'
       );
       reportError(msg);
     } finally {
@@ -73,7 +99,7 @@ export default function GoogleLoginButton({
   if (!clientId) {
     return (
       <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 text-center">
-        <code>NEXT_PUBLIC_GOOGLE_CLIENT_ID</code> belum diatur di <code>.env.local</code>.
+        Layanan masuk dengan Google sedang tidak tersedia saat ini.
       </div>
     );
   }
@@ -81,7 +107,10 @@ export default function GoogleLoginButton({
   return (
     <GoogleOAuthProvider clientId={clientId}>
       <div className="w-full space-y-2.5">
-        <div className="flex flex-col items-center justify-center w-full overflow-hidden">
+        <div
+          ref={containerRef}
+          className="flex flex-col items-center justify-center w-full overflow-hidden"
+        >
           <GoogleLogin
             onSuccess={handleGoogleSuccess}
             onError={() =>
@@ -90,13 +119,13 @@ export default function GoogleLoginButton({
             shape="pill"
             size="large"
             text="continue_with"
-            width="360"
+            width={String(buttonWidth)}
           />
         </div>
 
         {isLoading && (
-          <div className="flex items-center justify-center gap-2 text-xs text-slate-600 pt-1">
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#174634]" />
+          <div className="flex items-center justify-center gap-2 text-xs text-[#4B5068] pt-1">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#4737FF]" />
             <span>Memverifikasi akun Google...</span>
           </div>
         )}
@@ -104,7 +133,7 @@ export default function GoogleLoginButton({
         {localError && !onErrorMessage && (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-2xl border border-red-200 bg-red-50 p-3 text-xs text-red-700"
+            className="flex items-start gap-2 rounded-2xl border border-red-200 bg-red-50 p-3 text-xs text-[#B91C1C]"
           >
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{localError}</span>

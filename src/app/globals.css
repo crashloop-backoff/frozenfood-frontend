@@ -9,8 +9,10 @@
   --ff-accent-text: #c2410c;
   --ff-accent-soft: #ffedd5;
   --ff-success: #159a68;
+  --ff-success-text: #0f5132;
   --ff-warning: #d97706;
   --ff-danger: #e5484d;
+  --ff-danger-text: #b91c1c;
 
   /* Surface & Border Tokens */
   --ff-bg: #f8fafc;
@@ -79,38 +81,41 @@ body {
 }
 
 /* Heading & Paragraph Wrapping + Letter-Spacing Rules */
-.font-heading,
-.font-serif-title {
-  font-family: var(--font-jakarta), var(--font-inter), system-ui, sans-serif;
-  letter-spacing: 0em;
-  text-wrap: balance;
-}
+@layer base {
+  .font-heading,
+  .font-serif-title {
+    font-family: var(--font-jakarta), var(--font-inter), system-ui, sans-serif;
+    letter-spacing: 0em;
+    text-wrap: balance;
+  }
 
-h1,
-h2,
-h3,
-h4 {
-  text-wrap: balance;
-  letter-spacing: 0em;
-}
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+    letter-spacing: 0em;
+  }
 
-/* Negatif ringan (-0.01em s/d -0.02em) HANYA untuk judul >= 24px */
-h1,
-.text-2xl,
-.text-3xl,
-.text-4xl,
-.text-5xl,
-.ff-heading-display {
-  letter-spacing: var(--ff-tracking-display);
-}
+  /* Negatif ringan (-0.015em) HANYA untuk judul display >= 24px */
+  h1,
+  .ff-heading-display {
+    letter-spacing: var(--ff-tracking-display);
+  }
 
-/* Pastikan teks <= 14px tidak pernah terkena letter-spacing negatif */
-.text-xs,
-.text-sm,
-.text-\[12px\],
-.text-\[13px\],
-.text-\[14px\] {
-  letter-spacing: 0em;
+  /* Pastikan default teks <= 14px tidak terkena letter-spacing negatif,
+     tetap mengizinkan utility tracking-* Tailwind di @layer utilities menang */
+  .text-xs,
+  .text-sm,
+  .text-\[12px\],
+  .text-\[13px\],
+  .text-\[14px\] {
+    letter-spacing: 0em;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
 }
 
 /* Label huruf kapital kecil (eyebrow & badge) */
@@ -126,10 +131,6 @@ h1,
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: var(--ff-tracking-badge);
-}
-
-p {
-  text-wrap: pretty;
 }
 
 .ff-tabular-nums,
@@ -153,6 +154,201 @@ p {
 @media (min-width: 640px) {
   .lezzat-main {
     padding: 1.5rem 1.5rem 3rem;
+  }
+}
+
+/* ==========================================================================
+ * Varian Shell & Sidebar Khusus Admin (storefront pelanggan tidak tersentuh)
+ * Breakpoint tunggal: 64rem (1024px pada root 16px) — sama persis dengan
+ * breakpoint Tailwind `lg:` mode "Menu" pada sidebar storefront pelanggan.
+ * ========================================================================== */
+.lezzat-shell:has(> .lezzat-admin-sidebar) {
+  --ff-admin-sidebar-w: 260px;
+  --ff-admin-topbar-h: 56px;
+  flex-direction: column;
+}
+
+.lezzat-shell:has(> .lezzat-admin-sidebar) > .lezzat-main {
+  width: 100%;
+}
+
+.lezzat-admin-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  height: var(--ff-admin-topbar-h, 56px);
+  min-height: var(--ff-admin-topbar-h, 56px);
+  flex-shrink: 0;
+  padding-inline: 1rem;
+  background-color: #101018;
+  color: #ffffff;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+@keyframes lezzatBackdropFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.lezzat-admin-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background-color: rgba(16, 16, 24, 0.6);
+  backdrop-filter: blur(4px);
+  animation: lezzatBackdropFadeIn 180ms ease-out forwards;
+}
+
+.lezzat-admin-sidebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 50;
+  width: min(86vw, 300px);
+  height: 100vh;
+  height: 100dvh;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 1.25rem;
+  background-color: #101018;
+  color: #ffffff;
+  transform: translateX(-100%);
+  visibility: hidden;
+  pointer-events: none;
+  will-change: transform;
+  transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1), visibility 0ms linear 220ms;
+}
+
+.lezzat-admin-sidebar[data-open='true'] {
+  transform: translateX(0);
+  visibility: visible;
+  pointer-events: auto;
+  box-shadow: 0 20px 40px -12px rgba(16, 16, 24, 0.6);
+  transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1), visibility 0ms linear 0ms;
+}
+
+.lezzat-admin-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lezzat-admin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+
+.lezzat-admin-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.lezzat-admin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.lezzat-admin-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.22);
+  border-radius: 9999px;
+}
+
+.lezzat-admin-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.38);
+}
+
+/* Satu-satunya breakpoint desktop vs mobile sidebar admin (64rem = 1024px) */
+@media (min-width: 64rem) {
+  .lezzat-shell:has(> .lezzat-admin-sidebar) {
+    flex-direction: row;
+  }
+
+  .lezzat-shell:has(> .lezzat-admin-sidebar) > .lezzat-main {
+    width: auto;
+  }
+
+  .lezzat-admin-topbar,
+  .lezzat-admin-backdrop,
+  .lezzat-admin-close-btn {
+    display: none;
+  }
+
+  .lezzat-admin-sidebar {
+    position: sticky;
+    top: 0;
+    left: auto;
+    z-index: 30;
+    align-self: flex-start;
+    width: var(--ff-admin-sidebar-w, 260px);
+    height: 100vh;
+    height: 100dvh;
+    transform: none;
+    visibility: visible;
+    pointer-events: auto;
+    box-shadow: none;
+    transition: none;
+  }
+}
+
+/* ==========================================================================
+ * Varian Shell & Top Bar Sticky Khusus Storefront Pelanggan (< 64rem / 1024px)
+ * Menempatkan tombol "Menu" dalam alur layout sebagai top bar sticky 56px
+ * sehingga tidak ada elemen melayang yang menutupi konten saat di-scroll.
+ * Breakpoint tunggal: 64rem (1024px pada root 16px), sama dengan Tailwind `lg:`.
+ * ========================================================================== */
+.lezzat-shell:has(> .lezzat-shop-sidebar) {
+  --ff-shop-topbar-h: 56px;
+  flex-direction: column;
+}
+
+.lezzat-shell:has(> .lezzat-shop-sidebar) > main {
+  width: 100%;
+  min-height: 0;
+}
+
+.lezzat-shop-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  height: var(--ff-shop-topbar-h, 56px);
+  min-height: var(--ff-shop-topbar-h, 56px);
+  flex-shrink: 0;
+  padding-inline: 1rem;
+  background-color: var(--ff-surface);
+  color: var(--ff-text-primary);
+  border-bottom: 1px solid var(--ff-border);
+}
+
+@media (min-width: 640px) {
+  .lezzat-shop-topbar {
+    padding-inline: 1.5rem;
+  }
+}
+
+@media (min-width: 64rem) {
+  .lezzat-shell:has(> .lezzat-shop-sidebar) {
+    flex-direction: row;
+  }
+
+  .lezzat-shell:has(> .lezzat-shop-sidebar) > main {
+    width: auto;
+  }
+
+  .lezzat-shop-topbar {
+    display: none;
   }
 }
 
@@ -192,7 +388,8 @@ p {
   animation: ffMarquee 32s linear infinite;
 }
 
-.ff-marquee-track:hover {
+.ff-marquee-track:hover,
+.ff-marquee-track[data-paused='true'] {
   animation-play-state: paused;
 }
 
@@ -215,6 +412,26 @@ p {
   bottom: 1.25rem;
   right: 1.25rem;
   z-index: 50;
+}
+
+.ff-chat-launcher[data-checkout='true'] {
+  bottom: 7.5rem;
+}
+
+@media (min-width: 1280px) {
+  .ff-chat-launcher[data-checkout='true'] {
+    bottom: 1.25rem;
+  }
+}
+
+.ff-chat-launcher[data-product-detail='true'] {
+  bottom: 5.5rem;
+}
+
+@media (min-width: 768px) {
+  .ff-chat-launcher[data-product-detail='true'] {
+    bottom: 1.25rem;
+  }
 }
 
 .ff-chat-panel {
@@ -284,9 +501,16 @@ p {
   .ff-card-interactive,
   .ff-chat-panel,
   .ff-chat-expanded,
-  .ff-chat-launcher {
+  .ff-chat-launcher,
+  .ff-marquee-track {
     transition: none !important;
     animation: none !important;
     transform: none !important;
+  }
+
+  .lezzat-admin-sidebar,
+  .lezzat-admin-backdrop {
+    transition: none !important;
+    animation: none !important;
   }
 }

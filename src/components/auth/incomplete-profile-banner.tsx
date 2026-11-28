@@ -53,24 +53,25 @@ export default function IncompleteProfileBanner({
   return (
     <div
       role="alert"
-      className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D97706]/30 bg-[#D97706]/10 px-4 py-3.5 text-xs text-[#171725]"
+      className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D97706]/30 bg-[#FFFBEB] px-4 py-3.5 text-sm text-[#171725]"
     >
       <div className="flex items-start gap-2.5">
-        <AlertTriangle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
+        <AlertTriangle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
         <div>
           <p className="font-bold text-[#171725]">
-            Profil Akun Google Anda Belum Lengkap
+            Lengkapi Alamat &amp; Nomor Telepon Anda
           </p>
-          <p className="text-[11px] text-[#5E5E6A] mt-0.5">
-            Alamat pengiriman dan nomor telepon Anda masih kosong (<code>-</code>).
-            Silakan lengkapi profil sebelum melakukan checkout dan pengiriman.
+          <p className="text-xs text-[#4B5068] mt-0.5 leading-relaxed">
+            Alamat pengiriman dan nomor telepon Anda belum diisi. Silakan
+            lengkapi profil terlebih dahulu agar pengiriman pesanan berjalan
+            lancar.
           </p>
         </div>
       </div>
 
       <Link
         href="/profile"
-        className="inline-flex items-center gap-1.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white font-bold px-3.5 py-2 text-xs transition-colors shrink-0"
+        className="inline-flex items-center gap-1.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white font-bold px-3.5 py-2.5 text-xs transition-colors shrink-0"
       >
         <span>Lengkapi Profil</span>
         <ArrowRight className="w-3.5 h-3.5" />

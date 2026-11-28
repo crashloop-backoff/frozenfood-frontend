@@ -1,4 +1,8 @@
 import axios from 'axios';
+import { performCleanLogout } from '@/lib/session';
+
+// Single-flight guard mencegah redirect berlapis saat beberapa request paralel menerima 401
+let isHandlingUnauthorized = false;
 
 export const api = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080',
@@ -34,13 +38,19 @@ api.interceptors.response.use(
         requestUrl === '/api/auth' ||
         requestUrl.includes('/api/auth/');
 
-      // Kegagalan 401 dari /api/auth/* tidak boleh mengalihkan ke /login
+      // Kegagalan 401 dari /api/auth/* (mis. salah password) tidak boleh mengalihkan ke /login
       const skipRedirect = isAuthPage || (status === 401 && isAuthEndpoint);
 
-      // Arahkan ke /login hanya jika 401, atau 403 karena token memang belum ada
+      // Arahkan ke /login jika 401 (sesi berakhir / token tidak valid), atau 403 saat belum ada token
       if ((status === 401 || (status === 403 && !token)) && !skipRedirect) {
-        localStorage.removeItem('token');
-        window.location.href = '/login';
+        if (!isHandlingUnauthorized) {
+          isHandlingUnauthorized = true;
+          performCleanLogout();
+          window.location.href = '/login';
+          window.setTimeout(() => {
+            isHandlingUnauthorized = false;
+          }, 3000);
+        }
       }
     }
     return Promise.reject(error);

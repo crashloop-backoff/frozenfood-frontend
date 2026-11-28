@@ -7,12 +7,15 @@ export async function POST(request: Request) {
 
     const serverKey = process.env.MIDTRANS_SERVER_KEY;
     if (!serverKey || serverKey.includes('GANTI_DENGAN')) {
+      console.error(
+        '[midtrans/token] Konfigurasi MIDTRANS_SERVER_KEY belum tersedia di environment server.'
+      );
       return NextResponse.json(
         {
           message:
-            'MIDTRANS_SERVER_KEY belum diisi di .env.local. Silakan masukkan Server Key dari Dashboard Midtrans Sandbox.',
+            'Layanan pembayaran online sedang tidak tersedia sementara. Silakan hubungi admin atau coba beberapa saat lagi.',
         },
-        { status: 400 }
+        { status: 503 }
       );
     }
 
@@ -54,13 +57,17 @@ export async function POST(request: Request) {
     const data = await response.json();
 
     if (!response.ok) {
+      console.error(
+        '[midtrans/token] Gagal membuat transaksi pembayaran:',
+        response.status,
+        data?.error_messages ?? data
+      );
       return NextResponse.json(
         {
           message:
-            data?.error_messages?.join(', ') ||
-            'Gagal membuat transaksi Snap ke Midtrans Sandbox.',
+            'Gagal memulai sesi pembayaran online. Silakan coba lagi beberapa saat.',
         },
-        { status: response.status }
+        { status: response.status >= 400 ? response.status : 502 }
       );
     }
 
@@ -70,12 +77,11 @@ export async function POST(request: Request) {
       midtransOrderId: uniqueMidtransOrderId,
     });
   } catch (error) {
+    console.error('[midtrans/token] Error tak terduga:', error);
     return NextResponse.json(
       {
         message:
-          error instanceof Error
-            ? error.message
-            : 'Terjadi kesalahan saat menghubungi Midtrans Sandbox.',
+          'Terjadi kendala saat menyiapkan pembayaran online. Silakan coba lagi beberapa saat.',
       },
       { status: 500 }
     );

@@ -12,6 +12,7 @@ import {
   MessageCircleQuestion,
 } from 'lucide-react';
 import { api } from '@/lib/axios';
+import { BRAND_NAME } from '@/lib/brand';
 import { ProductCatalogResponse } from '@/types/api';
 import {
   formatRupiah,
@@ -198,7 +199,7 @@ export function extractProductPromo(
       finalPrice: dealPriceCandidate,
       labelDeal:
         product.labelDeal ||
-        (pct >= 50 ? `CLEARANCE H-7 (-${pct}%)` : `FEFO DEAL (-${pct}%)`),
+        (pct >= 50 ? `Cuci Gudang (-${pct}%)` : `Promo Hemat (-${pct}%)`),
       stokClearance,
       nearestExpDate,
     };
@@ -218,7 +219,7 @@ export function extractProductPromo(
       finalPrice: calculatedClearance,
       labelDeal:
         product.labelDeal ||
-        (pct >= 50 ? `CLEARANCE H-7 (-${pct}%)` : `FEFO DEAL (-${pct}%)`),
+        (pct >= 50 ? `Cuci Gudang (-${pct}%)` : `Promo Hemat (-${pct}%)`),
       stokClearance,
       nearestExpDate,
     };
@@ -293,9 +294,7 @@ export default function ProductCard({
     product.sisaHariExpired ?? firstBatchSisaHari ?? (isClearance ? 7 : null)
   );
 
-  const handleAddToCart = (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
+  const handleAddToCart = () => {
     if (isOutOfStock) return;
 
     const itemToAdd =
@@ -319,16 +318,13 @@ export default function ProductCard({
     setTimeout(() => setAdded(false), 1400);
   };
 
-  const handleAskProduct = (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
+  const handleAskProduct = () => {
     openChatWithProduct(product, effectivePrice, discountPercent);
   };
 
   return (
-    <Link
-      href={`/products/${product.idProduk}`}
-      className={`@container group rounded-2xl border bg-white shadow-xs hover:shadow-md motion-safe:hover:-translate-y-0.5 transition-all duration-200 motion-reduce:transition-none motion-reduce:transform-none flex flex-col overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
+    <article
+      className={`relative @container group rounded-2xl border bg-white shadow-xs hover:shadow-md motion-safe:hover:-translate-y-0.5 transition-all duration-200 motion-reduce:transition-none motion-reduce:transform-none flex flex-col overflow-hidden focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#4737FF] ${
         isClearance && !isOutOfStock
           ? 'border-[#F75C03]/60 hover:border-[#F75C03]'
           : 'border-[#E6E8F0] hover:border-slate-300'
@@ -350,57 +346,35 @@ export default function ProductCard({
           <div className="w-full h-full flex flex-col items-center justify-center text-[#4737FF]/45 bg-slate-50 p-3 text-center">
             <Snowflake className="w-9 h-9 mb-1.5" />
             <span className="text-xs font-medium text-[#5F6479]">
-              Lezzat Frozen Food
+              {BRAND_NAME}
             </span>
           </div>
         )}
 
-        {/* Overlay Atas: Badge Promo/Clearance & Grosir B2B */}
+        {/* Overlay Foto (Maksimal 2 badge: kiri atas status/promo & kanan bawah berat bersih) */}
         <div className="absolute top-2.5 left-2.5 right-2.5 flex items-start justify-between gap-1.5 pointer-events-none">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {isOutOfStock ? (
-              <span className="px-2.5 py-0.5 rounded-lg bg-slate-700 text-white text-xs font-bold shadow-2xs">
-                Habis
-              </span>
-            ) : isClearance ? (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-[#F75C03] text-white text-xs font-bold shadow-xs">
-                <Flame className="w-3.5 h-3.5 fill-white shrink-0" />
-                <span>CLEARANCE -{discountPercent}%</span>
-              </span>
-            ) : discountPercent > 0 ? (
-              <span className="px-2.5 py-0.5 rounded-lg bg-[#F75C03] text-white text-xs font-bold shadow-2xs">
-                Promo -{discountPercent}%
-              </span>
-            ) : isLowStock ? (
-              <span className="px-2.5 py-0.5 rounded-lg bg-[#F75C03] text-white text-xs font-bold shadow-2xs">
-                Stok terbatas
-              </span>
-            ) : null}
-          </div>
-
-          {(isB2B || hasTiering) && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-[#4737FF] text-white text-xs font-bold shadow-2xs shrink-0">
-              <Layers className="w-3.5 h-3.5 shrink-0" />
-              <span>Grosir B2B</span>
+          {isOutOfStock ? (
+            <span className="px-2.5 py-0.5 rounded-lg bg-slate-800 text-white text-xs font-bold shadow-2xs">
+              Habis
             </span>
-          )}
-        </div>
-
-        {/* Overlay Bawah: Pill Stok/Sisa Promo & Pill Berat */}
-        <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5 pointer-events-none">
-          {isClearance && !isOutOfStock ? (
-            <span className="px-2.5 py-0.5 rounded-lg bg-amber-300 text-[#171725] text-xs font-bold shadow-2xs truncate tabular-nums">
-              {stokClearance > 0
-                ? `Sisa ${stokClearance} promo`
-                : `Stok: ${stock} unit`}
+          ) : isClearance ? (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-[#C2410C] text-white text-xs font-bold shadow-xs tabular-nums">
+              <Flame className="w-3.5 h-3.5 fill-white shrink-0" />
+              <span>Promo -{discountPercent}%</span>
             </span>
-          ) : !isOutOfStock ? (
-            <span className="px-2.5 py-0.5 rounded-lg bg-[#159A68] text-white text-xs font-bold shadow-2xs tabular-nums">
-              Stok: {stock}
+          ) : discountPercent > 0 ? (
+            <span className="px-2.5 py-0.5 rounded-lg bg-[#C2410C] text-white text-xs font-bold shadow-2xs tabular-nums">
+              Promo -{discountPercent}%
+            </span>
+          ) : isLowStock ? (
+            <span className="px-2.5 py-0.5 rounded-lg bg-[#C2410C] text-white text-xs font-bold shadow-2xs">
+              Stok terbatas
             </span>
           ) : null}
+        </div>
 
-          <span className="ml-auto px-2.5 py-0.5 rounded-lg bg-white/95 text-[#171725] text-xs font-bold shadow-2xs shrink-0 tabular-nums">
+        <div className="absolute bottom-2.5 right-2.5 pointer-events-none">
+          <span className="px-2.5 py-0.5 rounded-lg bg-white/95 text-[#171725] text-xs font-bold shadow-2xs shrink-0 tabular-nums">
             {formatGramLabel(product.berat)}
           </span>
         </div>
@@ -408,7 +382,7 @@ export default function ProductCard({
 
       {/* Bagian Bawah Kartu: 4 Baris Vertikal Terpisah Selebar Penuh Kartu */}
       <div className="p-3.5 @[220px]:p-4 flex-1 flex flex-col justify-between gap-3 w-full">
-        <div className="space-y-2.5 w-full">
+        <div className="space-y-2 w-full">
           {/* 1. Baris Meta: Chip Kategori (kiri) & Tanggal Exp (kanan, Intl.DateTimeFormat 'id-ID') */}
           <div className="w-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1 min-h-[24px]">
             <span className="inline-block px-2 py-0.5 rounded-md bg-[#4737FF]/10 text-[#4737FF] text-xs font-semibold truncate max-w-full">
@@ -433,10 +407,43 @@ export default function ProductCard({
             )}
           </div>
 
-          {/* 2. Baris Nama Produk: 16px, berat 600, line-height 1.35, maks 2 baris, tinggi minimum 2 baris */}
+          {/* 2. Baris Nama Produk: stretched-link agar klik kartu mengarah ke detail produk tanpa nesting button di dalam anchor */}
           <h3 className="w-full font-heading text-base font-semibold text-[#171725] group-hover:text-[#4737FF] transition-colors line-clamp-2 min-h-[2.7rem] leading-[1.35]">
-            {product.namaProduk}
+            <Link
+              href={`/products/${product.idProduk}`}
+              className="focus:outline-none after:content-[''] after:absolute after:inset-0"
+            >
+              {product.namaProduk}
+            </Link>
           </h3>
+
+          {/* Info Stok & Grosir B2B dipindahkan ke tubuh kartu agar foto tetap bersih */}
+          <div className="w-full flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs tabular-nums">
+            {isOutOfStock ? (
+              <span className="font-semibold text-[#5F6479]">Stok habis</span>
+            ) : isClearance ? (
+              <span className="font-semibold text-[#C2410C]">
+                {stokClearance > 0
+                  ? `Sisa ${stokClearance} promo`
+                  : `Stok: ${stock} unit`}
+              </span>
+            ) : (
+              <span
+                className={`font-semibold ${
+                  isLowStock ? 'text-[#C2410C]' : 'text-[#0F5132]'
+                }`}
+              >
+                Stok: {stock} unit
+              </span>
+            )}
+
+            {(isB2B || hasTiering) && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#4737FF]/10 text-[#4737FF] font-semibold">
+                <Layers className="w-3 h-3 shrink-0" />
+                <span>Grosir B2B</span>
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="pt-3 border-t border-[#E6E8F0] space-y-3 w-full mt-auto">
@@ -469,8 +476,8 @@ export default function ProductCard({
             </div>
           </div>
 
-          {/* 4. Baris Tombol: Lebar penuh di bawah harga, tinggi 40-44px, gap 8px, container query < 280px */}
-          <div className="w-full flex items-center gap-2">
+          {/* 4. Baris Tombol: relative z-10 di atas stretched-link agar aksi tombol tidak memicu navigasi kartu */}
+          <div className="relative z-10 w-full flex items-center gap-2">
             <button
               type="button"
               disabled={isOutOfStock}
@@ -480,12 +487,12 @@ export default function ProductCard({
                   ? `${product.namaProduk} habis`
                   : `Tambah ${product.namaProduk} ke keranjang`
               }
-              className={`flex-1 min-w-0 h-10 @[220px]:h-11 px-2 @[220px]:px-3 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
+              className={`flex-1 min-w-0 h-10 @[220px]:h-11 px-2 @[220px]:px-3 rounded-xl text-xs @[210px]:text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
                 isOutOfStock
                   ? 'bg-slate-100 text-[#5F6479] cursor-not-allowed'
                   : added
-                    ? 'bg-[#159A68] text-white'
-                    : 'bg-[#F75C03] hover:bg-[#D94800] text-white shadow-2xs'
+                    ? 'bg-[#0F5132] text-white'
+                    : 'bg-[#C2410C] hover:bg-[#9A3412] text-white shadow-2xs'
               }`}
             >
               {added ? (
@@ -514,6 +521,6 @@ export default function ProductCard({
           </div>
         </div>
       </div>
-    </Link>
+    </article>
   );
 }
