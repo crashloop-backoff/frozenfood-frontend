@@ -73,9 +73,22 @@ export default function AdminOrderAlert({
       audioCtxRef.current = new AudioCtx();
     }
     if (audioCtxRef.current.state === 'suspended') {
-      audioCtxRef.current.resume();
+      audioCtxRef.current.resume().catch(() => {
+        // Abaikan jika browser memblokir autoplay audio
+      });
     }
     return audioCtxRef.current;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (audioCtxRef.current) {
+        audioCtxRef.current.close().catch(() => {
+          // Abaikan error penutupan AudioContext
+        });
+        audioCtxRef.current = null;
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -238,21 +251,25 @@ export default function AdminOrderAlert({
         }
       }
 
-      // Tampilkan Desktop Notification jika diizinkan browser
+      // Tampilkan Desktop Notification jika diizinkan browser (aman di mobile/browser terbatas)
       if (
         !hideCompactTrigger &&
         typeof window !== 'undefined' &&
         'Notification' in window &&
         Notification.permission === 'granted'
       ) {
-        new Notification(
-          hasUrgentConfirm
-            ? '⚠️ Pesanan Baru Butuh Konfirmasi Ongkir!'
-            : `📦 Pesanan Baru Masuk — ${BRAND_NAME}`,
-          {
-            body: `Pesanan #${latest.idOrder.slice(0, 8)} • ${getPelaksanaInfo(latest.pelaksana).label} (${latest.jarak} km) ke ${latest.alamatTujuan}`,
-          }
-        );
+        try {
+          new Notification(
+            hasUrgentConfirm
+              ? '⚠️ Pesanan Baru Butuh Konfirmasi Ongkir!'
+              : `📦 Pesanan Baru Masuk — ${BRAND_NAME}`,
+            {
+              body: `Pesanan #${latest.idOrder.slice(0, 8)} • ${getPelaksanaInfo(latest.pelaksana).label} (${latest.jarak} km) ke ${latest.alamatTujuan}`,
+            }
+          );
+        } catch {
+          // Beberapa browser mobile mewajibkan ServiceWorkerRegistration.showNotification
+        }
       }
     }
 

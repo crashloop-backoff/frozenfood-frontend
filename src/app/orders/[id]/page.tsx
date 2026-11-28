@@ -1,6 +1,14 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+  Suspense,
+} from 'react';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import axios from 'axios';
@@ -133,45 +141,88 @@ function parseValidDelivery(raw: unknown): DeliveryResponse | null {
   return target as unknown as DeliveryResponse;
 }
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const emptySubscribe = () => () => {};
+
+function getTodayWibYmd(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
 function OrderStatusContent() {
   const params = useParams<{ id: string }>();
   const searchParams = useSearchParams();
   const idOrder = params?.id || '';
+  const isValidOrderUuid = UUID_REGEX.test(idOrder);
   const shouldAutoLaunchPay = searchParams.get('pay') === '1';
   const user = useAuthStore((state) => state.user);
   const queryClient = useQueryClient();
+  const mounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
 
-  const [todayYmd, setTodayYmd] = useState<string>('');
-  const [cachedOrder, setCachedOrder] = useState<OrderResponse | null>(null);
-  const [cachedPayment, setCachedPayment] = useState<PaymentResponse | null>(
+  const todayYmd = useMemo(() => (mounted ? getTodayWibYmd() : ''), [mounted]);
+  const cachedSession = useMemo(
+    () =>
+      mounted && isValidOrderUuid
+        ? readCachedOrderSession(idOrder, user?.idUser)
+        : null,
+    [mounted, isValidOrderUuid, idOrder, user?.idUser]
+  );
+  const cachedOrder = cachedSession?.order ?? null;
+  const [createdPayment, setCreatedPayment] = useState<PaymentResponse | null>(
     null
   );
+  const cachedPayment = useMemo(
+    () =>
+      createdPayment ??
+      (cachedSession?.payment ? parseValidPayment(cachedSession.payment) : null),
+    [createdPayment, cachedSession]
+  );
+
   const [selectedPayMethod, setSelectedPayMethod] = useState<
     'QRIS' | 'TRANSFER'
   >('QRIS');
   const [isDownloadingNota, setIsDownloadingNota] = useState(false);
   const [notaError, setNotaError] = useState<string | null>(null);
 
-  const [isSnapReady, setIsSnapReady] = useState(false);
+  const [isSnapScriptLoaded, setIsSnapScriptLoaded] = useState(false);
   const [isOpeningMidtrans, setIsOpeningMidtrans] = useState(false);
   const [isCreatingPay, setIsCreatingPay] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
   const [payNotice, setPayNotice] = useState<string | null>(null);
   const hasAutoLaunchedRef = useRef(false);
 
+  const isSnapReady =
+    isSnapScriptLoaded ||
+    (mounted && typeof window !== 'undefined' && Boolean(window.snap));
+
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || window.snap) return;
 
     const clientKey = process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY || '';
-    if (window.snap) {
-      setIsSnapReady(true);
-      return;
-    }
+    const handleLoad = () => setIsSnapScriptLoaded(true);
+    const handleError = () => {
+      setPayError(
+        'Gagal memuat skrip pembayaran Midtrans. Periksa koneksi internet Anda lalu muat ulang halaman.'
+      );
+    };
 
     const existingScript = document.getElementById('midtrans-snap-script');
     if (existingScript) {
-      existingScript.addEventListener('load', () => setIsSnapReady(true));
-      return;
+      existingScript.addEventListener('load', handleLoad);
+      existingScript.addEventListener('error', handleError);
+      return () => {
+        existingScript.removeEventListener('load', handleLoad);
+        existingScript.removeEventListener('error', handleError);
+      };
     }
 
     const script = document.createElement('script');
@@ -179,21 +230,15 @@ function OrderStatusContent() {
     script.src = 'https://app.sandbox.midtrans.com/snap/snap.js';
     script.setAttribute('data-client-key', clientKey);
     script.async = true;
-    script.onload = () => setIsSnapReady(true);
+    script.addEventListener('load', handleLoad);
+    script.addEventListener('error', handleError);
     document.body.appendChild(script);
+
+    return () => {
+      script.removeEventListener('load', handleLoad);
+      script.removeEventListener('error', handleError);
+    };
   }, []);
-
-  useEffect(() => {
-    const now = new Date();
-    const yyyy = now.getFullYear();
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const dd = String(now.getDate()).padStart(2, '0');
-    setTodayYmd(`${yyyy}-${mm}-${dd}`);
-
-    const cached = readCachedOrderSession(idOrder, user?.idUser);
-    setCachedOrder(cached?.order ?? null);
-    setCachedPayment(cached?.payment ? parseValidPayment(cached.payment) : null);
-  }, [idOrder, user?.idUser]);
 
   const {
     data: orderResult,
@@ -217,7 +262,7 @@ function OrderStatusContent() {
         return { order: null, notFound: false };
       }
     },
-    enabled: Boolean(idOrder),
+    enabled: isValidOrderUuid,
     retry: false,
   });
 
@@ -238,14 +283,16 @@ function OrderStatusContent() {
       } catch (err) {
         if (
           axios.isAxiosError(err) &&
-          (err.response?.status === 404 || err.response?.status === 403)
+          (err.response?.status === 404 ||
+            err.response?.status === 400 ||
+            err.response?.status === 403)
         ) {
           return null;
         }
         throw err;
       }
     },
-    enabled: Boolean(idOrder),
+    enabled: isValidOrderUuid,
     retry: false,
   });
 
@@ -266,33 +313,38 @@ function OrderStatusContent() {
       } catch (err) {
         if (
           axios.isAxiosError(err) &&
-          (err.response?.status === 404 || err.response?.status === 403)
+          (err.response?.status === 404 ||
+            err.response?.status === 400 ||
+            err.response?.status === 403)
         ) {
           return null;
         }
         throw err;
       }
     },
-    enabled: Boolean(idOrder),
+    enabled: isValidOrderUuid,
     retry: false,
   });
 
-  const activeOrder = orderResult?.notFound
-    ? null
-    : (orderData ?? cachedOrder ?? null);
-  const delivery = deliveryData ?? null;
-  const payment = orderResult?.notFound
-    ? null
-    : (paymentData ?? cachedPayment ?? null);
+  const activeOrder =
+    !isValidOrderUuid || orderResult?.notFound
+      ? null
+      : (orderData ?? cachedOrder ?? null);
+  const delivery = !isValidOrderUuid ? null : (deliveryData ?? null);
+  const payment =
+    !isValidOrderUuid || orderResult?.notFound
+      ? null
+      : (paymentData ?? cachedPayment ?? null);
 
   const handleRefreshAll = useCallback(() => {
+    if (!isValidOrderUuid) return;
     refetchOrder();
     refetchDelivery();
     refetchPayment();
     queryClient.invalidateQueries({
       queryKey: DELIVERY_PLANNING_KEYS.trackingAll,
     });
-  }, [refetchOrder, refetchDelivery, refetchPayment, queryClient]);
+  }, [isValidOrderUuid, refetchOrder, refetchDelivery, refetchPayment, queryClient]);
 
   const syncBackendCallbackLunas = useCallback(
     async (targetPayment: PaymentResponse) => {
@@ -337,7 +389,13 @@ function OrderStatusContent() {
           }),
         });
 
-        const data = await res.json();
+        const rawText = await res.text();
+        let data: { token?: string; message?: string } = {};
+        try {
+          data = rawText ? (JSON.parse(rawText) as { token?: string; message?: string }) : {};
+        } catch {
+          data = {};
+        }
         if (!res.ok || !data.token) {
           throw new Error(
             data.message || 'Gagal memulai sesi pembayaran online.'
@@ -376,7 +434,7 @@ function OrderStatusContent() {
         setIsOpeningMidtrans(false);
       }
     },
-    [user?.nama, user?.email, syncBackendCallbackLunas]
+    [user, syncBackendCallbackLunas]
   );
 
   const isPaymentSettled =
@@ -417,7 +475,7 @@ function OrderStatusContent() {
       });
       const created = parseValidPayment(res.data);
       if (created) {
-        setCachedPayment(created);
+        setCreatedPayment(created);
         await refetchPayment();
         await launchMidtransSnapDirect(created);
       }
@@ -431,7 +489,7 @@ function OrderStatusContent() {
   };
 
   const handleDownloadNota = async () => {
-    if (!idOrder) return;
+    if (!idOrder || !isValidOrderUuid) return;
     setNotaError(null);
     setIsDownloadingNota(true);
 
@@ -448,27 +506,44 @@ function OrderStatusContent() {
       document.body.appendChild(link);
       link.click();
       link.remove();
-      window.URL.revokeObjectURL(downloadUrl);
+      window.setTimeout(() => {
+        window.URL.revokeObjectURL(downloadUrl);
+      }, 1000);
     } catch (error) {
-      setNotaError(
-        getErrorMessage(
-          error,
-          'Gagal mengunduh Nota PDF. Pastikan pesanan valid.'
-        )
+      let message = getErrorMessage(
+        error,
+        'Gagal mengunduh Nota PDF. Pastikan pesanan valid.'
       );
+      if (
+        axios.isAxiosError(error) &&
+        error.response?.data instanceof Blob
+      ) {
+        try {
+          const text = await error.response.data.text();
+          const parsed = JSON.parse(text) as { message?: string };
+          if (parsed?.message) {
+            message = parsed.message;
+          }
+        } catch {
+          // Abaikan jika body blob bukan JSON
+        }
+      }
+      setNotaError(message);
     } finally {
       setIsDownloadingNota(false);
     }
   };
 
   const isLoading =
-    isLoadingDelivery || isLoadingPayment || (isLoadingOrder && !cachedOrder);
+    isValidOrderUuid &&
+    (isLoadingDelivery || isLoadingPayment || (isLoadingOrder && !cachedOrder));
   const isOrderNotFound =
-    !isLoading &&
-    !activeOrder &&
-    !delivery &&
-    !payment &&
-    Boolean(orderResult?.notFound);
+    !isValidOrderUuid ||
+    (!isLoading &&
+      !activeOrder &&
+      !delivery &&
+      !payment &&
+      Boolean(orderResult?.notFound));
   const currentStatus = delivery?.statusDelivery || '';
 
   const subtotalBarang = activeOrder?.items?.length

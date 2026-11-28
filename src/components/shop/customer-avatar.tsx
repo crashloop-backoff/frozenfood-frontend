@@ -13,6 +13,9 @@ export function resolveProfileImageUrl(rawUrl?: string | null): string | null {
     return null;
   }
   const trimmed = rawUrl.trim();
+  if (/^data:image\/svg\+xml/i.test(trimmed)) {
+    return null;
+  }
   if (
     trimmed.startsWith('http://') ||
     trimmed.startsWith('https://') ||
@@ -61,7 +64,7 @@ export default function CustomerAvatar({
   fetchSelfProfile = true,
 }: CustomerAvatarProps) {
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-  const [imgError, setImgError] = useState(false);
+  const [failedPhotoUrl, setFailedPhotoUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isPreviewOpen) return;
@@ -98,7 +101,9 @@ export default function CustomerAvatar({
     (user.foto as string | undefined) ||
     null;
 
-  const photoUrl = !imgError ? resolveProfileImageUrl(rawFoto) : null;
+  const resolvedUrl = resolveProfileImageUrl(rawFoto);
+  const photoUrl =
+    resolvedUrl && failedPhotoUrl !== resolvedUrl ? resolvedUrl : null;
   const displayName = meProfile?.nama || user.nama || 'Pelanggan';
   const displayEmail = meProfile?.email || user.email || '';
 
@@ -139,7 +144,7 @@ export default function CustomerAvatar({
           <img
             src={photoUrl}
             alt={displayName}
-            onError={() => setImgError(true)}
+            onError={() => setFailedPhotoUrl(photoUrl)}
             className="w-full h-full object-cover"
           />
         ) : initials ? (

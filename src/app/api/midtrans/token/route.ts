@@ -51,16 +51,27 @@ export async function POST(request: Request) {
           Authorization: `Basic ${authString}`,
         },
         body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(10000),
       }
     );
 
-    const data = await response.json();
+    const rawBody = await response.text();
+    let data: {
+      token?: string;
+      redirect_url?: string;
+      error_messages?: string[];
+    } = {};
+    try {
+      data = rawBody ? JSON.parse(rawBody) : {};
+    } catch {
+      data = {};
+    }
 
-    if (!response.ok) {
+    if (!response.ok || !data.token) {
       console.error(
         '[midtrans/token] Gagal membuat transaksi pembayaran:',
         response.status,
-        data?.error_messages ?? data
+        data?.error_messages ?? rawBody.slice(0, 200)
       );
       return NextResponse.json(
         {

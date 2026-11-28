@@ -103,7 +103,10 @@ export function evaluateCartItemPricing(
         tierLabel = `Harga Grosir ${bestTier.minQty}+ pcs`;
       }
     }
-  } else if (tipeAkun === 'B2B' && hargaAsli > 0) {
+  }
+
+  // Fallback diskon reguler mitra B2B (-8%) saat qty belum masuk rentang tiering mana pun
+  if (tierUnitPrice === null && tipeAkun === 'B2B' && hargaAsli > 0) {
     tierUnitPrice = Math.round(hargaAsli * 0.92);
     tierLabel = 'Diskon Mitra Usaha (-8%)';
   }

@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -50,9 +50,9 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
 
   const {
+    control,
     register,
     handleSubmit,
-    watch,
     setValue,
     setError,
     clearErrors,
@@ -69,7 +69,7 @@ export default function RegisterPage() {
     },
   });
 
-  const selectedTipeAkun = watch('tipeAkun');
+  const selectedTipeAkun = useWatch({ control, name: 'tipeAkun' });
   const noTelpRegister = register('noTelp');
 
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {

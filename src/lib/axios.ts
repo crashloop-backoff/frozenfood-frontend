@@ -6,6 +6,7 @@ let isHandlingUnauthorized = false;
 
 export const api = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080',
+  timeout: 15000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -46,7 +47,7 @@ api.interceptors.response.use(
         if (!isHandlingUnauthorized) {
           isHandlingUnauthorized = true;
           performCleanLogout();
-          window.location.href = '/login';
+          window.location.replace(`${window.location.origin}/login`);
           window.setTimeout(() => {
             isHandlingUnauthorized = false;
           }, 3000);

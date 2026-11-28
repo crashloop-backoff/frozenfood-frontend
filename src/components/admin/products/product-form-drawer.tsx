@@ -48,19 +48,18 @@ export function parseOptionalNumber(raw?: string | null): number | null {
 
 export function toGramInput(rawBerat: number | undefined | null): number {
   const val = Number(rawBerat || 0);
-  if (val <= 0) return 500;
-  return val <= 50 ? Math.round(val * 1000) : Math.round(val);
-}
-
-export function toKgPayload(gramInput: number): number {
-  const val = Number(gramInput || 0);
-  return Number((val / 1000).toFixed(4));
+  if (!Number.isFinite(val) || val <= 0) return 500;
+  return Math.round(val);
 }
 
 export function formatWeightDisplay(
   rawBerat: number | undefined | null
 ): string {
   const grams = toGramInput(rawBerat);
+  if (grams >= 1000) {
+    const kg = grams / 1000;
+    return `${kg.toLocaleString('id-ID', { maximumFractionDigits: 2 })} kg`;
+  }
   return `${grams.toLocaleString('id-ID')} g`;
 }
 
@@ -180,7 +179,7 @@ export function ProductFormDrawer({
       hargaEceran: Number(values.hargaEceran),
       hargaBeli: editingProduct?.hargaBeli ?? 0,
       hargaModal: parsedModal,
-      berat: toKgPayload(Number(values.berat)),
+      berat: Number(values.berat),
       volume:
         values.volume !== undefined && !Number.isNaN(Number(values.volume))
           ? Number(values.volume)

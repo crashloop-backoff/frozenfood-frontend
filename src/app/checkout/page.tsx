@@ -386,6 +386,7 @@ export default function CheckoutPage() {
 
   // Counter & controller untuk mencegah race condition respons estimasi dan reverse geocoding
   const estimateReqIdRef = useRef(0);
+  const estimateAbortRef = useRef<AbortController | null>(null);
   const geocodeReqIdRef = useRef(0);
   const geocodeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const geocodeAbortRef = useRef<AbortController | null>(null);
@@ -468,6 +469,13 @@ export default function CheckoutPage() {
       return;
     }
 
+    if (estimateAbortRef.current) {
+      estimateAbortRef.current.abort();
+      estimateAbortRef.current = null;
+    }
+    const controller = new AbortController();
+    estimateAbortRef.current = controller;
+
     const reqId = ++estimateReqIdRef.current;
     setIsEstimating(true);
     try {
@@ -482,7 +490,8 @@ export default function CheckoutPage() {
 
       const response = await api.post<DeliveryEstimateResponse>(
         '/api/deliveries/estimate',
-        payload
+        payload,
+        { signal: controller.signal }
       );
       if (reqId !== estimateReqIdRef.current) return;
 
@@ -497,12 +506,21 @@ export default function CheckoutPage() {
         setSlotValidationError(null);
       }
     } catch (error) {
-      if (reqId !== estimateReqIdRef.current) return;
+      if (
+        reqId !== estimateReqIdRef.current ||
+        controller.signal.aborted ||
+        (axios.isAxiosError(error) && error.code === 'ERR_CANCELED')
+      ) {
+        return;
+      }
       setEstimate(null);
       setEstimateError(
         getErrorMessage(error, 'Gagal menghitung estimasi pengiriman.')
       );
     } finally {
+      if (estimateAbortRef.current === controller) {
+        estimateAbortRef.current = null;
+      }
       if (reqId === estimateReqIdRef.current) {
         setIsEstimating(false);
       }
@@ -524,6 +542,10 @@ export default function CheckoutPage() {
   useEffect(() => {
     return () => {
       cancelReverseGeocode();
+      if (estimateAbortRef.current) {
+        estimateAbortRef.current.abort();
+        estimateAbortRef.current = null;
+      }
     };
   }, [cancelReverseGeocode]);
 
@@ -904,6 +926,7 @@ export default function CheckoutPage() {
           user.tipeAkun === 'B2B'
             ? await api.post<OrderResponse>('/api/orders/checkout', {
                 items: mappedItems,
+                catatan: values.catatan || undefined,
               })
             : await api.post<OrderResponse>('/api/orders/retail', {
                 idUser: user.idUser,
@@ -923,6 +946,21 @@ export default function CheckoutPage() {
         activeOrder.idOrder,
         values
       );
+
+      const syncedOngkir =
+        typeof deliveryData.ongkir === 'number' && !Number.isNaN(deliveryData.ongkir)
+          ? deliveryData.ongkir
+          : 0;
+      const subtotalItemsOrder = activeOrder.items?.length
+        ? activeOrder.items.reduce((sum, it) => sum + it.subtotalItem, 0)
+        : activeOrder.totalTagihan;
+      const syncedOrder: OrderResponse = {
+        ...activeOrder,
+        ongkir: syncedOngkir,
+        totalTagihan: subtotalItemsOrder + syncedOngkir,
+      };
+      activeOrder = syncedOrder;
+      setPendingOrder(syncedOrder);
 
       const isThirdPartyPending =
         deliveryData.pelaksana === 'PIHAK_KETIGA' ||

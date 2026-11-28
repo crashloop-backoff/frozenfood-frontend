@@ -57,7 +57,13 @@ const batchFormSchema = z.object({
   hargaOverride: optionalPositiveMoney,
   diskon: optionalDiscountPercent,
   hargaModal: optionalNonNegativeMoney,
-});
+}).refine(
+  (data) => data.stokOnline === undefined || data.stokOnline <= data.stokAwal,
+  {
+    message: 'Stok online tidak boleh melebihi stok awal',
+    path: ['stokOnline'],
+  }
+);
 
 type BatchFormValues = z.infer<typeof batchFormSchema>;
 

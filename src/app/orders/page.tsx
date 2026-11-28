@@ -105,7 +105,7 @@ export default function OrdersHistoryPage() {
       setTrackError('Masukkan nomor pesanan yang ingin dilacak.');
       return;
     }
-    router.push(`/orders/${cleanId}`);
+    router.push(`/orders/${encodeURIComponent(cleanId)}`);
   };
 
   return (

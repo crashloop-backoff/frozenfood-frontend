@@ -285,7 +285,10 @@ function extractB2BTiers(
 function ProductDetailContent() {
   const params = useParams<{ id: string }>();
   const productId = params?.id || '';
+  return <ProductDetailInner key={productId} productId={productId} />;
+}
 
+function ProductDetailInner({ productId }: { productId: string }) {
   const user = useAuthStore((state) => state.user);
   const {
     items: cartItems,
@@ -307,16 +310,8 @@ function ProductDetailContent() {
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
   const [toastProduct, setToastProduct] = useState<string | null>(null);
   const [isSummaryExpanded, setIsSummaryExpanded] = useState(false);
-  const [activeTabKey, setActiveTabKey] =
+  const [selectedTabKey, setActiveTabKey] =
     useState<ParsedDescriptionSection['key']>('deskripsi');
-
-  // Reset state ketika berpindah produk
-  useEffect(() => {
-    setQty(1);
-    setSelectedImageIdx(0);
-    setIsSummaryExpanded(false);
-    setActiveTabKey('deskripsi');
-  }, [productId]);
 
   // Tutup lightbox atau drawer dengan tombol Escape
   useEffect(() => {
@@ -422,15 +417,12 @@ function ProductDetailContent() {
     [product?.deskripsiProduk]
   );
 
-  // Pastikan activeTabKey selalu valid
-  useEffect(() => {
-    if (
-      parsedDescription.sections.length > 0 &&
-      !parsedDescription.sections.some((s) => s.key === activeTabKey)
-    ) {
-      setActiveTabKey(parsedDescription.sections[0].key);
-    }
-  }, [parsedDescription.sections, activeTabKey]);
+  // Pastikan activeTabKey selalu valid tanpa setState di dalam useEffect
+  const activeTabKey =
+    parsedDescription.sections.length > 0 &&
+    !parsedDescription.sections.some((s) => s.key === selectedTabKey)
+      ? parsedDescription.sections[0].key
+      : selectedTabKey;
 
   // 4. Filter "Produk Serupa" (Satu kategori, bukan produk yang sedang dibuka, urutkan promo/FEFO & stok tersedia dulu, habis di akhir, maks 8)
   const similarProducts = useMemo(() => {

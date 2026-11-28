@@ -39,8 +39,12 @@ const expDateFormatterId = new Intl.DateTimeFormat('id-ID', {
 
 export function formatGramLabel(rawBerat: number | undefined | null): string {
   const val = Number(rawBerat || 0);
-  if (val <= 0) return '500 g';
-  const grams = val <= 50 ? Math.round(val * 1000) : Math.round(val);
+  if (!Number.isFinite(val) || val <= 0) return '500 g';
+  const grams = Math.round(val);
+  if (grams >= 1000) {
+    const kg = grams / 1000;
+    return `${kg.toLocaleString('id-ID', { maximumFractionDigits: 2 })} kg`;
+  }
   return `${numberFormatterId.format(grams)} g`;
 }
 
@@ -86,21 +90,8 @@ export function formatProductExpDate(
     };
   }
 
-  let isUrgent = false;
-  if (typeof sisaHariFromApi === 'number') {
-    isUrgent = sisaHariFromApi <= 7;
-  } else {
-    const now = new Date();
-    const todayUtc = Date.UTC(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate()
-    );
-    const diffDays = Math.ceil(
-      (utcDate.getTime() - todayUtc) / (1000 * 60 * 60 * 24)
-    );
-    isUrgent = diffDays <= 7;
-  }
+  const isUrgent =
+    typeof sisaHariFromApi === 'number' ? sisaHariFromApi <= 7 : false;
 
   return {
     formatted: expDateFormatterId.format(utcDate),
