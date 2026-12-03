@@ -38,13 +38,12 @@ import { formatRupiah } from '@/lib/utils';
 import { resolveProductImageUrl } from '@/components/shop/product-card';
 import {
   useChatStore,
+  useCustomerChatFeed,
   STORE_OPERATING_HOURS,
   AttachedProductInfo,
   ChatMessageItem,
-  fetchCustomerMessagesWithStatus,
   sendChatMessage,
   retrySyncLocalMessage,
-  markCustomerMessagesRead,
 } from '@/store/chat-store';
 
 export { STORE_OPERATING_HOURS };
@@ -215,8 +214,6 @@ export default function ChatWidget({
   const isOnProductDetailRoute = Boolean(pathname?.startsWith('/products/'));
 
   const [isOnline, setIsOnline] = useState<boolean>(() => checkStoreOnline());
-  const [messages, setMessages] = useState<ChatMessageItem[]>([]);
-  const [isServerOffline, setIsServerOffline] = useState<boolean>(false);
   const [retryingMessageId, setRetryingMessageId] = useState<string | null>(
     null
   );
@@ -400,39 +397,48 @@ export default function ChatWidget({
 
   const customerId =
     user?.idUser || user?.email || 'guest-customer';
+  const shouldPollCustomerChat =
+    mounted &&
+    Boolean(user) &&
+    user?.tipeAkun !== 'ADMIN' &&
+    (embeddedExpanded || !isOnChatRoute);
 
-  // Muat pesan & polling setiap 2.5 detik
+  // Berbagi satu sumber polling tunggal dengan ShopSidebar (interval 6 detik, jeda saat tab hidden)
+  const {
+    messages,
+    unreadCount: unreadFromAdmin,
+    isOffline: isServerOffline,
+    refresh: refreshCustomerMessages,
+    markAsRead: markCustomerRead,
+  } = useCustomerChatFeed(shouldPollCustomerChat ? customerId : null);
+
+  // Tandai pesan admin sudah dibaca HANYA jika panel terbuka, online, tab terlihat, dan unreadCount > 0
   useEffect(() => {
-    if (!mounted || !user || user.tipeAkun === 'ADMIN') return;
-    if (!embeddedExpanded && isOnChatRoute) return;
+    const shouldMarkRead =
+      shouldPollCustomerChat && (embeddedExpanded || isOpen);
+    if (!shouldMarkRead || isServerOffline || unreadFromAdmin <= 0) return;
 
-    const shouldMarkRead = embeddedExpanded || isOpen;
-
-    const load = async () => {
-      const { messages: list, isOffline } =
-        await fetchCustomerMessagesWithStatus(customerId);
-      setMessages(list);
-      setIsServerOffline(isOffline);
-      const hasUnreadFromAdmin = list.some(
-        (m) => m.senderRole === 'ADMIN' && !m.isRead
-      );
-      if (shouldMarkRead && !isOffline && hasUnreadFromAdmin) {
-        await markCustomerMessagesRead(customerId, 'CUSTOMER');
-      }
+    const triggerMarkReadIfVisible = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void markCustomerRead();
     };
 
-    load();
-    const timer = setInterval(load, 2500);
-    const handleStorage = () => load();
-    window.addEventListener('storage', handleStorage);
-    window.addEventListener('ff-chat-updated', handleStorage);
-
+    triggerMarkReadIfVisible();
+    document.addEventListener('visibilitychange', triggerMarkReadIfVisible);
     return () => {
-      clearInterval(timer);
-      window.removeEventListener('storage', handleStorage);
-      window.removeEventListener('ff-chat-updated', handleStorage);
+      document.removeEventListener(
+        'visibilitychange',
+        triggerMarkReadIfVisible
+      );
     };
-  }, [mounted, user, customerId, isOpen, embeddedExpanded, isOnChatRoute]);
+  }, [
+    shouldPollCustomerChat,
+    embeddedExpanded,
+    isOpen,
+    isServerOffline,
+    unreadFromAdmin,
+    markCustomerRead,
+  ]);
 
   // Auto-scroll ke pesan terbaru saat dibuka, ganti mode, atau ada pesan baru
   useEffect(() => {
@@ -624,10 +630,6 @@ export default function ChatWidget({
   // Jika ini instance global di Sidebar dan sedang berada di route /chat, biarkan instance halaman /chat yang tampil
   if (!embeddedExpanded && isOnChatRoute) return null;
 
-  const unreadFromAdmin = messages.filter(
-    (m) => m.senderRole === 'ADMIN' && !m.isRead
-  ).length;
-
   const currentContextKey = pendingProduct
     ? `product:${pendingProduct.idProduk}`
     : 'general';
@@ -668,7 +670,7 @@ export default function ChatWidget({
     setIsSending(true);
 
     try {
-      const saved = await sendChatMessage({
+      await sendChatMessage({
         idCustomer: customerId,
         namaCustomer: user.nama || 'Pelanggan',
         emailCustomer: user.email,
@@ -678,10 +680,7 @@ export default function ChatWidget({
         attachedProduct: productSnapshot,
       });
 
-      const { messages: updated, isOffline } =
-        await fetchCustomerMessagesWithStatus(customerId);
-      setIsServerOffline(isOffline || saved.syncStatus === 'local_only');
-      setMessages(updated.length > 0 ? updated : [saved]);
+      await refreshCustomerMessages({ silent: true });
     } finally {
       setIsSending(false);
     }
@@ -690,11 +689,8 @@ export default function ChatWidget({
   const handleRetrySingleMessage = async (msg: ChatMessageItem) => {
     setRetryingMessageId(msg.idMessage);
     try {
-      const res = await retrySyncLocalMessage(msg);
-      const { messages: updated, isOffline } =
-        await fetchCustomerMessagesWithStatus(customerId);
-      setIsServerOffline(isOffline || !res.synced);
-      setMessages(updated);
+      await retrySyncLocalMessage(msg);
+      await refreshCustomerMessages({ silent: true });
     } finally {
       setRetryingMessageId(null);
     }
@@ -706,10 +702,7 @@ export default function ChatWidget({
       for (const localMsg of unsyncedLocalMessages) {
         await retrySyncLocalMessage(localMsg);
       }
-      const { messages: updated, isOffline } =
-        await fetchCustomerMessagesWithStatus(customerId);
-      setIsServerOffline(isOffline);
-      setMessages(updated);
+      await refreshCustomerMessages({ silent: true });
     } finally {
       setIsRetryingAll(false);
     }

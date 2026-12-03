@@ -1,7 +1,11 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/auth-store';
 import { useCartStore } from '@/store/cart-store';
-import { useAdminChatFeedStore, useChatStore } from '@/store/chat-store';
+import {
+  useAdminChatFeedStore,
+  useChatStore,
+  useCustomerChatFeedStore,
+} from '@/store/chat-store';
 import type {
   DeliveryResponse,
   OrderResponse,
@@ -129,6 +133,7 @@ export function performCleanLogout(queryClient?: QueryClient | null): void {
   try {
     useChatStore.getState().setMode('minimized');
     useAdminChatFeedStore.getState().reset();
+    useCustomerChatFeedStore.getState().reset();
   } catch {
     // Abaikan
   }

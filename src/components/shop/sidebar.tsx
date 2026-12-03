@@ -27,7 +27,7 @@ import { useAuthStore } from '@/store/auth-store';
 import { useCartStore } from '@/store/cart-store';
 import {
   useChatStore,
-  fetchCustomerMessages,
+  useCustomerUnreadChatCount,
 } from '@/store/chat-store';
 import CustomerAvatar from '@/components/shop/customer-avatar';
 import ChatWidget from '@/components/shop/chat-widget';
@@ -55,7 +55,7 @@ function ShopSidebarContent() {
   const { user } = useAuthStore();
   const items = useCartStore((state) => state.items);
   const getTotalItems = useCartStore((state) => state.getTotalItems);
-  const { mode: chatMode, setMode: setChatMode } = useChatStore();
+  const setChatMode = useChatStore((state) => state.setMode);
 
   const mounted = useSyncExternalStore(
     emptySubscribe,
@@ -77,7 +77,6 @@ function ShopSidebarContent() {
     }
   });
   const [isMobileOpen, setIsMobileOpen] = useState(false);
-  const [unreadChatCount, setUnreadChatCount] = useState(0);
 
   useEffect(() => {
     if (!isMobileOpen) return;
@@ -91,33 +90,13 @@ function ShopSidebarContent() {
   }, [isMobileOpen]);
 
   const activeUser = mounted ? user : null;
-  const customerId =
-    activeUser?.idUser || activeUser?.email || 'guest-customer';
+  const customerChatId =
+    mounted && activeUser && activeUser.tipeAkun !== 'ADMIN'
+      ? activeUser.idUser || activeUser.email || null
+      : null;
 
-  // Sinkronkan jumlah pesan belum dibaca untuk badge menu "Chat Admin" di sidebar
-  useEffect(() => {
-    if (!mounted || !activeUser || activeUser.tipeAkun === 'ADMIN') return;
-
-    const syncUnread = async () => {
-      const list = await fetchCustomerMessages(customerId);
-      const unread = list.filter(
-        (m) => m.senderRole === 'ADMIN' && !m.isRead
-      ).length;
-      setUnreadChatCount(unread);
-    };
-
-    syncUnread();
-    const timer = setInterval(syncUnread, 2500);
-    const handleUpdate = () => syncUnread();
-    window.addEventListener('storage', handleUpdate);
-    window.addEventListener('ff-chat-updated', handleUpdate);
-
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener('storage', handleUpdate);
-      window.removeEventListener('ff-chat-updated', handleUpdate);
-    };
-  }, [mounted, activeUser, customerId, chatMode, pathname]);
+  // Berbagi satu sumber polling tunggal dengan ChatWidget (jeda otomatis saat tab tersembunyi)
+  const unreadChatCount = useCustomerUnreadChatCount(customerChatId);
 
   const toggleDesktopSidebar = () => {
     setIsDesktopHidden((prev) => {

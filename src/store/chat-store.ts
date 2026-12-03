@@ -307,6 +307,276 @@ export async function markCustomerMessagesRead(
 }
 
 // ============================================================================
+// SUMBER TUNGGAL CUSTOMER CHAT & UNREAD COUNT (MENCEGAH POLLING GANDA)
+// ============================================================================
+
+const CUSTOMER_POLL_INTERVAL_MS = 6_000; // 6 detik (rentang 5-8 detik), jeda otomatis saat document.hidden
+
+interface CustomerChatFeedState {
+  customerId: string | null;
+  messages: ChatMessageItem[];
+  unreadCount: number;
+  isOffline: boolean;
+  hasLoadedOnce: boolean;
+  refresh: (
+    customerId: string,
+    options?: { silent?: boolean }
+  ) => Promise<{ messages: ChatMessageItem[]; isOffline: boolean }>;
+  markAsRead: (customerId: string) => Promise<void>;
+  reset: () => void;
+}
+
+function countCustomerUnread(messages: ChatMessageItem[]): number {
+  return messages.filter(
+    (m) => m.senderRole === 'ADMIN' && !m.isRead
+  ).length;
+}
+
+let inFlightCustomerFetch: Promise<{
+  messages: ChatMessageItem[];
+  isOffline: boolean;
+}> | null = null;
+let inFlightCustomerId: string | null = null;
+let inFlightCustomerMarkRead = false;
+
+export const useCustomerChatFeedStore = create<CustomerChatFeedState>(
+  (set, get) => ({
+    customerId: null,
+    messages: [],
+    unreadCount: 0,
+    isOffline: false,
+    hasLoadedOnce: false,
+    refresh: async (customerId) => {
+      if (!customerId) {
+        return { messages: [], isOffline: false };
+      }
+      if (inFlightCustomerFetch && inFlightCustomerId === customerId) {
+        return inFlightCustomerFetch;
+      }
+
+      if (get().customerId && get().customerId !== customerId) {
+        set({
+          customerId,
+          messages: [],
+          unreadCount: 0,
+          isOffline: false,
+          hasLoadedOnce: false,
+        });
+      }
+
+      inFlightCustomerId = customerId;
+      inFlightCustomerFetch = (async () => {
+        try {
+          const result = await fetchCustomerMessagesWithStatus(customerId);
+          const safeList = Array.isArray(result.messages)
+            ? result.messages
+            : [];
+          // Pastikan tidak menimpa state bila user sudah logout / ganti akun selama request berjalan
+          if (activeCustomerPollId && activeCustomerPollId !== customerId) {
+            return { messages: safeList, isOffline: result.isOffline };
+          }
+          set({
+            customerId,
+            messages: safeList,
+            unreadCount: countCustomerUnread(safeList),
+            isOffline: result.isOffline,
+            hasLoadedOnce: true,
+          });
+          return { messages: safeList, isOffline: result.isOffline };
+        } finally {
+          inFlightCustomerFetch = null;
+          inFlightCustomerId = null;
+        }
+      })();
+
+      return inFlightCustomerFetch;
+    },
+    markAsRead: async (customerId) => {
+      const state = get();
+      if (!customerId || state.isOffline || state.unreadCount <= 0) {
+        return;
+      }
+      if (inFlightCustomerMarkRead) {
+        return;
+      }
+      inFlightCustomerMarkRead = true;
+      try {
+        await markCustomerMessagesRead(customerId, 'CUSTOMER');
+        const updatedMessages = get().messages.map((m) =>
+          m.senderRole === 'ADMIN' && !m.isRead ? { ...m, isRead: true } : m
+        );
+        set({
+          messages: updatedMessages,
+          unreadCount: countCustomerUnread(updatedMessages),
+        });
+      } finally {
+        inFlightCustomerMarkRead = false;
+      }
+    },
+    reset: () => {
+      inFlightCustomerFetch = null;
+      inFlightCustomerId = null;
+      inFlightCustomerMarkRead = false;
+      set({
+        customerId: null,
+        messages: [],
+        unreadCount: 0,
+        isOffline: false,
+        hasLoadedOnce: false,
+      });
+    },
+  })
+);
+
+let customerPollSubscribers = 0;
+let activeCustomerPollId: string | null = null;
+let customerPollTimer: ReturnType<typeof setInterval> | null = null;
+
+function isDocumentHidden(): boolean {
+  return (
+    typeof document !== 'undefined' &&
+    (document.hidden || document.visibilityState === 'hidden')
+  );
+}
+
+function startCustomerPollInterval() {
+  if (customerPollTimer !== null || typeof window === 'undefined') return;
+  customerPollTimer = setInterval(() => {
+    if (!activeCustomerPollId || isDocumentHidden()) {
+      return;
+    }
+    void useCustomerChatFeedStore
+      .getState()
+      .refresh(activeCustomerPollId, { silent: true });
+  }, CUSTOMER_POLL_INTERVAL_MS);
+}
+
+function stopCustomerPollInterval() {
+  if (customerPollTimer !== null) {
+    clearInterval(customerPollTimer);
+    customerPollTimer = null;
+  }
+}
+
+function handleCustomerVisibilityChange() {
+  if (typeof document === 'undefined') return;
+  if (isDocumentHidden()) {
+    stopCustomerPollInterval();
+  } else if (activeCustomerPollId && customerPollSubscribers > 0) {
+    void useCustomerChatFeedStore
+      .getState()
+      .refresh(activeCustomerPollId, { silent: true });
+    startCustomerPollInterval();
+  }
+}
+
+function handleCustomerStorageOrCustomEvent() {
+  if (!activeCustomerPollId || isDocumentHidden()) {
+    return;
+  }
+  void useCustomerChatFeedStore
+    .getState()
+    .refresh(activeCustomerPollId, { silent: true });
+}
+
+function subscribeCustomerChatPolling(customerId: string): () => void {
+  if (typeof window === 'undefined' || !customerId) return () => {};
+
+  const customerChanged =
+    activeCustomerPollId !== null && activeCustomerPollId !== customerId;
+  activeCustomerPollId = customerId;
+  customerPollSubscribers += 1;
+
+  if (customerPollSubscribers === 1) {
+    if (!isDocumentHidden()) {
+      void useCustomerChatFeedStore
+        .getState()
+        .refresh(customerId, { silent: false });
+      startCustomerPollInterval();
+    }
+    document.addEventListener(
+      'visibilitychange',
+      handleCustomerVisibilityChange
+    );
+    window.addEventListener('storage', handleCustomerStorageOrCustomEvent);
+    window.addEventListener(
+      'ff-chat-updated',
+      handleCustomerStorageOrCustomEvent
+    );
+  } else if (customerChanged) {
+    useCustomerChatFeedStore.getState().reset();
+    if (!isDocumentHidden()) {
+      void useCustomerChatFeedStore
+        .getState()
+        .refresh(customerId, { silent: false });
+    }
+  }
+
+  return () => {
+    customerPollSubscribers = Math.max(0, customerPollSubscribers - 1);
+    if (customerPollSubscribers === 0) {
+      activeCustomerPollId = null;
+      stopCustomerPollInterval();
+      document.removeEventListener(
+        'visibilitychange',
+        handleCustomerVisibilityChange
+      );
+      window.removeEventListener('storage', handleCustomerStorageOrCustomEvent);
+      window.removeEventListener(
+        'ff-chat-updated',
+        handleCustomerStorageOrCustomEvent
+      );
+    }
+  };
+}
+
+/**
+ * Hook tunggal untuk sisi Pelanggan (dipakai bersama oleh ShopSidebar & ChatWidget)
+ * agar tidak terjadi polling ganda ke /api/chats/me dan jeda otomatis saat tab tersembunyi.
+ */
+export function useCustomerChatFeed(customerId: string | null) {
+  const messages = useCustomerChatFeedStore((state) => state.messages);
+  const unreadCount = useCustomerChatFeedStore((state) => state.unreadCount);
+  const isOffline = useCustomerChatFeedStore((state) => state.isOffline);
+  const refreshStore = useCustomerChatFeedStore((state) => state.refresh);
+  const markAsReadStore = useCustomerChatFeedStore((state) => state.markAsRead);
+
+  useEffect(() => {
+    if (!customerId) return;
+    const unsubscribe = subscribeCustomerChatPolling(customerId);
+    return unsubscribe;
+  }, [customerId]);
+
+  return {
+    messages: customerId ? messages : [],
+    unreadCount: customerId ? unreadCount : 0,
+    isOffline: customerId ? isOffline : false,
+    refresh: (options?: { silent?: boolean }) =>
+      customerId
+        ? refreshStore(customerId, options)
+        : Promise.resolve({ messages: [], isOffline: false }),
+    markAsRead: () =>
+      customerId ? markAsReadStore(customerId) : Promise.resolve(),
+  };
+}
+
+/**
+ * Hook ringan untuk membaca jumlah pesan Admin yang belum dibaca oleh Pelanggan.
+ * Berbagi poller tunggal yang sama dengan `useCustomerChatFeed`.
+ */
+export function useCustomerUnreadChatCount(customerId: string | null): number {
+  const unreadCount = useCustomerChatFeedStore((state) => state.unreadCount);
+
+  useEffect(() => {
+    if (!customerId) return;
+    const unsubscribe = subscribeCustomerChatPolling(customerId);
+    return unsubscribe;
+  }, [customerId]);
+
+  return customerId ? unreadCount : 0;
+}
+
+// ============================================================================
 // SUMBER TUNGGAL ADMIN CHAT & UNREAD COUNT (MENCEGAH POLLING GANDA)
 // ============================================================================
 
@@ -495,13 +765,14 @@ export function useAdminChatMessages() {
  * Hook ringan untuk membaca jumlah pesan pelanggan yang belum dibaca oleh Admin.
  * Berbagi poller tunggal yang sama dengan `useAdminChatMessages` sehingga tidak memicu request ganda.
  */
-export function useAdminUnreadChatCount(): number {
+export function useAdminUnreadChatCount(enabled: boolean = true): number {
   const unreadCount = useAdminChatFeedStore((state) => state.unreadCount);
 
   useEffect(() => {
+    if (!enabled) return;
     const unsubscribe = subscribeAdminChatPolling();
     return unsubscribe;
-  }, []);
+  }, [enabled]);
 
-  return unreadCount;
+  return enabled ? unreadCount : 0;
 }

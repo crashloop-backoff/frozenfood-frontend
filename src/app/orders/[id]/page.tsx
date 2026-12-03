@@ -32,7 +32,6 @@ import {
 import { api } from '@/lib/axios';
 import { readCachedOrderSession } from '@/lib/session';
 import {
-  BRAND_CUSTOMER_EMAIL_FALLBACK,
   BRAND_NAME,
   ENABLE_DEMO_TOOLS,
 } from '@/lib/brand';
@@ -52,6 +51,7 @@ import {
   DeliveryResponse,
   PaymentResponse,
   OrderResponse,
+  SnapTokenResponse,
 } from '@/types/api';
 import ShopSidebar from '@/components/shop/sidebar';
 import { DeliveryTrackingCard } from '@/components/orders/delivery-tracking-card';
@@ -97,6 +97,10 @@ function parseValidPayment(raw: unknown): PaymentResponse | null {
     idPayment,
     idOrder: String(target.idOrder || ''),
     gatewayRef,
+    midtransOrderId:
+      typeof target.midtransOrderId === 'string'
+        ? target.midtransOrderId
+        : null,
     metodePay: String(target.metodePay || 'QRIS'),
     jumlah: typeof target.jumlah === 'number' ? target.jumlah : 0,
     status: String(target.status || 'PENDING'),
@@ -194,7 +198,10 @@ function OrderStatusContent() {
   const [notaError, setNotaError] = useState<string | null>(null);
 
   const [isSnapScriptLoaded, setIsSnapScriptLoaded] = useState(false);
+  const [isSnapScriptError, setIsSnapScriptError] = useState(false);
+  const [snapReloadNonce, setSnapReloadNonce] = useState(0);
   const [isOpeningMidtrans, setIsOpeningMidtrans] = useState(false);
+  const [isSyncingPayment, setIsSyncingPayment] = useState(false);
   const [isCreatingPay, setIsCreatingPay] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
   const [payNotice, setPayNotice] = useState<string | null>(null);
@@ -208,26 +215,70 @@ function OrderStatusContent() {
     if (typeof window === 'undefined' || window.snap) return;
 
     const clientKey = process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY || '';
-    const handleLoad = () => setIsSnapScriptLoaded(true);
+    const isProduction =
+      process.env.NEXT_PUBLIC_MIDTRANS_IS_PRODUCTION === 'true';
+    const snapScriptSrc = isProduction
+      ? 'https://app.midtrans.com/snap/snap.js'
+      : 'https://app.sandbox.midtrans.com/snap/snap.js';
+
+    let settled = false;
+    let loadTimeout: ReturnType<typeof setTimeout> | null = null;
+
+    const clearLoadTimeout = () => {
+      if (loadTimeout !== null) {
+        clearTimeout(loadTimeout);
+        loadTimeout = null;
+      }
+    };
+
+    const handleLoad = () => {
+      if (settled) return;
+      settled = true;
+      clearLoadTimeout();
+      setIsSnapScriptError(false);
+      setIsSnapScriptLoaded(true);
+    };
+
     const handleError = () => {
+      if (settled) return;
+      settled = true;
+      clearLoadTimeout();
+      const failedEl = document.getElementById('midtrans-snap-script');
+      if (failedEl) {
+        failedEl.setAttribute('data-load-failed', 'true');
+        failedEl.remove();
+      }
+      setIsSnapScriptLoaded(false);
+      setIsSnapScriptError(true);
       setPayError(
-        'Gagal memuat skrip pembayaran Midtrans. Periksa koneksi internet Anda lalu muat ulang halaman.'
+        'Gagal memuat skrip pembayaran Midtrans. Periksa koneksi internet Anda lalu klik tombol Muat Ulang Skrip Pembayaran.'
       );
     };
 
+    loadTimeout = setTimeout(() => {
+      if (!window.snap) {
+        handleError();
+      }
+    }, 12_000);
+
     const existingScript = document.getElementById('midtrans-snap-script');
     if (existingScript) {
-      existingScript.addEventListener('load', handleLoad);
-      existingScript.addEventListener('error', handleError);
-      return () => {
-        existingScript.removeEventListener('load', handleLoad);
-        existingScript.removeEventListener('error', handleError);
-      };
+      if (existingScript.getAttribute('data-load-failed') === 'true') {
+        existingScript.remove();
+      } else {
+        existingScript.addEventListener('load', handleLoad);
+        existingScript.addEventListener('error', handleError);
+        return () => {
+          clearLoadTimeout();
+          existingScript.removeEventListener('load', handleLoad);
+          existingScript.removeEventListener('error', handleError);
+        };
+      }
     }
 
     const script = document.createElement('script');
     script.id = 'midtrans-snap-script';
-    script.src = 'https://app.sandbox.midtrans.com/snap/snap.js';
+    script.src = snapScriptSrc;
     script.setAttribute('data-client-key', clientKey);
     script.async = true;
     script.addEventListener('load', handleLoad);
@@ -235,9 +286,16 @@ function OrderStatusContent() {
     document.body.appendChild(script);
 
     return () => {
+      clearLoadTimeout();
       script.removeEventListener('load', handleLoad);
       script.removeEventListener('error', handleError);
     };
+  }, [snapReloadNonce]);
+
+  const handleRetryLoadSnapScript = useCallback(() => {
+    setPayError(null);
+    setIsSnapScriptError(false);
+    setSnapReloadNonce((prev) => prev + 1);
   }, []);
 
   const {
@@ -346,25 +404,60 @@ function OrderStatusContent() {
     });
   }, [isValidOrderUuid, refetchOrder, refetchDelivery, refetchPayment, queryClient]);
 
-  const syncBackendCallbackLunas = useCallback(
-    async (targetPayment: PaymentResponse) => {
+  const syncPaymentStatusFromBackend = useCallback(
+    async (
+      targetPayment: PaymentResponse,
+      trigger: 'success' | 'pending' | 'error' | 'manual' = 'manual'
+    ) => {
+      if (!targetPayment.idPayment) return;
+      setIsSyncingPayment(true);
+      setPayError(null);
       try {
-        await api.post('/api/payments/callback', {
-          gatewayRef: targetPayment.gatewayRef,
-          status: 'LUNAS',
-          jumlahDikonfirmasi: targetPayment.jumlah,
-        });
-        setPayNotice(
-          'Pembayaran berhasil dikonfirmasi! Status pesanan telah diperbarui menjadi Lunas.'
+        const res = await api.post<PaymentResponse>(
+          `/api/payments/${targetPayment.idPayment}/sync-status`
         );
+        const synced = parseValidPayment(res.data);
+        if (synced) {
+          setCreatedPayment(synced);
+        }
+        const statusUpper = (synced?.status || '').toUpperCase();
+        if (statusUpper === 'LUNAS') {
+          setPayNotice(
+            'Pembayaran berhasil diverifikasi Midtrans! Status pesanan telah diperbarui menjadi Lunas.'
+          );
+        } else if (statusUpper === 'EXPIRED') {
+          setPayError(
+            'Batas waktu pembayaran telah kedaluwarsa. Pesanan dibatalkan secara otomatis.'
+          );
+        } else if (statusUpper === 'GAGAL') {
+          setPayError(
+            'Pembayaran gagal atau dibatalkan oleh gateway pembayaran.'
+          );
+        } else if (trigger === 'pending') {
+          setPayNotice(
+            'Menunggu penyelesaian pembayaran di Midtrans. Klik "Cek Status Pembayaran" setelah Anda menyelesaikan transaksi.'
+          );
+        } else if (trigger === 'success') {
+          setPayNotice(
+            'Transaksi sedang diverifikasi Midtrans. Silakan klik "Cek Status Pembayaran" beberapa detik lagi bila status belum berubah.'
+          );
+        } else if (trigger === 'error') {
+          setPayError('Pembayaran gagal atau dibatalkan. Silakan coba lagi.');
+        } else {
+          setPayNotice(
+            'Status transaksi masih Menunggu Pembayaran di Midtrans. Selesaikan pembayaran terlebih dahulu lalu cek kembali.'
+          );
+        }
         handleRefreshAll();
       } catch (err) {
         setPayError(
           getErrorMessage(
             err,
-            'Gagal memperbarui status pembayaran. Silakan muat ulang halaman beberapa saat lagi.'
+            'Gagal memverifikasi status pembayaran ke server. Silakan coba lagi beberapa saat.'
           )
         );
+      } finally {
+        setIsSyncingPayment(false);
       }
     },
     [handleRefreshAll]
@@ -372,53 +465,63 @@ function OrderStatusContent() {
 
   const launchMidtransSnapDirect = useCallback(
     async (targetPayment: PaymentResponse) => {
+      if (!targetPayment.idPayment) {
+        setPayError('Data pembayaran belum lengkap. Silakan muat ulang halaman.');
+        return;
+      }
+      if (isSnapScriptError) {
+        handleRetryLoadSnapScript();
+        return;
+      }
+
       setPayError(null);
       setPayNotice(null);
       setIsOpeningMidtrans(true);
 
       try {
-        const res = await fetch('/api/midtrans/token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            gatewayRef: targetPayment.gatewayRef,
-            jumlah: targetPayment.jumlah,
-            metodePay: targetPayment.metodePay,
-            customerName: user?.nama || `Pelanggan ${BRAND_NAME}`,
-            customerEmail: user?.email || BRAND_CUSTOMER_EMAIL_FALLBACK,
-          }),
-        });
+        const res = await api.post<SnapTokenResponse>(
+          `/api/payments/${targetPayment.idPayment}/snap-token`
+        );
+        const data = res.data;
 
-        const rawText = await res.text();
-        let data: { token?: string; message?: string } = {};
-        try {
-          data = rawText ? (JSON.parse(rawText) as { token?: string; message?: string }) : {};
-        } catch {
-          data = {};
+        if (!data?.token) {
+          throw new Error('Gagal memulai sesi pembayaran online.');
         }
-        if (!res.ok || !data.token) {
-          throw new Error(
-            data.message || 'Gagal memulai sesi pembayaran online.'
-          );
+
+        if (data.midtransOrderId) {
+          setCreatedPayment({
+            ...targetPayment,
+            midtransOrderId: data.midtransOrderId,
+          });
         }
 
         if (!window.snap) {
+          if (data.redirectUrl) {
+            window.open(data.redirectUrl, '_blank', 'noopener,noreferrer');
+            setPayNotice(
+              'Halaman pembayaran Midtrans dibuka di tab baru. Setelah selesai, klik "Cek Status Pembayaran".'
+            );
+            return;
+          }
           throw new Error(
             'Layanan pembayaran sedang disiapkan, silakan klik kembali tombol Bayar beberapa detik lagi.'
           );
         }
 
+        const updatedPaymentRef: PaymentResponse = {
+          ...targetPayment,
+          midtransOrderId: data.midtransOrderId || targetPayment.midtransOrderId,
+        };
+
         window.snap.pay(data.token, {
           onSuccess: async () => {
-            await syncBackendCallbackLunas(targetPayment);
+            await syncPaymentStatusFromBackend(updatedPaymentRef, 'success');
           },
-          onPending: () => {
-            setPayNotice(
-              'Menunggu penyelesaian pembayaran. Status pesanan akan otomatis diperbarui setelah pembayaran selesai.'
-            );
+          onPending: async () => {
+            await syncPaymentStatusFromBackend(updatedPaymentRef, 'pending');
           },
-          onError: () => {
-            setPayError('Pembayaran gagal atau dibatalkan. Silakan coba lagi.');
+          onError: async () => {
+            await syncPaymentStatusFromBackend(updatedPaymentRef, 'error');
           },
           onClose: () => {
             // Popup ditutup oleh user
@@ -426,21 +529,29 @@ function OrderStatusContent() {
         });
       } catch (err) {
         setPayError(
-          err instanceof Error
-            ? err.message
-            : 'Gagal membuka jendela pembayaran online.'
+          getErrorMessage(
+            err,
+            'Gagal membuka jendela pembayaran online. Silakan coba lagi.'
+          )
         );
       } finally {
         setIsOpeningMidtrans(false);
       }
     },
-    [user, syncBackendCallbackLunas]
+    [
+      isSnapScriptError,
+      handleRetryLoadSnapScript,
+      syncPaymentStatusFromBackend,
+    ]
   );
 
   const isPaymentSettled =
     payment?.status === 'LUNAS' ||
     payment?.status === 'PAID' ||
     payment?.status === 'SUCCESS';
+  const isPaymentFailedOrExpired =
+    payment?.status === 'EXPIRED' || payment?.status === 'GAGAL';
+  const isPaymentFinal = isPaymentSettled || isPaymentFailedOrExpired;
 
   // Hanya buka popup pembayaran otomatis jika diarahkan dari checkout (?pay=1)
   useEffect(() => {
@@ -448,7 +559,7 @@ function OrderStatusContent() {
       shouldAutoLaunchPay &&
       isSnapReady &&
       payment &&
-      !isPaymentSettled &&
+      !isPaymentFinal &&
       !hasAutoLaunchedRef.current
     ) {
       hasAutoLaunchedRef.current = true;
@@ -458,7 +569,7 @@ function OrderStatusContent() {
     shouldAutoLaunchPay,
     isSnapReady,
     payment,
-    isPaymentSettled,
+    isPaymentFinal,
     launchMidtransSnapDirect,
   ]);
 
@@ -979,29 +1090,69 @@ function OrderStatusContent() {
                         </div>
                       </div>
 
-                      {!isPaymentSettled && (
+                      {!isPaymentFinal && (
                         <div className="pt-3 border-t border-[#E6E8F0] space-y-2.5">
+                          {isSnapScriptError ? (
+                            <button
+                              type="button"
+                              onClick={handleRetryLoadSnapScript}
+                              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white font-bold py-3 px-4 text-sm shadow-sm transition-all cursor-pointer"
+                            >
+                              <RefreshCw className="w-4 h-4" />
+                              <span>Muat Ulang Skrip Pembayaran</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={
+                                isOpeningMidtrans ||
+                                isSyncingPayment ||
+                                !isSnapReady
+                              }
+                              onClick={() => launchMidtransSnapDirect(payment)}
+                              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] disabled:opacity-60 text-white font-bold py-3 px-4 text-sm shadow-md shadow-[#C2410C]/25 transition-all cursor-pointer"
+                            >
+                              {isOpeningMidtrans ? (
+                                <>
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                  <span>Membuka Jendela Pembayaran...</span>
+                                </>
+                              ) : !isSnapReady ? (
+                                <>
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                  <span>Menyiapkan Midtrans Snap...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <QrCode className="w-4 h-4" />
+                                  <span>
+                                    {payment.metodePay === 'TRANSFER'
+                                      ? 'Bayar via Virtual Account'
+                                      : 'Tampilkan QRIS & Bayar'}
+                                  </span>
+                                </>
+                              )}
+                            </button>
+                          )}
+
                           <button
                             type="button"
-                            disabled={isOpeningMidtrans || !isSnapReady}
-                            onClick={() => launchMidtransSnapDirect(payment)}
-                            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] disabled:opacity-60 text-white font-bold py-3 px-4 text-sm shadow-md shadow-[#C2410C]/25 transition-all cursor-pointer"
+                            disabled={isSyncingPayment || isOpeningMidtrans}
+                            onClick={() =>
+                              syncPaymentStatusFromBackend(payment, 'manual')
+                            }
+                            className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-white border border-[#E6E8F0] hover:bg-[#F8FAFF] disabled:opacity-60 text-[#171725] font-bold py-2.5 px-4 text-xs transition-all cursor-pointer"
                           >
-                            {isOpeningMidtrans ? (
-                              <>
-                                <Loader2 className="w-4 h-4 animate-spin" />
-                                <span>Membuka Jendela Pembayaran...</span>
-                              </>
-                            ) : (
-                              <>
-                                <QrCode className="w-4 h-4" />
-                                <span>
-                                  {payment.metodePay === 'TRANSFER'
-                                    ? 'Bayar via Virtual Account'
-                                    : 'Tampilkan QRIS & Bayar'}
-                                </span>
-                              </>
-                            )}
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 text-[#4737FF] ${
+                                isSyncingPayment ? 'animate-spin' : ''
+                              }`}
+                            />
+                            <span>
+                              {isSyncingPayment
+                                ? 'Memverifikasi ke Midtrans...'
+                                : 'Cek Status Pembayaran'}
+                            </span>
                           </button>
 
                           {ENABLE_DEMO_TOOLS && (
@@ -1009,22 +1160,16 @@ function OrderStatusContent() {
                               <a
                                 href="https://simulator.sandbox.midtrans.com"
                                 target="_blank"
-                                rel="noreferrer"
+                                rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 font-bold text-[#1D4ED8] hover:underline"
                               >
                                 <span>Simulator Midtrans Sandbox</span>
                                 <ExternalLink className="w-3.5 h-3.5" />
                               </a>
 
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  syncBackendCallbackLunas(payment)
-                                }
-                                className="font-bold text-[#4737FF] hover:underline cursor-pointer"
-                              >
-                                Cek / Konfirmasi Status Lunas
-                              </button>
+                              <span className="text-[11px] text-[#5F6479]">
+                                Setelah bayar di simulator, klik Cek Status Pembayaran.
+                              </span>
                             </div>
                           )}
                         </div>

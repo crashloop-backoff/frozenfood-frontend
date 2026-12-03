@@ -521,6 +521,7 @@ export interface PaymentResponse {
   idPayment: string;
   idOrder: string;
   gatewayRef: string;
+  midtransOrderId?: string | null;
   metodePay: string;
   jumlah: number;
   status: string;
@@ -530,10 +531,12 @@ export interface PaymentResponse {
   updatedAt: string;
 }
 
-export interface PaymentCallbackRequest {
-  gatewayRef: string;
-  status: string;
-  jumlahDikonfirmasi: number;
+export interface SnapTokenResponse {
+  idPayment: string;
+  midtransOrderId: string;
+  jumlah: number;
+  token: string;
+  redirectUrl: string | null;
 }
 
 // === LAPORAN (ADMIN) DTO ===

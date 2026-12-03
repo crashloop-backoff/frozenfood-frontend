@@ -67,7 +67,7 @@ function AdminSidebarInner() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
-  const unreadChatCount = useAdminUnreadChatCount();
+  const unreadChatCount = useAdminUnreadChatCount(user?.tipeAkun === 'ADMIN');
 
   // Simpan pathname saat drawer dibuka agar perpindahan route otomatis menutup drawer tanpa efek tambahan.
   const [openPath, setOpenPath] = useState<string | null>(null);
