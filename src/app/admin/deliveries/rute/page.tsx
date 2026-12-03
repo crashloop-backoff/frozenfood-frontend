@@ -28,7 +28,6 @@ import {
   RuteKurirResponse,
   StopKurir,
 } from '@/types/api';
-import AdminSidebar from '@/components/admin/admin-sidebar';
 import { PetaRute } from '@/components/map/peta-rute';
 
 const MAX_SELECTED_STOPS = 8;
@@ -187,11 +186,8 @@ export default function AdminDeliveryRoutePage() {
   const routeResult = routeMutation.data ?? null;
 
   return (
-    <div className="lezzat-shell">
-      <AdminSidebar />
-
-      <main className="lezzat-main">
-        {/* Navigasi Kembali & Header */}
+    <>
+      {/* Navigasi Kembali & Header */}
         <div className="mb-4">
           <Link
             href="/admin/deliveries"
@@ -699,7 +695,6 @@ export default function AdminDeliveryRoutePage() {
             )}
           </div>
         )}
-      </main>
-    </div>
+    </>
   );
 }

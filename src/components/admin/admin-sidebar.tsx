@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '@/store/auth-store';
 import { useAdminUnreadChatCount } from '@/store/chat-store';
+import { useAdminOrderMonitor } from '@/components/admin/admin-order-monitor-provider';
 
 function AdminSidebarInner() {
   const pathname = usePathname();
@@ -26,6 +27,7 @@ function AdminSidebarInner() {
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
   const unreadChatCount = useAdminUnreadChatCount();
+  const { waitingPickupCount } = useAdminOrderMonitor();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const handleLogout = () => {
@@ -48,6 +50,15 @@ function AdminSidebarInner() {
       active:
         pathname.startsWith('/admin/deliveries') &&
         !pathname.startsWith('/admin/deliveries/rute'),
+      badge:
+        waitingPickupCount > 0
+          ? {
+              count: waitingPickupCount,
+              ariaLabel: `${waitingPickupCount} pesanan menunggu pickup`,
+              className:
+                'bg-orange-500 text-white text-[11px] font-bold px-2 py-0.5 rounded-full tabular-nums inline-flex items-center justify-center leading-none shrink-0',
+            }
+          : undefined,
     },
     {
       href: '/admin/deliveries/rute',
@@ -72,7 +83,15 @@ function AdminSidebarInner() {
       label: 'Chat Pelanggan',
       icon: MessageSquare,
       active: pathname.startsWith('/admin/chats'),
-      unreadBadge: unreadChatCount > 0 ? unreadChatCount : undefined,
+      badge:
+        unreadChatCount > 0
+          ? {
+              count: unreadChatCount,
+              ariaLabel: `${unreadChatCount} pesan belum dibaca`,
+              className:
+                'min-w-[20px] h-5 px-1.5 rounded-full bg-[#F75C03] text-white text-[10px] font-extrabold inline-flex items-center justify-center leading-none shrink-0',
+            }
+          : undefined,
     },
   ];
 
@@ -181,9 +200,9 @@ function AdminSidebarInner() {
             <nav aria-label="Menu operasional admin" className="space-y-1">
               {adminNavItems.map((item) => {
                 const Icon = item.icon;
-                const badgeVal = item.unreadBadge;
+                const badge = item.badge;
                 const badgeText =
-                  badgeVal && badgeVal > 99 ? '99+' : badgeVal;
+                  badge && badge.count > 99 ? '99+' : badge?.count;
 
                 return (
                   <Link
@@ -202,10 +221,10 @@ function AdminSidebarInner() {
                       <span className="truncate">{item.label}</span>
                     </span>
 
-                    {badgeVal && badgeVal > 0 && (
+                    {badge && badge.count > 0 && (
                       <span
-                        aria-label={`${badgeVal} pesan belum dibaca`}
-                        className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#F75C03] text-white text-[10px] font-extrabold inline-flex items-center justify-center leading-none shrink-0"
+                        aria-label={badge.ariaLabel}
+                        className={badge.className}
                       >
                         {badgeText}
                       </span>

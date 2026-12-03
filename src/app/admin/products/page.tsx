@@ -20,7 +20,6 @@ import {
   AlertTriangle,
   Layers,
   Calendar,
-  Bell,
   Tag,
 } from 'lucide-react';
 import { api } from '@/lib/axios';
@@ -33,7 +32,9 @@ import {
   ProductBatchResponse,
   ExpiryAlertResponse,
 } from '@/types/api';
-import AdminSidebar from '@/components/admin/admin-sidebar';
+import ExpiryAlertPanel, {
+  splitAndDeduplicateExpiryAlerts,
+} from '@/components/admin/expiry-alert-panel';
 
 const productFormSchema = z.object({
   namaProduk: z.string().min(1, 'Nama produk wajib diisi'),
@@ -90,63 +91,6 @@ function formatWeightDisplay(rawBerat: number | undefined | null): string {
   return `${grams.toLocaleString('id-ID')} g`;
 }
 
-function deduplicateExpiryAlerts(
-  alerts: ExpiryAlertResponse[],
-  resolvedByBatchMap: Record<string, ExpiryAlertResponse> = {}
-): ExpiryAlertResponse[] {
-  const byAlertId = new Map<string, ExpiryAlertResponse>();
-  const byBatchId = new Map<string, ExpiryAlertResponse>();
-
-  const combined = [...alerts, ...Object.values(resolvedByBatchMap)];
-
-  // 1. Deduplikasi berdasarkan idAlert (prioritaskan status isResolved = true)
-  for (const item of combined) {
-    if (!item) continue;
-    const alertKey = String(item.idAlert || item.idProdBatch || '').trim();
-    if (!alertKey) continue;
-
-    const batchKey = String(item.idProdBatch || item.idAlert || '').trim();
-    const isKnownResolved = Boolean(
-      item.isResolved ||
-        (batchKey && resolvedByBatchMap[batchKey]?.isResolved) ||
-        (alertKey && resolvedByBatchMap[alertKey]?.isResolved)
-    );
-
-    const normalized: ExpiryAlertResponse = {
-      ...item,
-      isResolved: isKnownResolved,
-    };
-
-    const existingByAlert = byAlertId.get(alertKey);
-    if (!existingByAlert) {
-      byAlertId.set(alertKey, normalized);
-    } else if (!existingByAlert.isResolved && normalized.isResolved) {
-      byAlertId.set(alertKey, normalized);
-    }
-  }
-
-  // 2. Deduplikasi berdasarkan idProdBatch (prioritaskan objek data yang sudah resolved)
-  for (const item of byAlertId.values()) {
-    const batchKey = String(item.idProdBatch || item.idAlert || '').trim();
-    if (!batchKey) continue;
-
-    const existingByBatch = byBatchId.get(batchKey);
-    if (!existingByBatch) {
-      byBatchId.set(batchKey, item);
-    } else if (!existingByBatch.isResolved && item.isResolved) {
-      byBatchId.set(batchKey, item);
-    } else if (existingByBatch.isResolved === item.isResolved) {
-      const existingTime = Date.parse(existingByBatch.createdAt || '') || 0;
-      const currentTime = Date.parse(item.createdAt || '') || 0;
-      if (currentTime > existingTime) {
-        byBatchId.set(batchKey, item);
-      }
-    }
-  }
-
-  return Array.from(byBatchId.values());
-}
-
 export default function AdminProductsPage() {
   const queryClient = useQueryClient();
   // State waktu client-side (diisi di useEffect agar bebas error prerender Next.js 16)
@@ -193,9 +137,6 @@ export default function AdminProductsPage() {
 
   const [showResolvedAlerts, setShowResolvedAlerts] = useState<boolean>(false);
   const [resolvingAlertId, setResolvingAlertId] = useState<string | null>(null);
-  const [resolvedAlertsMap, setResolvedAlertsMap] = useState<
-    Record<string, ExpiryAlertResponse>
-  >({});
 
   const [tieringTargetProduct, setTieringTargetProduct] =
     useState<ProductCatalogResponse | null>(null);
@@ -244,32 +185,35 @@ export default function AdminProductsPage() {
   const {
     data: rawExpiryAlerts = [],
     isLoading: isLoadingAlerts,
+    isError: isErrorAlerts,
+    error: errorAlerts,
     refetch: refetchAlerts,
   } = useQuery<ExpiryAlertResponse[]>({
-    queryKey: ['admin-expiry-alerts', showResolvedAlerts],
+    queryKey: ['admin-expiry-alerts'],
     queryFn: async () => {
       const res = await api.get<ExpiryAlertResponse[]>(
         '/api/inventory/alerts',
         {
-          params: { unresolvedOnly: !showResolvedAlerts },
+          params: { unresolvedOnly: false },
         }
       );
-      const list = Array.isArray(res.data) ? res.data : [];
-      return deduplicateExpiryAlerts(list);
+      return Array.isArray(res.data) ? res.data : [];
     },
   });
 
-  // Deduplikasi state array Expiry Alert
-  const deduplicatedExpiryAlerts = useMemo(() => {
-    return deduplicateExpiryAlerts(rawExpiryAlerts, resolvedAlertsMap);
-  }, [rawExpiryAlerts, resolvedAlertsMap]);
+  // Pisahkan status unresolved vs resolved terlebih dahulu, lalu deduplikasi per batch
+  const {
+    activeAlerts: activeExpiryAlerts,
+    resolvedAlerts: resolvedExpiryAlerts,
+  } = useMemo(() => {
+    return splitAndDeduplicateExpiryAlerts(rawExpiryAlerts);
+  }, [rawExpiryAlerts]);
 
-  // Filter eksklusif Aktif vs Selesai sebelum di-mapping ke UI
-  const expiryAlerts = useMemo(() => {
-    return deduplicatedExpiryAlerts.filter((item) =>
-      showResolvedAlerts ? Boolean(item.isResolved) : !item.isResolved
-    );
-  }, [deduplicatedExpiryAlerts, showResolvedAlerts]);
+  const expiryAlerts = showResolvedAlerts
+    ? resolvedExpiryAlerts
+    : activeExpiryAlerts;
+
+  const activeExpiryAlertCount = activeExpiryAlerts.length;
 
   const {
     register,
@@ -668,23 +612,8 @@ export default function AdminProductsPage() {
   };
 
   const handleToggleShowResolvedAlerts = (checked: boolean) => {
-    // Simpan seluruh alert yang sudah resolved dari state saat ini agar tidak duplikat saat checkbox di-toggle
-    setResolvedAlertsMap((prev) => {
-      const next = { ...prev };
-      rawExpiryAlerts.forEach((item) => {
-        if (item.isResolved) {
-          const batchKey = String(
-            item.idProdBatch || item.idAlert || ''
-          ).trim();
-          if (batchKey) {
-            next[batchKey] = { ...item, isResolved: true };
-          }
-        }
-      });
-      return next;
-    });
-
     setShowResolvedAlerts(checked);
+    refetchAlerts();
   };
 
   const handleResolveAlert = async (alertItem: ExpiryAlertResponse) => {
@@ -711,32 +640,15 @@ export default function AdminProductsPage() {
         );
       }
 
-      const resolvedItem: ExpiryAlertResponse = {
-        ...alertItem,
-        isResolved: true,
-      };
-      const batchKey = String(
-        alertItem.idProdBatch || alertItem.idAlert || ''
-      ).trim();
-
-      setResolvedAlertsMap((prev) => ({
-        ...prev,
-        ...(batchKey ? { [batchKey]: resolvedItem } : {}),
-      }));
-
-      queryClient.setQueriesData<ExpiryAlertResponse[]>(
-        { queryKey: ['admin-expiry-alerts'] },
+      queryClient.setQueryData<ExpiryAlertResponse[]>(
+        ['admin-expiry-alerts'],
         (oldData) => {
           if (!Array.isArray(oldData)) return oldData;
-          const updated = oldData.map((item) =>
+          return oldData.map((item) =>
             item.idAlert === alertItem.idAlert ||
-            item.idProdBatch === alertItem.idProdBatch
+            (item.idProdBatch === alertItem.idProdBatch && !item.isResolved)
               ? { ...item, isResolved: true }
               : item
-          );
-          return deduplicateExpiryAlerts(
-            updated,
-            batchKey ? { [batchKey]: resolvedItem } : {}
           );
         }
       );
@@ -844,11 +756,8 @@ export default function AdminProductsPage() {
     Boolean(selectedBatchFilterProduct);
 
   return (
-    <div className="lezzat-shell">
-      <AdminSidebar />
-
-      <main className="lezzat-main">
-        {/* Page Header Froznfood 2.0 SaaS */}
+    <>
+      {/* Page Header Froznfood 2.0 SaaS */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
           <div>
             <p className="text-[11px] font-extrabold tracking-[0.16em] text-[#4737FF] uppercase">
@@ -906,154 +815,21 @@ export default function AdminProductsPage() {
           </span>
         </div>
 
-        {/* Panel Notifikasi Expiry Alert (GET /api/inventory/alerts) */}
-        <section className="mb-6 ff-card p-5 bg-white border border-[#F75C03]/35">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 mb-4 border-b border-[#E6E8F0]">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#F75C03]/15 text-[#F75C03] flex items-center justify-center shrink-0">
-                <Bell className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="font-heading text-base font-extrabold text-[#171725]">
-                    Peringatan Kedaluwarsa & Otomasi Flash Deals (Expiry Alert)
-                  </h2>
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#F75C03] text-white text-[10px] font-extrabold">
-                    {deduplicatedExpiryAlerts.filter((a) => !a.isResolved).length}{' '}
-                    Aktif
-                  </span>
-                </div>
-                <p className="text-xs text-[#77788A]">
-                  Dipindai otomatis oleh <code>ExpiryAlertScheduler</code> (H-30
-                  FEFO Deal 20% &amp; H-7 Clearance 50% •{' '}
-                  <code>GET /api/inventory/alerts</code>)
-                </p>
-              </div>
-            </div>
-
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#5E5E6A] cursor-pointer self-start sm:self-center">
-              <input
-                type="checkbox"
-                checked={showResolvedAlerts}
-                onChange={(e) =>
-                  handleToggleShowResolvedAlerts(e.target.checked)
-                }
-                className="w-3.5 h-3.5 rounded accent-[#4737FF]"
-              />
-              <span>Tampilkan yang sudah selesai</span>
-            </label>
-          </div>
-
-          {isLoadingAlerts ? (
-            <div className="h-16 rounded-2xl bg-[#F1F3F8] animate-pulse" />
-          ) : expiryAlerts.length === 0 ? (
-            <div className="rounded-2xl bg-[#159A68]/10 border border-[#159A68]/25 p-4 flex items-center gap-3 text-xs text-[#159A68]">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span className="font-semibold">
-                {showResolvedAlerts
-                  ? 'Belum ada riwayat peringatan yang selesai ditangani.'
-                  : 'Tidak ada peringatan kedaluwarsa aktif.'}
-              </span>
-            </div>
-          ) : (
-            <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
-              {expiryAlerts.map((alertItem) => {
-                const isClearanceAlert = alertItem.pesan
-                  .toUpperCase()
-                  .includes('CLEARANCE');
-                const uniqueAlertKey = `${alertItem.idProdBatch}-${alertItem.idAlert}`;
-                return (
-                  <div
-                    key={uniqueAlertKey}
-                    className={`rounded-2xl p-3.5 border flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
-                      alertItem.isResolved
-                        ? 'bg-[#F8FAFF] border-[#E6E8F0] opacity-70'
-                        : isClearanceAlert
-                          ? 'bg-[#E5484D]/5 border-[#E5484D]/30'
-                          : 'bg-[#F75C03]/5 border-[#F75C03]/30'
-                    }`}
-                  >
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
-                            isClearanceAlert
-                              ? 'bg-[#E5484D] text-white'
-                              : 'bg-[#F75C03] text-white'
-                          }`}
-                        >
-                          {isClearanceAlert
-                            ? 'CLEARANCE H-7 (50%)'
-                            : 'DARURAT H-30 (FEFO DEAL)'}
-                        </span>
-                        <span className="font-mono text-xs font-bold text-[#171725]">
-                          Batch: {alertItem.idProdBatch}
-                        </span>
-                        <span className="text-xs text-[#5E5E6A]">
-                          • Stok Online:{' '}
-                          <strong className="text-[#171725]">
-                            {alertItem.stokOnline} unit
-                          </strong>
-                        </span>
-                        <span className="text-xs text-[#5E5E6A]">
-                          • Exp:{' '}
-                          <strong className="text-[#E5484D]">
-                            {alertItem.tanggalExp}
-                          </strong>
-                        </span>
-                        {alertItem.diskon != null && alertItem.diskon > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-[#159A68]/15 text-[#159A68] text-[10px] font-extrabold">
-                            Diskon Aktif: {alertItem.diskon}%
-                          </span>
-                        )}
-                        {alertItem.hargaOverride != null &&
-                          alertItem.hargaOverride > 0 && (
-                            <span className="px-2 py-0.5 rounded-full bg-[#4737FF]/15 text-[#4737FF] text-[10px] font-extrabold">
-                              Override: {formatRupiah(alertItem.hargaOverride)}
-                            </span>
-                          )}
-                      </div>
-                      <p className="text-xs font-semibold text-[#171725]">
-                        {alertItem.pesan}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleEditBatchFromAlert(alertItem)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#4737FF]/30 bg-white hover:bg-[#E7EFFF] text-[#4737FF] text-[11px] font-bold cursor-pointer"
-                      >
-                        <Pencil className="w-3 h-3" />
-                        <span>Atur Harga / Diskon Batch</span>
-                      </button>
-
-                      {!alertItem.isResolved ? (
-                        <button
-                          type="button"
-                          disabled={resolvingAlertId === alertItem.idAlert}
-                          onClick={() => handleResolveAlert(alertItem)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#159A68] hover:opacity-90 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer"
-                        >
-                          <CheckCircle2 className="w-3 h-3" />
-                          <span>
-                            {resolvingAlertId === alertItem.idAlert
-                              ? 'Menyimpan...'
-                              : 'Tandai Selesai'}
-                          </span>
-                        </button>
-                      ) : (
-                        <span className="px-2.5 py-1 rounded-xl bg-[#159A68]/15 text-[#159A68] text-[10px] font-extrabold">
-                          Selesai Ditangani
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
+        {/* Panel Peringatan Kedaluwarsa */}
+        <div className="mb-6">
+          <ExpiryAlertPanel
+            alerts={expiryAlerts}
+            activeCount={activeExpiryAlertCount}
+            isLoading={isLoadingAlerts}
+            isError={isErrorAlerts}
+            error={errorAlerts}
+            showResolved={showResolvedAlerts}
+            onToggleShowResolved={handleToggleShowResolvedAlerts}
+            onResolveAlert={handleResolveAlert}
+            resolvingAlertId={resolvingAlertId}
+            onEditBatch={handleEditBatchFromAlert}
+          />
+        </div>
 
         {/* Alert Error / Sukses */}
         {actionError && (
@@ -2422,7 +2198,6 @@ export default function AdminProductsPage() {
             </div>
           </form>
         </div>
-      </main>
-    </div>
+    </>
   );
 }

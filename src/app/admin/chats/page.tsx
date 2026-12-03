@@ -27,7 +27,6 @@ import {
   AlertCircle,
   X,
 } from 'lucide-react';
-import AdminSidebar from '@/components/admin/admin-sidebar';
 import { formatRupiah } from '@/lib/utils';
 import { resolveProductImageUrl } from '@/components/shop/product-card';
 import {
@@ -506,11 +505,8 @@ function AdminChatsWorkspace() {
   const hasSelectedCustomer = Boolean(activeConversation);
 
   return (
-    <div className="lezzat-shell">
-      <AdminSidebar />
-
-      <main className="lezzat-main">
-        {/* Header Halaman Ringkas */}
+    <>
+      {/* Header Halaman Ringkas */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-4">
           <div>
             <p className="text-[11px] font-extrabold tracking-[0.16em] text-[#4737FF] uppercase">
@@ -1178,8 +1174,7 @@ function AdminChatsWorkspace() {
             )}
           </div>
         </section>
-      </main>
-    </div>
+    </>
   );
 }
 
@@ -1187,12 +1182,7 @@ export default function AdminChatsPage() {
   return (
     <Suspense
       fallback={
-        <div className="lezzat-shell">
-          <AdminSidebar />
-          <main className="lezzat-main">
-            <div className="h-[calc(100dvh-11rem)] min-h-[480px] max-h-[760px] rounded-2xl bg-white border border-[#E6E8F0] shadow-sm animate-pulse" />
-          </main>
-        </div>
+        <div className="h-[calc(100dvh-11rem)] min-h-[480px] max-h-[760px] rounded-2xl bg-white border border-[#E6E8F0] shadow-sm animate-pulse" />
       }
     >
       <AdminChatsWorkspace />

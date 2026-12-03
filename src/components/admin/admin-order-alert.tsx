@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { Suspense, useCallback } from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   BellRing,
   Volume2,
@@ -14,469 +14,430 @@ import {
   CheckCircle2,
   Sparkles,
 } from 'lucide-react';
-import { api } from '@/lib/axios';
-import { formatRupiah } from '@/lib/utils';
-import { DeliveryListResponse, DeliveryResponse } from '@/types/api';
+import {
+  formatMetodeDelivLabel,
+  formatPelaksanaLabel,
+  formatRupiah,
+} from '@/lib/utils';
+import { DeliveryResponse } from '@/types/api';
+import { useAdminQuickConfirm } from '@/components/admin/admin-workspace-shell';
+import { useAdminOrderMonitor } from '@/components/admin/admin-order-monitor-provider';
 
-interface AdminOrderAlertProps {
-  /**
-   * Jika diberikan (misalnya di halaman /admin/deliveries),
-   * tombol "Isi Ongkir Sekarang" akan langsung membuka form konfirmasi ongkir.
-   */
+export interface AdminNewOrderBannerProps {
   onQuickConfirm?: (delivery: DeliveryResponse) => void;
 }
 
-export default function AdminOrderAlert({
+function AdminNewOrderBannerInner({
   onQuickConfirm,
-}: AdminOrderAlertProps) {
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
-  const [audioUnlocked, setAudioUnlocked] = useState<boolean>(false);
-  const [newOrderToast, setNewOrderToast] = useState<DeliveryResponse | null>(
-    null
-  );
+}: AdminNewOrderBannerProps) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const quickConfirmContext = useAdminQuickConfirm();
+  const {
+    bannerOrder,
+    showTopBanner,
+    dismissBanner,
+    refreshDeliveries,
+    invalidateDeliveries,
+  } = useAdminOrderMonitor();
 
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const knownDeliveryIdsRef = useRef<Set<string>>(new Set());
-  const isInitialLoadRef = useRef<boolean>(true);
+  const isOnDeliveriesPage =
+    pathname === '/admin/deliveries' || pathname === '/admin/deliveries/';
 
-  // Inisialisasi & buka kunci AudioContext saat Admin pertama kali klik di halaman
-  const initAudioContext = useCallback(() => {
-    if (typeof window === 'undefined') return null;
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return null;
-
-    if (!audioCtxRef.current) {
-      audioCtxRef.current = new AudioCtx();
-    }
-    if (audioCtxRef.current.state === 'suspended') {
-      audioCtxRef.current.resume();
-    }
-    setAudioUnlocked(true);
-    return audioCtxRef.current;
-  }, []);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    const handleFirstInteraction = () => {
-      initAudioContext();
-      if ('Notification' in window && Notification.permission === 'default') {
-        Notification.requestPermission().catch(() => {
-          // Abaikan jika ditolak
-        });
+  const handleQuickConfirm = useCallback(
+    (delivery: DeliveryResponse) => {
+      dismissBanner();
+      if (onQuickConfirm) {
+        onQuickConfirm(delivery);
+        return;
       }
-    };
-
-    window.addEventListener('click', handleFirstInteraction, { once: true });
-    window.addEventListener('keydown', handleFirstInteraction, { once: true });
-
-    return () => {
-      window.removeEventListener('click', handleFirstInteraction);
-      window.removeEventListener('keydown', handleFirstInteraction);
-    };
-  }, [initAudioContext]);
-
-  /**
-   * Nada 1: Alarm Prioritas Konfirmasi Ongkir Pihak Ketiga (3 Nada Cepat: C6 - E6 - G6)
-   */
-  const playUrgentConfirmSound = useCallback(() => {
-    if (!soundEnabled) return;
-    const ctx = initAudioContext();
-    if (!ctx) return;
-
-    try {
-      const now = ctx.currentTime;
-      const notes = [1046.5, 1318.5, 1567.98, 1318.5, 1567.98]; // C6, E6, G6, E6, G6
-      notes.forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.16);
-
-        gain.gain.setValueAtTime(0.001, now + idx * 0.16);
-        gain.gain.exponentialRampToValueAtTime(0.28, now + idx * 0.16 + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.16 + 0.15);
-
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-
-        osc.start(now + idx * 0.16);
-        osc.stop(now + idx * 0.16 + 0.16);
-      });
-    } catch {
-      // Abaikan jika browser belum mengizinkan audio
-    }
-  }, [soundEnabled, initAudioContext]);
-
-  /**
-   * Nada 2: Lonceng Pesanan Baru Masuk (2 Nada Halus: E5 -> B5)
-   */
-  const playNewOrderSound = useCallback(() => {
-    if (!soundEnabled) return;
-    const ctx = initAudioContext();
-    if (!ctx) return;
-
-    try {
-      const now = ctx.currentTime;
-      const notes = [659.25, 987.77]; // E5 -> B5 (Ding-Dong)
-      notes.forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.22);
-
-        gain.gain.setValueAtTime(0.001, now + idx * 0.22);
-        gain.gain.exponentialRampToValueAtTime(0.25, now + idx * 0.22 + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.22 + 0.35);
-
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-
-        osc.start(now + idx * 0.22);
-        osc.stop(now + idx * 0.22 + 0.36);
-      });
-    } catch {
-      // Abaikan jika browser belum mengizinkan audio
-    }
-  }, [soundEnabled, initAudioContext]);
-
-  // Polling daftar pengiriman setiap 10 detik untuk mendeteksi pesanan baru secara real-time
-  const { data: deliveries = [] } = useQuery<DeliveryResponse[]>({
-    queryKey: ['admin-live-delivery-alerts'],
-    queryFn: async () => {
-      const res = await api.get<DeliveryListResponse | DeliveryResponse[]>(
-        '/api/deliveries',
-        {
-          params: { page: 0, size: 50 },
-        }
-      );
-      const raw = res.data;
-      if (Array.isArray(raw)) return raw;
-      if (raw && Array.isArray(raw.content)) return raw.content;
-      return [];
+      if (quickConfirmContext?.invoke(delivery)) {
+        return;
+      }
+      void invalidateDeliveries();
+      router.push('/admin/deliveries');
     },
-    refetchInterval: 10000,
-  });
-
-  // Pisahkan pengiriman yang butuh konfirmasi ongkir Admin vs menunggu pickup
-  const waitingConfirmList = deliveries.filter(
-    (d) => d.statusDelivery === 'MENUNGGU_KONFIRMASI_ADMIN'
-  );
-  const waitingPickupList = deliveries.filter(
-    (d) => d.statusDelivery === 'MENUNGGU_PICKUP'
+    [dismissBanner, onQuickConfirm, quickConfirmContext, invalidateDeliveries, router]
   );
 
-  // Deteksi setiap kali ada ID pengiriman baru yang masuk
-  useEffect(() => {
-    if (!deliveries || deliveries.length === 0) return;
-
-    if (isInitialLoadRef.current) {
-      deliveries.forEach((d) => knownDeliveryIdsRef.current.add(d.idDelivery));
-      isInitialLoadRef.current = false;
-
-      // Jika saat pertama buka halaman sudah ada yang menunggu konfirmasi ongkir, bunyikan sekali
-      if (
-        deliveries.some((d) => d.statusDelivery === 'MENUNGGU_KONFIRMASI_ADMIN')
-      ) {
-        playUrgentConfirmSound();
-      }
-      return;
+  const handleOpenDeliveries = useCallback(() => {
+    dismissBanner();
+    if (isOnDeliveriesPage) {
+      void refreshDeliveries();
+    } else {
+      void invalidateDeliveries();
+      router.push('/admin/deliveries');
     }
+  }, [
+    dismissBanner,
+    isOnDeliveriesPage,
+    refreshDeliveries,
+    invalidateDeliveries,
+    router,
+  ]);
 
-    const newlyArrived: DeliveryResponse[] = [];
-    deliveries.forEach((d) => {
-      if (!knownDeliveryIdsRef.current.has(d.idDelivery)) {
-        knownDeliveryIdsRef.current.add(d.idDelivery);
-        newlyArrived.push(d);
-      }
-    });
-
-    if (newlyArrived.length > 0) {
-      const latest = newlyArrived[0];
-      setNewOrderToast(latest);
-
-      const hasUrgentConfirm = newlyArrived.some(
-        (d) => d.statusDelivery === 'MENUNGGU_KONFIRMASI_ADMIN'
-      );
-
-      if (hasUrgentConfirm) {
-        playUrgentConfirmSound();
-      } else {
-        playNewOrderSound();
-      }
-
-      // Tampilkan Desktop Notification jika diizinkan browser
-      if (
-        typeof window !== 'undefined' &&
-        'Notification' in window &&
-        Notification.permission === 'granted'
-      ) {
-        new Notification(
-          hasUrgentConfirm
-            ? '⚠️ Pesanan Baru Butuh Konfirmasi Ongkir!'
-            : '📦 Pesanan Baru Masuk — Lezzat Frozen Food',
-          {
-            body: `Order #${latest.idOrder.slice(0, 8)} • ${latest.pelaksana} (${latest.jarak} km) ke ${latest.alamatTujuan}`,
-          }
-        );
-      }
-    }
-  }, [deliveries, playUrgentConfirmSound, playNewOrderSound]);
-
-  // Pengingat suara berulang setiap 25 detik selama masih ada pengiriman MENUNGGU_KONFIRMASI_ADMIN
-  useEffect(() => {
-    if (!soundEnabled || waitingConfirmList.length === 0) return;
-
-    const reminderTimer = setInterval(() => {
-      playUrgentConfirmSound();
-    }, 25000);
-
-    return () => clearInterval(reminderTimer);
-  }, [soundEnabled, waitingConfirmList.length, playUrgentConfirmSound]);
+  if (!showTopBanner || !bannerOrder) {
+    return null;
+  }
 
   return (
-    <div className="space-y-3 mb-6">
-      {/* Pop-up Toast Pesanan Baru Masuk */}
-      {newOrderToast && (
-        <div className="rounded-2xl bg-[#171725] text-white p-4 shadow-lg border border-[#4737FF] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#F75C03] text-white flex items-center justify-center shrink-0">
-              <Sparkles className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded bg-[#F75C03] text-[10px] font-extrabold uppercase">
-                  PESANAN BARU MASUK!
-                </span>
-                <span className="font-mono text-xs font-bold text-amber-300">
-                  Order #{newOrderToast.idOrder.slice(0, 8)}
-                </span>
-              </div>
-              <p className="text-xs text-white/90 mt-0.5">
-                Tujuan: <strong>{newOrderToast.alamatTujuan}</strong> (
-                {newOrderToast.jarak} km • {newOrderToast.pelaksana})
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {newOrderToast.statusDelivery === 'MENUNGGU_KONFIRMASI_ADMIN' &&
-            onQuickConfirm ? (
-              <button
-                type="button"
-                onClick={() => {
-                  onQuickConfirm(newOrderToast);
-                  setNewOrderToast(null);
-                }}
-                className="px-3.5 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-extrabold cursor-pointer"
-              >
-                Isi Ongkir Sekarang
-              </button>
-            ) : (
-              <Link
-                href="/admin/deliveries"
-                onClick={() => setNewOrderToast(null)}
-                className="px-3.5 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-extrabold"
-              >
-                Buka Pengiriman
-              </Link>
-            )}
-            <button
-              type="button"
-              onClick={() => setNewOrderToast(null)}
-              className="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold cursor-pointer"
-            >
-              Tutup
-            </button>
-          </div>
+    <div className="mb-6 bg-[#0F172A] border border-slate-800 rounded-2xl px-5 py-3.5 shadow-sm text-white flex flex-col md:flex-row md:items-center justify-between gap-3.5">
+      <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
+        <div className="bg-orange-500 text-white w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs">
+          <Sparkles className="w-5 h-5" />
         </div>
-      )}
 
-      {/* Panel Utama Notifikasi Pesanan & Konfirmasi Ongkir Pihak Ketiga */}
-      <section
-        className={`rounded-2xl border p-4 sm:p-5 transition-all ${
-          waitingConfirmList.length > 0
-            ? 'bg-[#FFF7ED] border-2 border-[#F75C03] shadow-md'
-            : waitingPickupList.length > 0
-              ? 'bg-[#E7EFFF] border border-[#4737FF]/40'
-              : 'bg-white border border-[#E6E8F0]'
-        }`}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-start sm:items-center gap-3">
-            <div
-              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                waitingConfirmList.length > 0
-                  ? 'bg-[#F75C03] text-white animate-bounce'
-                  : waitingPickupList.length > 0
-                    ? 'bg-[#4737FF] text-white'
-                    : 'bg-emerald-50 text-[#159A68]'
-              }`}
-            >
-              {waitingConfirmList.length > 0 ? (
-                <AlertTriangle className="w-5 h-5" />
-              ) : waitingPickupList.length > 0 ? (
-                <BellRing className="w-5 h-5" />
-              ) : (
-                <CheckCircle2 className="w-5 h-5" />
-              )}
-            </div>
-
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-heading text-sm sm:text-base font-extrabold text-[#171725]">
-                  {waitingConfirmList.length > 0
-                    ? `⚠️ ${waitingConfirmList.length} Pesanan Pihak Ketiga Menunggu Konfirmasi Ongkir Admin!`
-                    : waitingPickupList.length > 0
-                      ? `${waitingPickupList.length} Pesanan Siap Pickup Kurir`
-                      : 'Pantauan Pesanan Masuk Real-Time (Aktif)'}
-                </h2>
-
-                {waitingConfirmList.length > 0 && (
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#F75C03] text-white text-[10px] font-extrabold uppercase">
-                    Wajib Isi Ongkir
-                  </span>
-                )}
-
-                {waitingPickupList.length > 0 && (
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#4737FF] text-white text-[10px] font-extrabold uppercase">
-                    {waitingPickupList.length} Menunggu Pickup
-                  </span>
-                )}
-              </div>
-
-              <p className="text-xs text-[#5E5E6A] mt-0.5">
-                {waitingConfirmList.length > 0
-                  ? 'Pelanggan tidak dapat melanjutkan pembayaran Midtrans sebelum Admin menetapkan biaya ongkir & nama ekspedisi.'
-                  : 'Sistem memantau pesanan baru otomatis setiap 10 detik lengkap dengan notifikasi suara.'}
-              </p>
-            </div>
-          </div>
-
-          {/* Kontrol Suara Alarm & Tes Bunyi */}
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                initAudioContext();
-                playUrgentConfirmSound();
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-[#E6E8F0] hover:border-[#4737FF] text-[#171725] text-xs font-bold transition-colors cursor-pointer"
-            >
-              <BellRing className="w-3.5 h-3.5 text-[#F75C03]" />
-              <span>Tes Suara Alarm</span>
-            </button>
+            <span className="inline-flex items-center text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-orange-500 text-white whitespace-nowrap">
+              PESANAN BARU MASUK!
+            </span>
+            <span className="text-amber-400 font-mono text-sm font-semibold tracking-tight">
+              Order #{bannerOrder.idOrder.slice(0, 8)}
+            </span>
+          </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                initAudioContext();
-                setSoundEnabled((prev) => !prev);
-              }}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
-                soundEnabled
-                  ? 'bg-[#159A68] text-white'
-                  : 'bg-slate-200 text-slate-700'
-              }`}
-            >
-              {soundEnabled ? (
-                <>
-                  <Volume2 className="w-3.5 h-3.5" />
-                  <span>
-                    Suara Aktif {!audioUnlocked ? '(Klik untuk Buka)' : ''}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <VolumeX className="w-3.5 h-3.5" />
-                  <span>Suara Dibisukan</span>
-                </>
+          <p className="text-[13px] leading-relaxed mt-1">
+            <span className="text-slate-400">Tujuan: </span>
+            <span className="text-white font-medium">
+              {bannerOrder.alamatTujuan}
+            </span>{' '}
+            <span className="text-slate-300 tabular-nums whitespace-nowrap">
+              ({bannerOrder.jarak} km &bull;{' '}
+              {formatPelaksanaLabel(bannerOrder.pelaksana)})
+            </span>
+          </p>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 shrink-0">
+        {bannerOrder.statusDelivery === 'MENUNGGU_KONFIRMASI_ADMIN' &&
+        (isOnDeliveriesPage || Boolean(onQuickConfirm)) ? (
+          <button
+            type="button"
+            onClick={() => handleQuickConfirm(bannerOrder)}
+            className="bg-orange-500 hover:bg-orange-600 text-white h-9 px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
+          >
+            Isi Ongkir Sekarang
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={handleOpenDeliveries}
+            className="bg-indigo-600 hover:bg-indigo-500 text-white h-9 px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
+          >
+            Buka Pengiriman
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={dismissBanner}
+          className="bg-slate-800 hover:bg-slate-700 text-slate-200 h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
+        >
+          Tutup
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function AdminNewOrderBanner(props: AdminNewOrderBannerProps) {
+  return (
+    <Suspense fallback={null}>
+      <AdminNewOrderBannerInner {...props} />
+    </Suspense>
+  );
+}
+
+export interface AdminOrderMonitorCardProps {
+  /**
+   * Tampilkan tautan "Lihat Semua Pengiriman →" di pojok kanan bawah kartu.
+   */
+  showDeliveriesLink?: boolean;
+  /**
+   * Opsional jika komponen dipakai di luar AdminWorkspaceShell.
+   */
+  onQuickConfirm?: (delivery: DeliveryResponse) => void;
+  className?: string;
+}
+
+function AdminOrderMonitorCardInner({
+  showDeliveriesLink = true,
+  onQuickConfirm,
+  className = 'mb-6',
+}: AdminOrderMonitorCardProps) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const quickConfirmContext = useAdminQuickConfirm();
+  const {
+    waitingConfirmList,
+    waitingPickupList,
+    latestPickup,
+    soundEnabled,
+    audioUnlocked,
+    toggleSound,
+    testAlarmSound,
+  } = useAdminOrderMonitor();
+
+  const isOnDeliveriesPage =
+    pathname === '/admin/deliveries' || pathname === '/admin/deliveries/';
+
+  const handleQuickConfirm = useCallback(
+    (delivery: DeliveryResponse) => {
+      if (onQuickConfirm) {
+        onQuickConfirm(delivery);
+        return;
+      }
+      if (quickConfirmContext?.invoke(delivery)) {
+        return;
+      }
+      router.push('/admin/deliveries');
+    },
+    [onQuickConfirm, quickConfirmContext, router]
+  );
+
+  const hasUrgentConfirm = waitingConfirmList.length > 0;
+  const hasWaitingPickup = waitingPickupList.length > 0;
+
+  return (
+    <section
+      className={`rounded-2xl px-5 py-4 border transition-all ${
+        hasUrgentConfirm
+          ? 'bg-orange-50/80 border-orange-200 shadow-xs'
+          : 'bg-indigo-50/70 border-indigo-200/80'
+      } ${className}`.trim()}
+    >
+      {/* Bagian Atas */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
+          <div
+            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${
+              hasUrgentConfirm
+                ? 'bg-orange-500 text-white'
+                : 'bg-indigo-600 text-white'
+            }`}
+          >
+            {hasUrgentConfirm ? (
+              <AlertTriangle className="w-5 h-5" />
+            ) : hasWaitingPickup ? (
+              <BellRing className="w-5 h-5" />
+            ) : (
+              <CheckCircle2 className="w-5 h-5" />
+            )}
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-heading text-[15px] font-bold tracking-tight text-slate-900 leading-snug">
+                {hasUrgentConfirm
+                  ? `${waitingConfirmList.length} Pesanan Pihak Ketiga Menunggu Konfirmasi Ongkir`
+                  : hasWaitingPickup
+                    ? `${waitingPickupList.length} Pesanan Siap Pickup Kurir`
+                    : 'Pantauan Pesanan Masuk Real-Time'}
+              </h2>
+
+              {hasUrgentConfirm && (
+                <span className="inline-flex items-center text-[11px] font-semibold tracking-wide px-2.5 py-0.5 rounded-full bg-orange-500 text-white whitespace-nowrap">
+                  Wajib Isi Ongkir
+                </span>
               )}
-            </button>
+
+              {hasWaitingPickup && (
+                <span className="inline-flex items-center text-[11px] font-semibold tracking-wide px-2.5 py-0.5 rounded-full bg-indigo-600 text-white whitespace-nowrap">
+                  {waitingPickupList.length} Menunggu Pickup
+                </span>
+              )}
+
+              {!hasUrgentConfirm && !hasWaitingPickup && (
+                <span className="inline-flex items-center text-[11px] font-semibold tracking-wide px-2.5 py-0.5 rounded-full bg-indigo-600 text-white whitespace-nowrap">
+                  Pantauan Aktif
+                </span>
+              )}
+            </div>
+
+            <p className="text-[13px] text-slate-500 leading-relaxed mt-0.5">
+              {hasUrgentConfirm
+                ? 'Pelanggan tidak dapat melanjutkan pembayaran Midtrans sebelum Admin menetapkan biaya ongkir & nama ekspedisi.'
+                : 'Sistem memantau pesanan baru otomatis setiap 10 detik lengkap dengan notifikasi suara.'}
+            </p>
           </div>
         </div>
 
-        {/* Daftar Pesanan yang Membutuhkan Konfirmasi Ongkir Segera */}
-        {waitingConfirmList.length > 0 && (
-          <div className="mt-4 pt-3.5 border-t border-[#FED7AA] space-y-2">
-            {waitingConfirmList.map((item) => (
+        {/* Kontrol Suara Alarm & Tes Bunyi */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={testAlarmSound}
+            className="bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shadow-2xs"
+          >
+            <BellRing className="w-3.5 h-3.5 text-orange-500 shrink-0" />
+            <span>Tes Suara Alarm</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleSound}
+            title={
+              soundEnabled
+                ? audioUnlocked
+                  ? 'Suara alarm aktif (klik untuk membisukan)'
+                  : 'Suara alarm aktif (klik di halaman untuk membuka audio browser)'
+                : 'Suara alarm dibisukan (klik untuk mengaktifkan)'
+            }
+            className={`h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shadow-2xs ${
+              soundEnabled
+                ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
+            }`}
+          >
+            {soundEnabled ? (
+              <>
+                <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Suara Aktif</span>
+              </>
+            ) : (
+              <>
+                <VolumeX className="w-3.5 h-3.5 shrink-0" />
+                <span>Suara Mati</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Daftar Pesanan yang Membutuhkan Konfirmasi Ongkir Segera */}
+      {hasUrgentConfirm && (
+        <div className="pt-3 mt-3 border-t border-orange-200/80 space-y-2.5">
+          {waitingConfirmList.map((item) => {
+            const pelaksanaLabel = formatPelaksanaLabel(item.pelaksana);
+            const metodeLabel = formatMetodeDelivLabel(item.metodeDeliv);
+            const deliveryTag =
+              pelaksanaLabel.toLowerCase() === metodeLabel.toLowerCase()
+                ? pelaksanaLabel
+                : `${pelaksanaLabel} • ${metodeLabel}`;
+
+            return (
               <div
                 key={item.idDelivery}
-                className="p-3 rounded-xl bg-white border border-[#F75C03]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="p-3.5 rounded-xl bg-white border border-orange-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
-                <div className="space-y-0.5">
+                <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-mono font-extrabold text-[#4737FF]">
-                      Order #{item.idOrder.slice(0, 8)}
+                    <span className="text-[13px] font-semibold text-slate-900">
+                      Order{' '}
+                      <span className="font-mono tracking-tight text-indigo-600">
+                        #{item.idOrder.slice(0, 8)}
+                      </span>
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-[#F75C03]/15 text-[#D93800] text-[10px] font-extrabold">
-                      {item.pelaksana} • {item.metodeDeliv}
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200/80 text-[11px] font-semibold">
+                      {deliveryTag}
                     </span>
-                    <span className="font-bold text-[#171725]">
-                      Jarak: {item.jarak} km
+                    <span className="text-slate-500 tabular-nums font-medium">
+                      Jarak{' '}
+                      <span className="font-semibold text-slate-800">
+                        {item.jarak} km
+                      </span>
                     </span>
                   </div>
-                  <p className="text-xs text-[#5E5E6A] line-clamp-1">
-                    Alamat Tujuan:{' '}
-                    <strong className="text-[#171725]">
+                  <p className="text-[13px] text-slate-600 leading-relaxed line-clamp-1">
+                    <span className="text-slate-500">Alamat Tujuan: </span>
+                    <span className="font-medium text-slate-800">
                       {item.alamatTujuan}
-                    </strong>
+                    </span>
                   </p>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  {onQuickConfirm ? (
+                  {isOnDeliveriesPage || Boolean(onQuickConfirm) ? (
                     <button
                       type="button"
-                      onClick={() => onQuickConfirm(item)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-extrabold shadow-xs cursor-pointer"
+                      onClick={() => handleQuickConfirm(item)}
+                      className="h-9 px-3.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shadow-2xs"
                     >
-                      <Truck className="w-3.5 h-3.5" />
+                      <Truck className="w-3.5 h-3.5 shrink-0" />
                       <span>Isi Ongkir & Konfirmasi</span>
                     </button>
                   ) : (
                     <Link
                       href="/admin/deliveries"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-extrabold shadow-xs"
+                      className="h-9 px-3.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shadow-2xs"
                     >
-                      <span>Konfirmasi di Menu Pengiriman</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      <span>Konfirmasi Pengiriman</span>
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                     </Link>
                   )}
                 </div>
               </div>
-            ))}
-          </div>
-        )}
+            );
+          })}
+        </div>
+      )}
 
-        {/* Ringkasan Pesanan Baru Lainnya (Menunggu Pickup) */}
-        {waitingPickupList.length > 0 && (
-          <div className="mt-3 pt-3 border-t border-[#D1CDFF] flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 text-[#171725]">
-              <Clock className="w-4 h-4 text-[#4737FF] shrink-0" />
-              <span>
-                Terdapat <strong>{waitingPickupList.length} pesanan</strong>{' '}
-                berstatus <code className="font-mono">MENUNGGU_PICKUP</code>{' '}
-                (Terbaru: <strong>#{waitingPickupList[0].idOrder.slice(0, 8)}</strong>{' '}
-                • Ongkir {formatRupiah(waitingPickupList[0].ongkir)})
+      {/* Garis Pemisah */}
+      <div
+        className={`border-t my-3 ${
+          hasUrgentConfirm ? 'border-orange-200/80' : 'border-indigo-200/70'
+        }`}
+      />
+
+      {/* Bagian Bawah */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-start sm:items-center gap-2 text-[13px] text-slate-600 leading-relaxed min-w-0">
+          <Clock className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5 sm:mt-0" />
+          {latestPickup ? (
+            <span>
+              Terdapat{' '}
+              <span className="font-semibold text-slate-900 tabular-nums">
+                {waitingPickupList.length}
+              </span>{' '}
+              pesanan berstatus Menunggu Pickup (Terbaru:{' '}
+              <span className="font-mono font-semibold text-slate-900 tracking-tight">
+                #{latestPickup.idOrder.slice(0, 8)}
               </span>
-            </div>
+              <span className="mx-1.5 text-slate-400" aria-hidden="true">
+                &bull;
+              </span>
+              Ongkir{' '}
+              <span className="tabular-nums font-medium text-slate-700">
+                {formatRupiah(latestPickup.ongkir)}
+              </span>
+              )
+            </span>
+          ) : (
+            <span>
+              Belum ada pesanan berstatus Menunggu Pickup saat ini.
+            </span>
+          )}
+        </div>
 
-            {!onQuickConfirm && (
-              <Link
-                href="/admin/deliveries"
-                className="font-extrabold text-[#4737FF] hover:underline inline-flex items-center gap-1"
-              >
-                <span>Lihat Semua Pengiriman</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-            )}
-          </div>
+        {showDeliveriesLink && (
+          <Link
+            href="/admin/deliveries"
+            className="inline-flex items-center gap-1 text-[13px] font-semibold text-indigo-600 hover:text-indigo-700 transition-colors whitespace-nowrap"
+          >
+            <span>Lihat Semua Pengiriman</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+          </Link>
         )}
-      </section>
-    </div>
+      </div>
+    </section>
   );
 }
+
+export function AdminOrderMonitorCard(props: AdminOrderMonitorCardProps) {
+  const { className = 'mb-6' } = props;
+  return (
+    <Suspense
+      fallback={
+        <div
+          className={`rounded-2xl bg-indigo-50/70 border border-indigo-200/80 px-5 py-4 h-[116px] animate-pulse ${className}`.trim()}
+        />
+      }
+    >
+      <AdminOrderMonitorCardInner {...props} />
+    </Suspense>
+  );
+}
+
+export default AdminOrderMonitorCard;

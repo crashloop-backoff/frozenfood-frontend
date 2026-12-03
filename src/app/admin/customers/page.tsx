@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/axios';
 import { getErrorMessage } from '@/lib/utils';
-import AdminSidebar from '@/components/admin/admin-sidebar';
 import CustomerAvatar from '@/components/shop/customer-avatar';
 
 interface CustomerItem {
@@ -140,11 +139,8 @@ export default function AdminCustomersPage() {
   );
 
   return (
-    <div className="lezzat-shell">
-      <AdminSidebar />
-
-      <main className="lezzat-main space-y-6">
-        {/* Header */}
+    <div className="space-y-6">
+      {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <p className="text-[11px] font-extrabold tracking-[0.16em] text-[#4737FF] uppercase">
@@ -417,7 +413,6 @@ export default function AdminCustomersPage() {
             </div>
           )}
         </section>
-      </main>
     </div>
   );
 }

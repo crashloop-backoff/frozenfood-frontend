@@ -403,3 +403,64 @@ export function getErrorMessage(
   if (error instanceof Error) return error.message;
   return fallback;
 }
+
+const DELIVERY_STATUS_LABELS: Record<string, string> = {
+  MENUNGGU_KONFIRMASI_ADMIN: 'Perlu Konfirmasi',
+  MENUNGGU_PICKUP: 'Menunggu Pickup',
+  DISIAPKAN: 'Disiapkan',
+  DALAM_PERJALANAN: 'Dalam Perjalanan',
+  TERKIRIM: 'Terkirim',
+  GAGAL_KIRIM: 'Gagal Kirim',
+  DIBATALKAN: 'Dibatalkan',
+};
+
+const PELAKSANA_LABELS: Record<string, string> = {
+  MOTOR_TOKO: 'Motor Toko',
+  PIHAK_KETIGA: 'Pihak Ketiga',
+};
+
+const METODE_DELIV_LABELS: Record<string, string> = {
+  SAMEDAY: 'Same Day',
+  TERJADWAL: 'Terjadwal',
+  PIHAK_KETIGA: 'Pihak Ketiga',
+};
+
+const SUMBER_JARAK_LABELS: Record<string, string> = {
+  RUTE_ASLI: 'Rute Asli',
+  PERKIRAAN: 'Perkiraan',
+};
+
+function formatEnumFallback(raw?: string | null): string {
+  if (!raw) return '-';
+  return raw
+    .trim()
+    .toLowerCase()
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
+export function formatDeliveryStatusLabel(status?: string | null): string {
+  if (!status) return '-';
+  const key = status.trim().toUpperCase();
+  return DELIVERY_STATUS_LABELS[key] ?? formatEnumFallback(status);
+}
+
+export function formatPelaksanaLabel(pelaksana?: string | null): string {
+  if (!pelaksana) return '-';
+  const key = pelaksana.trim().toUpperCase();
+  return PELAKSANA_LABELS[key] ?? formatEnumFallback(pelaksana);
+}
+
+export function formatMetodeDelivLabel(metode?: string | null): string {
+  if (!metode) return '-';
+  const key = metode.trim().toUpperCase();
+  return METODE_DELIV_LABELS[key] ?? formatEnumFallback(metode);
+}
+
+export function formatSumberJarakLabel(sumber?: string | null): string {
+  if (!sumber) return '-';
+  const key = sumber.trim().toUpperCase();
+  return SUMBER_JARAK_LABELS[key] ?? formatEnumFallback(sumber);
+}

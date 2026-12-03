@@ -3,14 +3,25 @@
 import React, { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { AlertCircle, MapPin, Navigation } from 'lucide-react';
+import { useIsClientMounted } from './use-client-mounted';
+
+function PemilihLokasiLoading({
+  heightClassName = 'h-[420px]',
+}: {
+  heightClassName?: string;
+}) {
+  return (
+    <div
+      className={`${heightClassName} w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] animate-pulse flex items-center justify-center text-xs font-semibold text-[#77788A]`}
+    >
+      Memuat peta pemilih lokasi...
+    </div>
+  );
+}
 
 const PemilihLokasiDynamic = dynamic(() => import('./pemilih-lokasi-inner'), {
   ssr: false,
-  loading: () => (
-    <div className="h-[420px] w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] animate-pulse flex items-center justify-center text-xs font-semibold text-[#77788A]">
-      Memuat peta pemilih lokasi...
-    </div>
-  ),
+  loading: () => <PemilihLokasiLoading />,
 });
 
 export interface PemilihLokasiProps {
@@ -28,6 +39,7 @@ export function PemilihLokasi({
   disabled = false,
   heightClassName = 'h-[420px]',
 }: PemilihLokasiProps) {
+  const isClientMounted = useIsClientMounted();
   const [isLocating, setIsLocating] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
 
@@ -91,16 +103,20 @@ export function PemilihLokasi({
         </div>
       )}
 
-      <PemilihLokasiDynamic
-        latitude={safeLat}
-        longitude={safeLng}
-        onChange={(lat, lng) => {
-          setGeoError(null);
-          onChange(lat, lng);
-        }}
-        disabled={disabled}
-        heightClassName={heightClassName}
-      />
+      {isClientMounted ? (
+        <PemilihLokasiDynamic
+          latitude={safeLat}
+          longitude={safeLng}
+          onChange={(lat, lng) => {
+            setGeoError(null);
+            onChange(lat, lng);
+          }}
+          disabled={disabled}
+          heightClassName={heightClassName}
+        />
+      ) : (
+        <PemilihLokasiLoading heightClassName={heightClassName} />
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F8FAFF] border border-[#E6E8F0] px-3.5 py-2 text-xs text-[#5E5E6A]">
         <span>Titik koordinat terpilih:</span>

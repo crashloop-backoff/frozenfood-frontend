@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Calendar,
@@ -18,9 +18,9 @@ import {
 import { api } from '@/lib/axios';
 import { formatRupiah, getErrorMessage } from '@/lib/utils';
 import { ReportResponse, LaporanPenjualanResponse } from '@/types/api';
-import AdminSidebar from '@/components/admin/admin-sidebar';
 import ExpiryAlertPanel from '@/components/admin/expiry-alert-panel';
-import AdminOrderAlert from '@/components/admin/admin-order-alert';
+import { AdminOrderMonitorCard } from '@/components/admin/admin-order-alert';
+import { useIsClientMounted } from '@/components/map/use-client-mounted';
 
 function toYmdLocal(date: Date): string {
   const yyyy = date.getFullYear();
@@ -39,20 +39,23 @@ function getCurrentMonthRange(): { mulai: string; akhir: string } {
 }
 
 export default function AdminDashboardPage() {
-  const [mulaiInput, setMulaiInput] = useState<string>('');
-  const [akhirInput, setAkhirInput] = useState<string>('');
-  const [appliedRange, setAppliedRange] = useState<{
+  const isClientMounted = useIsClientMounted();
+  const defaultRange = useMemo(
+    () => (isClientMounted ? getCurrentMonthRange() : null),
+    [isClientMounted]
+  );
+
+  const [mulaiOverride, setMulaiOverride] = useState<string | null>(null);
+  const [akhirOverride, setAkhirOverride] = useState<string | null>(null);
+  const [appliedRangeOverride, setAppliedRangeOverride] = useState<{
     mulai: string;
     akhir: string;
   } | null>(null);
   const [dateError, setDateError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const range = getCurrentMonthRange();
-    setMulaiInput(range.mulai);
-    setAkhirInput(range.akhir);
-    setAppliedRange(range);
-  }, []);
+  const mulaiInput = mulaiOverride ?? defaultRange?.mulai ?? '';
+  const akhirInput = akhirOverride ?? defaultRange?.akhir ?? '';
+  const appliedRange = appliedRangeOverride ?? defaultRange;
 
   // 1. Query Laporan Omzet (GET /api/reports/omzet)
   const {
@@ -114,23 +117,23 @@ export default function AdminDashboardPage() {
       return;
     }
 
-    setAppliedRange({ mulai: mulaiInput, akhir: akhirInput });
+    setAppliedRangeOverride({ mulai: mulaiInput, akhir: akhirInput });
   };
 
   const handleSelectCurrentMonth = () => {
     setDateError(null);
     const range = getCurrentMonthRange();
-    setMulaiInput(range.mulai);
-    setAkhirInput(range.akhir);
-    setAppliedRange(range);
+    setMulaiOverride(range.mulai);
+    setAkhirOverride(range.akhir);
+    setAppliedRangeOverride(range);
   };
 
   const handleSelectToday = () => {
     setDateError(null);
     const todayStr = toYmdLocal(new Date());
-    setMulaiInput(todayStr);
-    setAkhirInput(todayStr);
-    setAppliedRange({ mulai: todayStr, akhir: todayStr });
+    setMulaiOverride(todayStr);
+    setAkhirOverride(todayStr);
+    setAppliedRangeOverride({ mulai: todayStr, akhir: todayStr });
   };
 
   const handleRefreshAll = () => {
@@ -162,11 +165,8 @@ export default function AdminDashboardPage() {
       : 1;
 
   return (
-    <div className="lezzat-shell">
-      <AdminSidebar />
-
-      <main className="lezzat-main">
-        {/* Header Dashboard SaaS Froznfood 2.0 */}
+    <>
+      {/* Header Dashboard SaaS Froznfood 2.0 */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
           <div>
             <p className="text-[11px] font-extrabold tracking-[0.16em] text-[#4737FF] uppercase">
@@ -187,10 +187,10 @@ export default function AdminDashboardPage() {
           </button>
         </div>
 
-        {/* 1. Notifikasi Suara Pesanan Baru & Konfirmasi Ongkir Pihak Ketiga */}
-        <AdminOrderAlert />
+        {/* Kartu Status Pantauan Pesanan Masuk Real-Time */}
+        <AdminOrderMonitorCard showDeliveriesLink className="mb-6" />
 
-        {/* 2. Panel Peringatan Kedaluwarsa Batch FEFO (Hanya 1x, Tidak Duplikat) */}
+        {/* Panel Peringatan Kedaluwarsa Batch FEFO (Hanya 1x, Tidak Duplikat) */}
         <div className="mb-6">
           <ExpiryAlertPanel />
         </div>
@@ -231,7 +231,7 @@ export default function AdminDashboardPage() {
                     id="mulai"
                     type="date"
                     value={mulaiInput}
-                    onChange={(e) => setMulaiInput(e.target.value)}
+                    onChange={(e) => setMulaiOverride(e.target.value)}
                     className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-10 pr-3.5 py-2.5 text-sm text-[#171725] focus:border-[#4737FF] focus:outline-none transition-colors"
                   />
                 </div>
@@ -250,7 +250,7 @@ export default function AdminDashboardPage() {
                     id="akhir"
                     type="date"
                     value={akhirInput}
-                    onChange={(e) => setAkhirInput(e.target.value)}
+                    onChange={(e) => setAkhirOverride(e.target.value)}
                     className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-10 pr-3.5 py-2.5 text-sm text-[#171725] focus:border-[#4737FF] focus:outline-none transition-colors"
                   />
                 </div>
@@ -677,7 +677,6 @@ export default function AdminDashboardPage() {
             </section>
           </div>
         )}
-      </main>
-    </div>
+    </>
   );
 }

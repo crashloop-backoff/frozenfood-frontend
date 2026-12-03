@@ -19,6 +19,8 @@ import {
   createNumberedStopIcon,
   createStoreIcon,
   ensureLeafletDefaultIcons,
+  isLeafletMapAlive,
+  useSafeLeafletContainer,
 } from './leaflet-setup';
 import {
   DEFAULT_FIT_OPTIONS,
@@ -46,6 +48,7 @@ function FitBoundsHelper({
   const map = useMap();
 
   useEffect(() => {
+    if (!isLeafletMapAlive(map)) return;
     if (bounds && bounds.isValid()) {
       map.fitBounds(bounds, { ...DEFAULT_FIT_OPTIONS, animate: false });
       return;
@@ -67,6 +70,8 @@ export default function PetaRuteInner({
 }: PetaRuteProps) {
   ensureLeafletDefaultIcons();
 
+  const { mapKey, wrapperRef, handleMapRef, handleMapReady } =
+    useSafeLeafletContainer();
   const storeIcon = useMemo(() => createStoreIcon(), []);
 
   // GeoJSON memakai urutan [lng, lat] -> wajib dibalik menjadi [lat, lng] untuk Leaflet.
@@ -132,80 +137,96 @@ export default function PetaRuteInner({
   );
 
   return (
-    <div className="relative z-0 isolate overflow-hidden rounded-xl border border-[#E6E8F0] bg-[#F8FAFF]">
-      <MapContainer
-        center={tokoCoords}
-        zoom={13}
-        scrollWheelZoom={false}
-        className={`relative z-0 rounded-xl ${className}`}
-      >
-        <TileLayer url={OSM_TILE_URL} attribution={OSM_ATTRIBUTION} />
+    <div
+      ref={wrapperRef}
+      className="relative z-0 isolate overflow-hidden rounded-xl border border-[#E6E8F0] bg-[#F8FAFF]"
+    >
+      {mapKey ? (
+        <MapContainer
+          key={mapKey}
+          ref={handleMapRef}
+          whenReady={handleMapReady}
+          center={tokoCoords}
+          zoom={13}
+          scrollWheelZoom={false}
+          className={`relative z-0 rounded-xl ${className}`}
+        >
+          <TileLayer url={OSM_TILE_URL} attribution={OSM_ATTRIBUTION} />
 
-        <PenjagaScrollZoom />
+          <PenjagaScrollZoom />
 
-        <FitBoundsHelper
-          bounds={initialView.bounds}
-          singlePoint={initialView.singlePoint}
-        />
+          <FitBoundsHelper
+            bounds={initialView.bounds}
+            singlePoint={initialView.singlePoint}
+          />
 
-        <TombolTampilanAwal
-          bounds={initialView.bounds}
-          center={initialView.singlePoint}
-          fitOptions={DEFAULT_FIT_OPTIONS}
-          singlePointZoom={SINGLE_POINT_ZOOM}
-          fokusToko={tokoCoords}
-        />
+          <TombolTampilanAwal
+            bounds={initialView.bounds}
+            center={initialView.singlePoint}
+            fitOptions={DEFAULT_FIT_OPTIONS}
+            singlePointZoom={SINGLE_POINT_ZOOM}
+            fokusToko={tokoCoords}
+          />
 
-        {/* Marker Toko */}
-        <Marker position={tokoCoords} icon={storeIcon}>
-          <Popup>
-            <div className="text-xs space-y-0.5">
-              <p className="font-bold text-[#171725]">Toko Lezzat Frozen Food</p>
-              <p className="text-[#5E5E6A]">Titik berangkat & pulang kurir</p>
-              <p className="font-mono text-xs text-[#77788A]">
-                {toko.latitude.toFixed(6)}, {toko.longitude.toFixed(6)}
-              </p>
-            </div>
-          </Popup>
-        </Marker>
-
-        {/* Marker Bernomor untuk Setiap Stop */}
-        {stops.map((stop) => (
-          <Marker
-            key={stop.idDelivery}
-            position={[stop.latitude, stop.longitude]}
-            icon={createNumberedStopIcon(stop.urutan)}
-          >
+          {/* Marker Toko */}
+          <Marker position={tokoCoords} icon={storeIcon}>
             <Popup>
-              <div className="text-xs space-y-1 max-w-[220px]">
-                <p className="font-extrabold text-[#F75C03]">
-                  Stop #{stop.urutan} • Order #{stop.idOrder.slice(0, 8)}
+              <div className="text-xs space-y-0.5">
+                <p className="font-bold text-[#171725]">
+                  Toko Lezzat Frozen Food
                 </p>
-                <p className="text-[#171725] font-medium leading-snug">
-                  {stop.alamatTujuan}
-                </p>
-                <p className="text-[#5E5E6A]">
-                  Ruas: <strong>{stop.jarakDariSebelumnyaKm} km</strong> • Tiba:{' '}
-                  <strong>{formatWaktuSingkat(stop.estimasiTiba)}</strong> (+
-                  {stop.menitDariBerangkat} mnt)
+                <p className="text-[#5E5E6A]">Titik berangkat & pulang kurir</p>
+                <p className="font-mono text-xs text-[#77788A]">
+                  {toko.latitude.toFixed(6)}, {toko.longitude.toFixed(6)}
                 </p>
               </div>
             </Popup>
           </Marker>
-        ))}
 
-        {/* Polyline Rute Asli OSRM */}
-        {polylinePositions.length >= 2 && (
-          <Polyline
-            positions={polylinePositions}
-            pathOptions={{
-              color: '#4737FF',
-              weight: 4,
-              opacity: 0.88,
-            }}
-          />
-        )}
-      </MapContainer>
+          {/* Marker Bernomor untuk Setiap Stop */}
+          {stops.map((stop) => (
+            <Marker
+              key={stop.idDelivery}
+              position={[stop.latitude, stop.longitude]}
+              icon={createNumberedStopIcon(stop.urutan)}
+            >
+              <Popup>
+                <div className="text-xs space-y-1 max-w-[220px]">
+                  <p className="font-extrabold text-[#F75C03]">
+                    Stop #{stop.urutan} • Order #{stop.idOrder.slice(0, 8)}
+                  </p>
+                  <p className="text-[#171725] font-medium leading-snug">
+                    {stop.alamatTujuan}
+                  </p>
+                  <p className="text-[#5E5E6A]">
+                    Ruas: <strong>{stop.jarakDariSebelumnyaKm} km</strong> • Tiba:{' '}
+                    <strong>{formatWaktuSingkat(stop.estimasiTiba)}</strong> (+
+                    {stop.menitDariBerangkat} mnt)
+                  </p>
+                </div>
+              </Popup>
+            </Marker>
+          ))}
+
+          {/* Polyline Rute Asli OSRM */}
+          {polylinePositions.length >= 2 && (
+            <Polyline
+              positions={polylinePositions}
+              pathOptions={{
+                color: '#4737FF',
+                weight: 4,
+                opacity: 0.88,
+              }}
+            />
+          )}
+        </MapContainer>
+      ) : (
+        <div
+          className={`${className} rounded-xl bg-[#F8FAFF] flex items-center justify-center text-xs font-semibold text-[#77788A]`}
+        >
+          Memuat peta rute...
+        </div>
+      )}
     </div>
   );
 }

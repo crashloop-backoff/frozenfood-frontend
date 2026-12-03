@@ -23,17 +23,21 @@ import { api } from '@/lib/axios';
 import {
   formatRupiah,
   formatEstimasiTiba,
+  formatDeliveryStatusLabel,
+  formatPelaksanaLabel,
+  formatMetodeDelivLabel,
+  formatSumberJarakLabel,
   getErrorMessage,
 } from '@/lib/utils';
 import { DeliveryListResponse, DeliveryResponse } from '@/types/api';
-import AdminSidebar from '@/components/admin/admin-sidebar';
-import AdminOrderAlert from '@/components/admin/admin-order-alert';
+import { useRegisterAdminQuickConfirm } from '@/components/admin/admin-workspace-shell';
+import { AdminOrderMonitorCard } from '@/components/admin/admin-order-alert';
 
 const STATUS_TABS = [
   { key: '', label: 'Semua Status' },
   {
     key: 'MENUNGGU_KONFIRMASI_ADMIN',
-    label: 'Perlu konfirmasi',
+    label: 'Perlu Konfirmasi',
   },
   { key: 'MENUNGGU_PICKUP', label: 'Menunggu Pickup' },
   { key: 'DISIAPKAN', label: 'Disiapkan' },
@@ -59,13 +63,36 @@ function getAllowedNextStatuses(currentStatus: string): string[] {
       return ['DALAM_PERJALANAN', 'DIBATALKAN'];
     case 'DALAM_PERJALANAN':
       return ['TERKIRIM', 'GAGAL_KIRIM'];
-    case 'GAGAL_KIRIM':
-      return ['DALAM_PERJALANAN', 'DIBATALKAN'];
     case 'TERKIRIM':
+    case 'GAGAL_KIRIM':
     case 'DIBATALKAN':
     default:
       return [];
   }
+}
+
+function getStatusActionLabel(nextStatus: string): string {
+  switch (nextStatus) {
+    case 'DISIAPKAN':
+      return 'Siapkan';
+    case 'DALAM_PERJALANAN':
+      return 'Kirim';
+    case 'TERKIRIM':
+      return 'Terkirim';
+    case 'GAGAL_KIRIM':
+      return 'Gagal';
+    case 'DIBATALKAN':
+      return 'Batal';
+    default:
+      return formatDeliveryStatusLabel(nextStatus);
+  }
+}
+
+function getPelaksanaBadgeClass(pelaksana: string): string {
+  if ((pelaksana || '').toUpperCase() === 'PIHAK_KETIGA') {
+    return 'bg-[#FFF7ED] text-[#D94800] border-[#F75C03]/30';
+  }
+  return 'bg-[#E7EFFF] text-[#4737FF] border-[#4737FF]/25';
 }
 
 function getStatusBadgeClass(status: string): string {
@@ -217,9 +244,15 @@ export default function AdminDeliveriesPage() {
             : ''
       ).toLowerCase();
       const pelaksana = String(d.pelaksana || '').toLowerCase();
+      const pelaksanaLabel = formatPelaksanaLabel(d.pelaksana).toLowerCase();
       const metode = String(d.metodeDeliv || '').toLowerCase();
+      const metodeLabel = formatMetodeDelivLabel(d.metodeDeliv).toLowerCase();
       const status = String(d.statusDelivery || '').toLowerCase();
+      const statusLabel = formatDeliveryStatusLabel(
+        d.statusDelivery
+      ).toLowerCase();
       const sumber = String(d.sumberJarak || '').toLowerCase();
+      const sumberLabel = formatSumberJarakLabel(d.sumberJarak).toLowerCase();
 
       return (
         idOrder.includes(q) ||
@@ -227,9 +260,13 @@ export default function AdminDeliveriesPage() {
         alamat.includes(q) ||
         pengantar.includes(q) ||
         pelaksana.includes(q) ||
+        pelaksanaLabel.includes(q) ||
         metode.includes(q) ||
+        metodeLabel.includes(q) ||
         status.includes(q) ||
-        sumber.includes(q)
+        statusLabel.includes(q) ||
+        sumber.includes(q) ||
+        sumberLabel.includes(q)
       );
     };
 
@@ -291,7 +328,7 @@ export default function AdminDeliveriesPage() {
         params: { statusDelivery: nextStatus },
       });
       setActionSuccess(
-        `Status pengiriman #${delivery.idOrder.slice(0, 8)} berhasil diubah menjadi ${nextStatus}.`
+        `Status pengiriman #${delivery.idOrder.slice(0, 8)} berhasil diubah menjadi ${formatDeliveryStatusLabel(nextStatus)}.`
       );
       setCancelTarget(null);
       await refetch();
@@ -324,6 +361,8 @@ export default function AdminDeliveriesPage() {
     setConfirmOngkir(String(delivery.ongkir ?? 0));
     setConfirmPengantar(delivery.namaPengantar || '');
   };
+
+  useRegisterAdminQuickConfirm(openConfirmModal);
 
   const handleSubmitConfirmAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -420,11 +459,8 @@ export default function AdminDeliveriesPage() {
     Boolean(selectedStatus);
 
   return (
-    <div className="lezzat-shell">
-      <AdminSidebar />
-
-      <main className="lezzat-main">
-        {/* Header SaaS Froznfood 2.0 */}
+    <>
+      {/* Header SaaS Froznfood 2.0 */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
           <div>
             <p className="text-[11px] font-extrabold tracking-[0.16em] text-[#4737FF] uppercase">
@@ -455,19 +491,17 @@ export default function AdminDeliveriesPage() {
           </div>
         </div>
 
-        {/* Notifikasi Suara & Alert Pesanan Masuk / Konfirmasi Ongkir Pihak Ketiga */}
-        <AdminOrderAlert onQuickConfirm={(d) => openConfirmModal(d)} />
+        {/* Kartu Status Pantauan Pesanan Masuk Real-Time */}
+        <AdminOrderMonitorCard showDeliveriesLink={false} className="mb-6" />
 
         {/* Catatan Sistem */}
         <div className="mb-6 flex items-start gap-2.5 rounded-2xl bg-[#E7EFFF] border border-[#D1CDFF] p-3.5 text-xs text-[#171725]">
           <Info className="w-4 h-4 text-[#4737FF] shrink-0 mt-0.5" />
           <span>
             <strong>Catatan Sistem:</strong> Pengiriman berstatus{' '}
-            <code className="font-mono text-[#4737FF]">
-              MENUNGGU_KONFIRMASI_ADMIN
-            </code>{' '}
-            wajib dikonfirmasi ongkir dan nama pengantarnya terlebih dahulu
-            sebelum masuk ke tahap pickup.
+            <strong className="text-[#4737FF]">Perlu Konfirmasi</strong> wajib
+            dikonfirmasi ongkir dan nama pengantarnya terlebih dahulu sebelum
+            masuk ke tahap pickup.
           </span>
         </div>
 
@@ -693,7 +727,8 @@ export default function AdminDeliveriesPage() {
                   {pengantarTarget.idOrder.slice(0, 8)}...)
                 </h2>
                 <p className="text-xs text-[#77788A]">
-                  Status saat ini: {pengantarTarget.statusDelivery}
+                  Status saat ini:{' '}
+                  {formatDeliveryStatusLabel(pengantarTarget.statusDelivery)}
                 </p>
               </div>
               <button
@@ -807,7 +842,7 @@ export default function AdminDeliveriesPage() {
                 {searchQuery.trim()
                   ? `Tidak ditemukan pengiriman dengan kata kunci "${searchQuery}".`
                   : selectedStatus
-                    ? `Belum ada pengiriman dengan status ${selectedStatus}.`
+                    ? `Belum ada pengiriman dengan status ${formatDeliveryStatusLabel(selectedStatus)}.`
                     : 'Belum ada pengiriman yang tercatat di sistem.'}
               </p>
             </div>
@@ -819,15 +854,29 @@ export default function AdminDeliveriesPage() {
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="border-b border-[#E6E8F0] text-[#77788A] uppercase tracking-wider text-[11px]">
-                      <th className="py-3.5 px-3 font-bold">Order</th>
+                      <th className="py-3.5 px-3 font-bold whitespace-nowrap">
+                        Order
+                      </th>
                       <th className="py-3.5 px-3 font-bold">Alamat</th>
-                      <th className="py-3.5 px-3 font-bold">Jarak</th>
-                      <th className="py-3.5 px-3 font-bold">Pelaksana</th>
-                      <th className="py-3.5 px-3 font-bold">Ongkir</th>
-                      <th className="py-3.5 px-3 font-bold">Pengantar</th>
-                      <th className="py-3.5 px-3 font-bold">Status</th>
-                      <th className="py-3.5 px-3 font-bold">Estimasi Tiba</th>
-                      <th className="py-3.5 px-3 font-bold text-right">
+                      <th className="py-3.5 px-3 font-bold whitespace-nowrap">
+                        Jarak
+                      </th>
+                      <th className="py-3.5 px-3 font-bold w-[124px] min-w-[124px] whitespace-nowrap">
+                        Pelaksana
+                      </th>
+                      <th className="py-3.5 px-3 font-bold whitespace-nowrap">
+                        Ongkir
+                      </th>
+                      <th className="py-3.5 px-3 font-bold whitespace-nowrap">
+                        Pengantar
+                      </th>
+                      <th className="py-3.5 px-3 font-bold w-[155px] min-w-[155px] whitespace-nowrap">
+                        Status
+                      </th>
+                      <th className="py-3.5 px-3 font-bold min-w-[170px] whitespace-nowrap">
+                        Estimasi Tiba
+                      </th>
+                      <th className="py-3.5 px-2.5 font-bold w-[195px] min-w-[195px] text-right whitespace-nowrap">
                         Aksi Status & Kurir
                       </th>
                     </tr>
@@ -837,6 +886,7 @@ export default function AdminDeliveriesPage() {
                       const isBusy = busyDeliveryId === d.idDelivery;
                       const isTerminal =
                         d.statusDelivery === 'TERKIRIM' ||
+                        d.statusDelivery === 'GAGAL_KIRIM' ||
                         d.statusDelivery === 'DIBATALKAN';
                       const isWaitingConfirm =
                         d.statusDelivery === 'MENUNGGU_KONFIRMASI_ADMIN';
@@ -871,7 +921,7 @@ export default function AdminDeliveriesPage() {
                               <ExternalLink className="w-3 h-3" />
                             </Link>
                             <span className="block text-[10px] text-[#77788A] mt-0.5">
-                              {d.metodeDeliv}
+                              {formatMetodeDelivLabel(d.metodeDeliv)}
                             </span>
                           </td>
 
@@ -887,14 +937,18 @@ export default function AdminDeliveriesPage() {
                             </span>
                             {d.sumberJarak && (
                               <span className="block text-[10px] text-[#77788A]">
-                                {d.sumberJarak}
+                                {formatSumberJarakLabel(d.sumberJarak)}
                               </span>
                             )}
                           </td>
 
-                          <td className="py-3.5 px-3 whitespace-nowrap">
-                            <span className="px-2.5 py-0.5 rounded-md bg-[#E7EFFF] text-[#4737FF] font-bold text-[11px]">
-                              {d.pelaksana}
+                          <td className="py-3.5 px-3 w-[124px] min-w-[124px] whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center justify-center w-[100px] h-7 px-2.5 rounded-lg text-[11px] font-semibold border whitespace-nowrap ${getPelaksanaBadgeClass(
+                                d.pelaksana
+                              )}`}
+                            >
+                              {formatPelaksanaLabel(d.pelaksana)}
                             </span>
                           </td>
 
@@ -932,17 +986,17 @@ export default function AdminDeliveriesPage() {
                             )}
                           </td>
 
-                          <td className="py-3.5 px-3 whitespace-nowrap">
+                          <td className="py-3.5 px-3 w-[155px] min-w-[155px] whitespace-nowrap">
                             <span
-                              className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-extrabold border ${getStatusBadgeClass(
+                              className={`inline-flex items-center justify-center w-[130px] h-7 px-2 rounded-lg text-[11px] font-semibold border whitespace-nowrap ${getStatusBadgeClass(
                                 d.statusDelivery
                               )}`}
                             >
-                              {d.statusDelivery}
+                              {formatDeliveryStatusLabel(d.statusDelivery)}
                             </span>
                           </td>
 
-                          <td className="py-3.5 px-3 whitespace-nowrap">
+                          <td className="py-3.5 px-3 min-w-[170px] whitespace-nowrap">
                             {d.estimasiTiba ? (
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="font-bold text-[#171725] inline-flex items-center gap-1">
@@ -958,7 +1012,7 @@ export default function AdminDeliveriesPage() {
                                   </span>
                                 </span>
                                 {overdue && (
-                                  <span className="px-2 py-0.5 rounded-full bg-[#E5484D] text-white text-[10px] font-extrabold">
+                                  <span className="px-2 py-0.5 rounded-md bg-[#E5484D] text-white text-[10px] font-bold">
                                     Terlambat
                                   </span>
                                 )}
@@ -968,48 +1022,53 @@ export default function AdminDeliveriesPage() {
                             )}
                           </td>
 
-                          <td className="py-3.5 px-3 text-right whitespace-nowrap">
-                            {isTerminal ? (
-                              <span className="text-[11px] text-[#77788A] italic">
-                                Status akhir
-                              </span>
-                            ) : (
-                              <div className="inline-flex flex-wrap justify-end gap-1.5">
-                                {isWaitingConfirm && (
-                                  <button
-                                    type="button"
-                                    disabled={isBusy}
-                                    onClick={() => openConfirmModal(d)}
-                                    className="px-3 py-1.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-50 text-white text-[11px] font-bold transition-colors cursor-pointer"
-                                  >
-                                    Konfirmasi Admin
-                                  </button>
-                                )}
-
-                                {allowedNext.map((nextSt) => {
-                                  const isCancelOrFail =
-                                    nextSt === 'DIBATALKAN' ||
-                                    nextSt === 'GAGAL_KIRIM';
-                                  return (
+                          <td className="py-3.5 px-2.5 w-[195px] min-w-[195px] text-right whitespace-nowrap">
+                            <div className="flex items-center justify-end gap-2 w-[174px] ml-auto">
+                              {isTerminal ? (
+                                <span className="h-8 inline-flex items-center justify-end text-xs italic text-slate-400">
+                                  Status akhir
+                                </span>
+                              ) : (
+                                <>
+                                  {isWaitingConfirm && (
                                     <button
-                                      key={nextSt}
                                       type="button"
                                       disabled={isBusy}
-                                      onClick={() =>
-                                        handleStatusButtonClick(d, nextSt)
-                                      }
-                                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
-                                        isCancelOrFail
-                                          ? 'bg-[#E5484D]/10 hover:bg-[#E5484D]/20 text-[#E5484D] border border-[#E5484D]/30'
-                                          : 'bg-[#4737FF] hover:bg-[#3529BF] text-white'
-                                      }`}
+                                      onClick={() => openConfirmModal(d)}
+                                      className="rounded-lg h-8 px-3 text-xs font-semibold inline-flex items-center justify-center transition-colors w-[92px] bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-50 text-white cursor-pointer whitespace-nowrap"
                                     >
-                                      {nextSt}
+                                      Konfirmasi
                                     </button>
-                                  );
-                                })}
-                              </div>
-                            )}
+                                  )}
+
+                                  {allowedNext.map((nextSt) => {
+                                    const isCancelOrFail =
+                                      nextSt === 'DIBATALKAN' ||
+                                      nextSt === 'GAGAL_KIRIM';
+                                    const isComplete = nextSt === 'TERKIRIM';
+                                    return (
+                                      <button
+                                        key={nextSt}
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() =>
+                                          handleStatusButtonClick(d, nextSt)
+                                        }
+                                        className={`rounded-lg h-8 px-3 text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                                          isCancelOrFail
+                                            ? 'w-[74px] bg-[#E5484D]/10 hover:bg-[#E5484D]/20 text-[#E5484D] border border-[#E5484D]/30'
+                                            : isComplete
+                                              ? 'w-[92px] bg-[#159A68] hover:bg-[#118056] text-white'
+                                              : 'w-[92px] bg-[#4737FF] hover:bg-[#3529BF] text-white'
+                                        }`}
+                                      >
+                                        {getStatusActionLabel(nextSt)}
+                                      </button>
+                                    );
+                                  })}
+                                </>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1101,7 +1160,6 @@ export default function AdminDeliveriesPage() {
             </div>
           </div>
         )}
-      </main>
-    </div>
+    </>
   );
 }
