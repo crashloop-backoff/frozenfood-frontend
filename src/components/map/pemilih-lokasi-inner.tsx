@@ -4,12 +4,12 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
-  MapContainer,
   TileLayer,
   Marker,
   useMap,
   useMapEvents,
 } from 'react-leaflet';
+import { SafeMapContainer } from './safe-map-container';
 import {
   OSM_ATTRIBUTION,
   OSM_TILE_URL,
@@ -110,7 +110,7 @@ export default function PemilihLokasiInner({
         disabled ? 'opacity-70 pointer-events-none' : ''
       }`}
     >
-      <MapContainer
+      <SafeMapContainer
         center={selectedCenter}
         zoom={14}
         scrollWheelZoom={false}
@@ -133,7 +133,7 @@ export default function PemilihLokasiInner({
           draggable={!disabled}
           eventHandlers={eventHandlers}
         />
-      </MapContainer>
+      </SafeMapContainer>
     </div>
   );
 }

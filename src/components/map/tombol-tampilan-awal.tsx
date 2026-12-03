@@ -98,7 +98,7 @@ function resolveTarget(
 }
 
 const CONTROL_BUTTON_CLASS =
-  'inline-flex items-center justify-center gap-1.5 min-h-[32px] min-w-[32px] px-2.5 py-1.5 bg-white text-[#171725] border border-slate-300 rounded-md shadow-sm hover:bg-slate-50 active:bg-slate-100 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4737FF] focus-visible:ring-offset-1';
+  'inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] px-2.5 py-2 sm:py-1.5 bg-white text-[#171725] border border-slate-300 rounded-lg shadow-sm hover:bg-slate-50 active:bg-slate-100 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4737FF] focus-visible:ring-offset-1';
 
 export function TombolTampilanAwal({
   bounds,
