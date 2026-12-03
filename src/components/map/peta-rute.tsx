@@ -5,13 +5,13 @@ import type { PetaRuteProps } from './peta-rute-inner';
 import { useIsClientMounted } from './use-client-mounted';
 
 function PetaRuteLoading({
-  className = 'h-[420px] w-full',
+  className = 'h-full w-full',
 }: {
   className?: string;
 }) {
   return (
     <div
-      className={`${className} rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] animate-pulse flex items-center justify-center text-xs font-semibold text-[#77788A]`}
+      className={`${className} rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] animate-pulse flex items-center justify-center text-xs font-semibold text-[#4B5068]`}
     >
       Memuat peta rute...
     </div>
@@ -25,14 +25,21 @@ const PetaRuteDynamic = dynamic(() => import('./peta-rute-inner'), {
 
 export type { PetaRuteProps };
 
-export function PetaRute(props: PetaRuteProps) {
+export function PetaRute({
+  className = 'h-[420px] w-full',
+  ...rest
+}: PetaRuteProps) {
   const isClientMounted = useIsClientMounted();
 
-  if (!isClientMounted) {
-    return <PetaRuteLoading className={props.className} />;
-  }
-
-  return <PetaRuteDynamic {...props} />;
+  return (
+    <div className={className}>
+      {isClientMounted ? (
+        <PetaRuteDynamic {...rest} className="h-full w-full" />
+      ) : (
+        <PetaRuteLoading className="h-full w-full" />
+      )}
+    </div>
+  );
 }
 
 export default PetaRute;

@@ -1,13 +1,16 @@
 'use client';
 
-import React, { useState, useMemo, useSyncExternalStore } from 'react';
+import React, { useState, useMemo, useEffect, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Bell,
+  BellRing,
   CheckCircle2,
   Pencil,
   RefreshCw,
+  ArrowRight,
+  X,
 } from 'lucide-react';
 import { api } from '@/lib/axios';
 import { getErrorMessage } from '@/lib/utils';
@@ -160,6 +163,13 @@ function getDaysUntilExpiry(
 }
 
 export interface ExpiryAlertPanelProps {
+  /**
+   * 'card' (default): tampilan panel kartu penuh ringkas.
+   * 'embedded': tampilan ringkas di dalam panel "Perlu tindakan" (preview N teratas
+   * + tombol "Lihat semua (N)" membuka panel samping).
+   */
+  mode?: 'card' | 'embedded';
+  previewLimit?: number;
   alerts?: ExpiryAlertItem[];
   activeCount?: number;
   isLoading?: boolean;
@@ -168,6 +178,7 @@ export interface ExpiryAlertPanelProps {
   showResolved?: boolean;
   onToggleShowResolved?: (checked: boolean) => void;
   onResolveAlert?: (alertItem: ExpiryAlertItem) => void;
+  onResolved?: (alertItem: ExpiryAlertItem) => void;
   resolvingAlertId?: string | null;
   onEditBatch?: (alertItem: ExpiryAlertItem) => void;
   onRefresh?: () => void;
@@ -175,6 +186,8 @@ export interface ExpiryAlertPanelProps {
 }
 
 export default function ExpiryAlertPanel({
+  mode = 'card',
+  previewLimit = 3,
   alerts: controlledAlerts,
   activeCount: controlledActiveCount,
   isLoading: controlledIsLoading,
@@ -183,6 +196,7 @@ export default function ExpiryAlertPanel({
   showResolved: controlledShowResolved,
   onToggleShowResolved,
   onResolveAlert,
+  onResolved,
   resolvingAlertId: controlledResolvingId,
   onEditBatch,
   onRefresh,
@@ -197,6 +211,7 @@ export default function ExpiryAlertPanel({
     getTodayStartServerMs
   );
   const [internalShowResolved, setInternalShowResolved] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [internalError, setInternalError] = useState<string | null>(null);
   const [internalResolvingId, setInternalResolvingId] = useState<string | null>(
     null
@@ -220,6 +235,23 @@ export default function ExpiryAlertPanel({
     enabled: !isControlled,
     refetchInterval: isControlled ? false : 30000,
   });
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDrawerOpen(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [drawerOpen]);
 
   const {
     activeAlerts: internalActiveAlerts,
@@ -267,6 +299,7 @@ export default function ExpiryAlertPanel({
         }
       );
       queryClient.invalidateQueries({ queryKey: ['admin-expiry-alerts'] });
+      onResolved?.(alertItem);
     },
     onError: (err) => {
       setInternalError(
@@ -304,7 +337,7 @@ export default function ExpiryAlertPanel({
   const effectiveError = isControlled ? controlledError : internalQueryError;
 
   const effectiveResolvingId = isControlled
-    ? controlledResolvingId ?? null
+    ? (controlledResolvingId ?? null)
     : internalResolvingId;
 
   const handleToggle = (checked: boolean) => {
@@ -312,7 +345,7 @@ export default function ExpiryAlertPanel({
       onToggleShowResolved(checked);
     } else {
       setInternalShowResolved(checked);
-      internalRefetch();
+      void internalRefetch();
     }
   };
 
@@ -328,12 +361,389 @@ export default function ExpiryAlertPanel({
     if (onRefresh) {
       onRefresh();
     } else {
-      internalRefetch();
+      void internalRefetch();
     }
   };
 
   const showRefreshBtn = !isControlled || Boolean(onRefresh);
   const spinning = isControlled ? Boolean(isRefreshing) : internalIsFetching;
+
+  const renderCompactAlertRow = (
+    alert: ExpiryAlertItem,
+    stackedLayout: boolean
+  ) => {
+    const diffDays = getDaysUntilExpiry(alert.tanggalExp, todayStartMs);
+    const isClearance =
+      (alert.pesan || '').toUpperCase().includes('CLEARANCE') ||
+      (diffDays !== null && diffDays <= 7);
+    const isUrgentExpiry = isClearance || (diffDays !== null && diffDays <= 7);
+
+    const discountPct =
+      alert.diskon !== null && alert.diskon !== undefined && alert.diskon > 0
+        ? alert.diskon
+        : alert.hargaOverride !== null &&
+            alert.hargaOverride !== undefined &&
+            alert.hargaOverride > 0 &&
+            alert.hargaEceran > alert.hargaOverride
+          ? Math.round(
+              ((alert.hargaEceran - alert.hargaOverride) / alert.hargaEceran) *
+                100
+            )
+          : isClearance
+            ? 50
+            : 20;
+
+    const badgeLabel = isClearance
+      ? `Clearance -${discountPct}%`
+      : `FEFO Deal -${discountPct}%`;
+
+    const productName = extractCleanProductName(alert);
+    const isResolvedView = effectiveShowResolved || Boolean(alert.isResolved);
+    const isItemResolving = effectiveResolvingId === alert.idAlert;
+    const uniqueAlertKey = `${alert.idProdBatch}-${alert.idAlert}-${isResolvedView ? 'resolved' : 'active'}`;
+
+    return (
+      <div
+        key={uniqueAlertKey}
+        className={`rounded-xl px-4 py-3 border transition-colors ${
+          stackedLayout
+            ? 'space-y-2.5'
+            : 'flex flex-col sm:flex-row sm:items-center justify-between gap-3'
+        } ${
+          isResolvedView
+            ? 'bg-[#F8FAFF] border-[#E6E8F0]'
+            : isClearance
+              ? 'bg-[#E5484D]/[0.04] border-[#E5484D]/25'
+              : 'bg-[#F75C03]/[0.04] border-[#F75C03]/25'
+        }`}
+      >
+        {/* Kiri: Informasi Ringkas 2 Baris */}
+        <div className="min-w-0 flex-1 space-y-1">
+          {/* Baris 1: Nama Produk + 1 Badge Tipe/Diskon */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-bold text-[#171725] leading-snug">
+              {productName}
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold tracking-wide ${
+                isClearance
+                  ? 'bg-[#E5484D] text-white'
+                  : 'bg-[#F75C03] text-white'
+              }`}
+            >
+              {badgeLabel}
+            </span>
+          </div>
+
+          {/* Baris 2: Metadata Ringkas 1 Baris */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#5E5E6A] tabular-nums">
+            <span>
+              Batch:{' '}
+              <strong className="font-mono font-semibold text-[#171725]">
+                {alert.idProdBatch}
+              </strong>
+            </span>
+            <span aria-hidden="true" className="text-[#CBD5E1]">
+              •
+            </span>
+            <span>
+              Stok:{' '}
+              <strong className="font-semibold text-[#171725]">
+                {alert.stokOnline} unit
+              </strong>
+            </span>
+            <span aria-hidden="true" className="text-[#CBD5E1]">
+              •
+            </span>
+            <span>
+              Exp:{' '}
+              <strong
+                className={
+                  isUrgentExpiry
+                    ? 'font-bold text-[#E5484D]'
+                    : 'font-semibold text-[#171725]'
+                }
+              >
+                {alert.tanggalExp}
+              </strong>
+            </span>
+          </div>
+        </div>
+
+        {/* Kanan: Tombol Aksi Rapi & Sejajar Vertikal */}
+        <div
+          className={`flex items-center gap-2 shrink-0 ${
+            stackedLayout ? 'justify-end pt-0.5' : 'self-end sm:self-center'
+          }`}
+        >
+          {onEditBatch ? (
+            <button
+              type="button"
+              onClick={() => onEditBatch(alert)}
+              className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-xl border border-[#4737FF]/30 bg-white hover:bg-[#E7EFFF] text-[#4737FF] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span>Atur Diskon</span>
+            </button>
+          ) : (
+            <Link
+              href="/admin/products?tab=batch"
+              className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-xl border border-[#4737FF]/30 bg-white hover:bg-[#E7EFFF] text-[#4737FF] text-xs font-bold transition-colors whitespace-nowrap"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span>Atur Diskon</span>
+            </Link>
+          )}
+
+          {!isResolvedView ? (
+            <button
+              type="button"
+              disabled={isItemResolving}
+              onClick={() => handleResolve(alert)}
+              className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-xl bg-[#159A68] hover:bg-[#118056] disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>{isItemResolving ? 'Menyimpan...' : 'Selesai'}</span>
+            </button>
+          ) : (
+            <span className="inline-flex items-center justify-center gap-1 h-8 px-3 rounded-xl bg-[#159A68]/15 text-[#159A68] text-xs font-bold whitespace-nowrap">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Selesai</span>
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  if (mode === 'embedded') {
+    const previewAlerts = displayedAlerts.slice(0, previewLimit);
+
+    return (
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-bold text-[#171725]">
+              Peringatan Kedaluwarsa
+            </h3>
+            <span
+              className={`px-2 py-0.5 rounded-full text-xs font-bold tabular-nums ${
+                effectiveActiveCount > 0
+                  ? 'bg-[#F75C03] text-white'
+                  : 'bg-[#ECFDF5] text-[#0F5132]'
+              }`}
+            >
+              {effectiveActiveCount} Aktif
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            className="text-xs font-bold text-[#4737FF] hover:text-[#3529BF] hover:underline inline-flex items-center gap-1 cursor-pointer tabular-nums"
+          >
+            <span>Lihat semua ({displayedAlerts.length})</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <label className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#F8FAFF] border border-[#E6E8F0] hover:border-[#4737FF]/40 text-xs font-semibold text-[#5E5E6A] cursor-pointer select-none transition-colors">
+          <input
+            type="checkbox"
+            checked={effectiveShowResolved}
+            onChange={(e) => handleToggle(e.target.checked)}
+            className="w-3.5 h-3.5 rounded accent-[#4737FF] cursor-pointer"
+          />
+          <span>Tampilkan yang sudah selesai</span>
+        </label>
+
+        {internalError && !isControlled && (
+          <div
+            role="alert"
+            className="rounded-xl bg-[#E5484D]/10 border border-[#E5484D]/30 px-3.5 py-2.5 text-xs text-[#E5484D] font-medium"
+          >
+            {internalError}
+          </div>
+        )}
+
+        {effectiveIsLoading && (
+          <div className="space-y-2.5 animate-pulse">
+            <div className="h-20 rounded-xl bg-slate-100" />
+            <div className="h-20 rounded-xl bg-slate-100" />
+          </div>
+        )}
+
+        {!effectiveIsLoading && effectiveIsError && (
+          <div
+            role="alert"
+            className="rounded-xl bg-red-50 border border-red-200 p-3.5 text-xs text-[#B91C1C] flex items-center justify-between gap-3"
+          >
+            <span>
+              {getErrorMessage(
+                effectiveError,
+                'Gagal memuat daftar peringatan kedaluwarsa.'
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={handleRefresh}
+              className="px-3 py-1.5 rounded-xl bg-white text-[#B91C1C] text-xs font-bold border border-red-200 cursor-pointer shrink-0"
+            >
+              Coba Lagi
+            </button>
+          </div>
+        )}
+
+        {!effectiveIsLoading &&
+          !effectiveIsError &&
+          previewAlerts.length === 0 && (
+            <div className="rounded-xl bg-[#159A68]/10 border border-[#159A68]/25 p-3.5 flex items-center gap-2.5 text-xs text-[#159A68]">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span className="font-semibold">
+                {effectiveShowResolved
+                  ? 'Belum ada riwayat peringatan kedaluwarsa yang selesai ditangani.'
+                  : 'Tidak ada peringatan kedaluwarsa aktif.'}
+              </span>
+            </div>
+          )}
+
+        {!effectiveIsLoading &&
+          !effectiveIsError &&
+          previewAlerts.length > 0 && (
+            <div className="space-y-2.5">
+              {previewAlerts.map((alert) => renderCompactAlertRow(alert, true))}
+            </div>
+          )}
+
+        {/* Panel Samping Daftar Lengkap FEFO (dapat di-scroll secara mandiri) */}
+        {drawerOpen && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="fefo-drawer-title"
+            className="fixed inset-0 z-50 flex justify-end bg-[#101018]/60 backdrop-blur-xs"
+            onClick={() => setDrawerOpen(false)}
+          >
+            <div
+              className="w-full max-w-xl bg-white h-full shadow-2xl flex flex-col border-l border-[#E6E8F0]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="shrink-0 p-4 sm:p-5 border-b border-[#E6E8F0] flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                      effectiveActiveCount > 0
+                        ? 'bg-[#F75C03]/15 text-[#F75C03]'
+                        : 'bg-[#ECFDF5] text-[#0F5132]'
+                    }`}
+                  >
+                    <BellRing className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2
+                      id="fefo-drawer-title"
+                      className="font-heading text-base sm:text-lg font-extrabold text-[#171725] tabular-nums"
+                    >
+                      Semua Peringatan Kedaluwarsa ({displayedAlerts.length})
+                    </h2>
+                    <p className="text-xs text-[#5E5E6A] mt-0.5">
+                      Otomasi diskon FEFO H-30 &amp; Clearance H-7
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  aria-label="Tutup daftar peringatan kedaluwarsa"
+                  className="w-10 h-10 rounded-xl text-[#4B5068] hover:text-[#171725] hover:bg-[#F1F3F8] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="shrink-0 px-4 sm:px-5 py-3 bg-[#F8FAFF] border-b border-[#E6E8F0] flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#5E5E6A] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={effectiveShowResolved}
+                    onChange={(e) => handleToggle(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded accent-[#4737FF] cursor-pointer"
+                  />
+                  <span>Tampilkan yang sudah selesai</span>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    href="/admin/products?tab=kedaluwarsa"
+                    onClick={() => setDrawerOpen(false)}
+                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold transition-colors"
+                  >
+                    <span>Buka di Produk</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+
+                  {showRefreshBtn && (
+                    <button
+                      type="button"
+                      onClick={handleRefresh}
+                      disabled={spinning}
+                      className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-[#F1F3F8] border border-[#E6E8F0] text-xs font-bold text-[#171725] cursor-pointer"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 text-[#4737FF] ${
+                          spinning ? 'animate-spin' : ''
+                        }`}
+                      />
+                      <span>Segarkan</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-2.5">
+                {internalError && !isControlled && (
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-[#E5484D]/10 border border-[#E5484D]/30 px-3.5 py-2.5 text-xs text-[#E5484D] font-medium"
+                  >
+                    {internalError}
+                  </div>
+                )}
+
+                {effectiveIsLoading && (
+                  <div className="space-y-2.5 animate-pulse">
+                    <div className="h-16 rounded-xl bg-[#F1F3F8]" />
+                    <div className="h-16 rounded-xl bg-[#F1F3F8]" />
+                    <div className="h-16 rounded-xl bg-[#F1F3F8]" />
+                  </div>
+                )}
+
+                {!effectiveIsLoading &&
+                  !effectiveIsError &&
+                  displayedAlerts.length === 0 && (
+                    <div className="rounded-2xl bg-[#159A68]/10 border border-[#159A68]/25 p-6 text-center space-y-1.5 text-xs text-[#159A68]">
+                      <CheckCircle2 className="w-7 h-7 mx-auto" />
+                      <p className="font-bold">
+                        {effectiveShowResolved
+                          ? 'Belum ada riwayat peringatan kedaluwarsa yang selesai ditangani.'
+                          : 'Tidak ada peringatan kedaluwarsa aktif.'}
+                      </p>
+                    </div>
+                  )}
+
+                {!effectiveIsLoading &&
+                  !effectiveIsError &&
+                  displayedAlerts.map((alert) =>
+                    renderCompactAlertRow(alert, false)
+                  )}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <section className="ff-card bg-white rounded-2xl border border-[#F75C03]/30 p-5 space-y-4">
@@ -348,7 +758,7 @@ export default function ExpiryAlertPanel({
               <h2 className="font-heading text-base font-extrabold text-[#171725]">
                 Peringatan Kedaluwarsa
               </h2>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#F75C03] text-white text-[10px] font-extrabold">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#F75C03] text-white text-[10px] font-extrabold tabular-nums">
                 {effectiveActiveCount} Aktif
               </span>
             </div>
@@ -388,7 +798,10 @@ export default function ExpiryAlertPanel({
       </div>
 
       {internalError && !isControlled && (
-        <div className="rounded-xl bg-[#E5484D]/10 border border-[#E5484D]/30 px-3.5 py-2.5 text-xs text-[#E5484D] font-medium">
+        <div
+          role="alert"
+          className="rounded-xl bg-[#E5484D]/10 border border-[#E5484D]/30 px-3.5 py-2.5 text-xs text-[#E5484D] font-medium"
+        >
           {internalError}
         </div>
       )}
@@ -401,7 +814,10 @@ export default function ExpiryAlertPanel({
       )}
 
       {!effectiveIsLoading && effectiveIsError && (
-        <div className="rounded-xl bg-[#E5484D]/10 border border-[#E5484D]/30 p-4 text-xs text-[#E5484D] flex items-center justify-between gap-3">
+        <div
+          role="alert"
+          className="rounded-xl bg-[#E5484D]/10 border border-[#E5484D]/30 p-4 text-xs text-[#E5484D] flex items-center justify-between gap-3"
+        >
           <span>
             {getErrorMessage(
               effectiveError,
@@ -435,152 +851,7 @@ export default function ExpiryAlertPanel({
         !effectiveIsError &&
         displayedAlerts.length > 0 && (
           <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-            {displayedAlerts.map((alert) => {
-              const diffDays = getDaysUntilExpiry(
-                alert.tanggalExp,
-                todayStartMs
-              );
-              const isClearance =
-                (alert.pesan || '').toUpperCase().includes('CLEARANCE') ||
-                (diffDays !== null && diffDays <= 7);
-              const isUrgentExpiry =
-                isClearance || (diffDays !== null && diffDays <= 7);
-
-              const discountPct =
-                alert.diskon !== null &&
-                alert.diskon !== undefined &&
-                alert.diskon > 0
-                  ? alert.diskon
-                  : alert.hargaOverride !== null &&
-                      alert.hargaOverride !== undefined &&
-                      alert.hargaOverride > 0 &&
-                      alert.hargaEceran > alert.hargaOverride
-                    ? Math.round(
-                        ((alert.hargaEceran - alert.hargaOverride) /
-                          alert.hargaEceran) *
-                          100
-                      )
-                    : isClearance
-                      ? 50
-                      : 20;
-
-              const badgeLabel = isClearance
-                ? `Clearance -${discountPct}%`
-                : `FEFO Deal -${discountPct}%`;
-
-              const productName = extractCleanProductName(alert);
-              const isResolvedView =
-                effectiveShowResolved || Boolean(alert.isResolved);
-              const isItemResolving = effectiveResolvingId === alert.idAlert;
-              const uniqueAlertKey = `${alert.idProdBatch}-${alert.idAlert}-${isResolvedView ? 'resolved' : 'active'}`;
-
-              return (
-                <div
-                  key={uniqueAlertKey}
-                  className={`rounded-xl px-4 py-3 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
-                    isResolvedView
-                      ? 'bg-[#F8FAFF] border-[#E6E8F0]'
-                      : isClearance
-                        ? 'bg-[#E5484D]/[0.04] border-[#E5484D]/25'
-                        : 'bg-[#F75C03]/[0.04] border-[#F75C03]/25'
-                  }`}
-                >
-                  {/* Kiri: Informasi Ringkas 2 Baris */}
-                  <div className="min-w-0 flex-1 space-y-1">
-                    {/* Baris 1: Nama Produk + 1 Badge Tipe/Diskon */}
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold text-[#171725] leading-snug">
-                        {productName}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold tracking-wide ${
-                          isClearance
-                            ? 'bg-[#E5484D] text-white'
-                            : 'bg-[#F75C03] text-white'
-                        }`}
-                      >
-                        {badgeLabel}
-                      </span>
-                    </div>
-
-                    {/* Baris 2: Metadata Ringkas 1 Baris */}
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#5E5E6A]">
-                      <span>
-                        Batch:{' '}
-                        <strong className="font-mono font-semibold text-[#171725]">
-                          {alert.idProdBatch}
-                        </strong>
-                      </span>
-                      <span aria-hidden="true" className="text-[#CBD5E1]">
-                        •
-                      </span>
-                      <span>
-                        Stok:{' '}
-                        <strong className="font-semibold text-[#171725]">
-                          {alert.stokOnline} unit
-                        </strong>
-                      </span>
-                      <span aria-hidden="true" className="text-[#CBD5E1]">
-                        •
-                      </span>
-                      <span>
-                        Exp:{' '}
-                        <strong
-                          className={
-                            isUrgentExpiry
-                              ? 'font-bold text-[#E5484D]'
-                              : 'font-semibold text-[#171725]'
-                          }
-                        >
-                          {alert.tanggalExp}
-                        </strong>
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Kanan: Tombol Aksi Rapi & Sejajar Vertikal */}
-                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                    {onEditBatch ? (
-                      <button
-                        type="button"
-                        onClick={() => onEditBatch(alert)}
-                        className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-xl border border-[#4737FF]/30 bg-white hover:bg-[#E7EFFF] text-[#4737FF] text-xs font-bold transition-colors cursor-pointer"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                        <span>Atur Diskon</span>
-                      </button>
-                    ) : (
-                      <Link
-                        href="/admin/products"
-                        className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-xl border border-[#4737FF]/30 bg-white hover:bg-[#E7EFFF] text-[#4737FF] text-xs font-bold transition-colors"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                        <span>Atur Diskon</span>
-                      </Link>
-                    )}
-
-                    {!isResolvedView ? (
-                      <button
-                        type="button"
-                        disabled={isItemResolving}
-                        onClick={() => handleResolve(alert)}
-                        className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-xl bg-[#159A68] hover:bg-[#118056] disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>
-                          {isItemResolving ? 'Menyimpan...' : 'Selesai'}
-                        </span>
-                      </button>
-                    ) : (
-                      <span className="inline-flex items-center justify-center gap-1 h-8 px-3 rounded-xl bg-[#159A68]/15 text-[#159A68] text-xs font-bold">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Selesai</span>
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+            {displayedAlerts.map((alert) => renderCompactAlertRow(alert, false))}
           </div>
         )}
     </section>

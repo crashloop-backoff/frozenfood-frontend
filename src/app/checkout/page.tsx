@@ -1,50 +1,75 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import axios from 'axios';
-import { useForm } from 'react-hook-form';
+import { FieldErrors, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
-  ArrowLeft,
-  MapPin,
-  Truck,
-  Snowflake,
   AlertCircle,
-  CheckCircle2,
-  CreditCard,
-  Calculator,
-  Scale,
-  Info,
-  ShoppingBag,
+  AlertTriangle,
+  ArrowLeft,
   ArrowRight,
-  Sparkles,
+  Calendar,
+  Check,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  CreditCard,
+  Info,
+  Loader2,
+  MapPin,
+  MessageCircle,
+  Pencil,
   RefreshCw,
+  Scale,
+  ShoppingBag,
+  Snowflake,
+  Truck,
 } from 'lucide-react';
 import { api } from '@/lib/axios';
+import { getPelaksanaInfo } from '@/lib/label-pengiriman';
+import { saveCachedOrderSession } from '@/lib/session';
 import {
-  evaluateCartItemPricing,
-  formatRupiah,
   formatEstimasiTiba,
+  formatRupiah,
   getErrorMessage,
 } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth-store';
 import { useCartStore } from '@/store/cart-store';
+import { useDeliverySlots } from '@/hooks/use-delivery-planning';
 import {
+  CreateDeliveryRequest,
   DeliveryEstimateResponse,
-  OrderResponse,
   DeliveryResponse,
+  DeliverySlot,
+  OrderResponse,
   PaymentResponse,
 } from '@/types/api';
 import ShopSidebar from '@/components/shop/sidebar';
+import { LencanaSumberRute } from '@/components/admin/lencana-sumber-rute';
 import { PemilihLokasi } from '@/components/map/pemilih-lokasi';
+import {
+  CheckoutStepId,
+  CheckoutStepper,
+  CheckoutStepperItem,
+} from '@/components/checkout/checkout-stepper';
+import { CheckoutSummary } from '@/components/checkout/checkout-summary';
 
-// 4 Preset Lokasi sesuai Bagian A6
-const DEMO_LOCATIONS = [
+// Contoh lokasi cepat (tetap memakai 4 koordinat referensi untuk kemudahan memilih/uji)
+const QUICK_LOCATIONS = [
   {
     label: 'Malioboro, Yogyakarta',
+    keterangan: 'Area kota (± 5 km)',
     alamat:
       'Jl. Malioboro No. 52, Suryatmajan, Kec. Danurejan, Kota Yogyakarta',
     lat: -7.7925,
@@ -52,12 +77,14 @@ const DEMO_LOCATIONS = [
   },
   {
     label: 'Gamping, Sleman',
+    keterangan: 'Sleman barat (± 8 km)',
     alamat: 'Jl. Wates Km 5, Ambarketawang, Kec. Gamping, Kabupaten Sleman',
     lat: -7.7993,
     lng: 110.318,
   },
   {
     label: 'Klaten, Jawa Tengah',
+    keterangan: 'Luar radius motor (> 15 km)',
     alamat:
       'Jl. Pemuda No. 140, Tonggalan, Kec. Klaten Tengah, Kabupaten Klaten',
     lat: -7.7058,
@@ -65,29 +92,106 @@ const DEMO_LOCATIONS = [
   },
   {
     label: 'Jakarta Monas',
+    keterangan: 'Di luar jangkauan (> 50 km)',
     alamat: 'Jl. Medan Merdeka Barat No. 12, Gambir, Jakarta Pusat',
     lat: -6.1754,
     lng: 106.8272,
   },
 ];
 
+const NAMA_HARI = [
+  'Minggu',
+  'Senin',
+  'Selasa',
+  'Rabu',
+  'Kamis',
+  'Jumat',
+  'Sabtu',
+];
+const NAMA_BULAN = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
+];
+
 const checkoutSchema = z.object({
-  alamatTujuan: z.string().min(5, 'Alamat lengkap tujuan wajib diisi'),
+  alamatTujuan: z
+    .string()
+    .trim()
+    .min(5, 'Isi alamat lengkap tujuan minimal 5 karakter agar kurir mudah menemukan lokasi.'),
   latitudeTujuan: z.coerce
-    .number({ invalid_type_error: 'Latitude harus berupa angka' })
-    .min(-90, 'Latitude minimal -90')
-    .max(90, 'Latitude maksimal 90'),
+    .number({ invalid_type_error: 'Titik lokasi pada peta belum valid.' })
+    .min(-90, 'Koordinat lintang tidak valid.')
+    .max(90, 'Koordinat lintang tidak valid.'),
   longitudeTujuan: z.coerce
-    .number({ invalid_type_error: 'Longitude harus berupa angka' })
-    .min(-180, 'Longitude minimal -180')
-    .max(180, 'Longitude maksimal 180'),
+    .number({ invalid_type_error: 'Titik lokasi pada peta belum valid.' })
+    .min(-180, 'Koordinat bujur tidak valid.')
+    .max(180, 'Koordinat bujur tidak valid.'),
   catatan: z.string().optional(),
   metodePay: z.enum(['QRIS', 'TRANSFER'], {
-    required_error: 'Pilih metode pembayaran',
+    required_error: 'Pilih salah satu metode pembayaran.',
   }),
 });
 
 type CheckoutFormValues = z.infer<typeof checkoutSchema>;
+
+function getWibYmdOffset(offsetDays = 0): string {
+  const wibDate = new Date(
+    Date.now() + 7 * 60 * 60 * 1000 + offsetDays * 24 * 60 * 60 * 1000
+  );
+  const yyyy = wibDate.getUTCFullYear();
+  const mm = String(wibDate.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(wibDate.getUTCDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function formatYmdLabel(ymd: string): string {
+  const m = ymd.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return ymd;
+  const d = new Date(
+    Date.UTC(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10))
+  );
+  const hari = NAMA_HARI[d.getUTCDay()] ?? '';
+  const bulan = NAMA_BULAN[d.getUTCMonth()] ?? m[2];
+  return `${hari}, ${d.getUTCDate()} ${bulan}`;
+}
+
+function extractJamMenitWib(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  const isoMatch = trimmed.match(/[T\s](\d{2}):(\d{2})/);
+  if (isoMatch) return `${isoMatch[1]}.${isoMatch[2]}`;
+  const timeMatch = trimmed.match(/^(\d{2}):(\d{2})/);
+  if (timeMatch) return `${timeMatch[1]}.${timeMatch[2]}`;
+  return null;
+}
+
+function formatJarakKm(km: number): string {
+  return km.toLocaleString('id-ID', {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+}
+
+function isOutOfRangeMessage(message: string | null): boolean {
+  if (!message) return false;
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('melebihi jangkauan') ||
+    lower.includes('melebihi radius') ||
+    lower.includes('di luar jangkauan') ||
+    lower.includes('jangkauan pengiriman')
+  );
+}
 
 function extractFirstPayment(raw: unknown): PaymentResponse | null {
   if (!raw) return null;
@@ -100,9 +204,139 @@ function extractFirstPayment(raw: unknown): PaymentResponse | null {
   return obj as PaymentResponse;
 }
 
+function getMetodePayLabel(metode: 'QRIS' | 'TRANSFER'): string {
+  return metode === 'QRIS' ? 'QRIS' : 'Transfer Bank';
+}
+
+interface SlotDateGroupProps {
+  title: string;
+  subtitle: string;
+  ymd: string;
+  slots: DeliverySlot[];
+  isLoading: boolean;
+  isError: boolean;
+  error: unknown;
+  onRetry: () => void;
+  selectedSlot: DeliverySlot | null;
+  disabledAll: boolean;
+  onSelect: (slot: DeliverySlot, ymd: string) => void;
+}
+
+function SlotDateGroup({
+  title,
+  subtitle,
+  ymd,
+  slots,
+  isLoading,
+  isError,
+  error,
+  onRetry,
+  selectedSlot,
+  disabledAll,
+  onSelect,
+}: SlotDateGroupProps) {
+  return (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-1">
+        <p className="text-sm font-extrabold text-[#171725]">{title}</p>
+        <span className="text-xs font-medium text-[#5F6479]">{subtitle}</span>
+      </div>
+
+      {isLoading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 animate-pulse">
+          {[1, 2, 3, 4].map((n) => (
+            <div
+              key={n}
+              className="h-[72px] rounded-xl bg-white border border-[#E6E8F0]"
+            />
+          ))}
+        </div>
+      ) : isError ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-[#E5484D]/35 bg-[#FEF2F2] p-3.5 text-sm text-[#B91C1C] flex items-center justify-between gap-3"
+        >
+          <span>
+            {getErrorMessage(error, 'Gagal memuat jadwal pengiriman.')}
+          </span>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="min-h-[44px] px-3 rounded-lg font-bold underline shrink-0 cursor-pointer"
+          >
+            Coba lagi
+          </button>
+        </div>
+      ) : slots.length === 0 ? (
+        <p className="rounded-xl bg-white border border-[#E6E8F0] p-3.5 text-sm text-[#4B5068]">
+          Tidak ada jadwal tersedia pada tanggal ini.
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {slots.map((slot) => {
+            const isDisabled =
+              disabledAll || !slot.tersedia || slot.sisaKuota <= 0;
+            const isSelected =
+              selectedSlot?.slotMulai === slot.slotMulai &&
+              selectedSlot?.slotSelesai === slot.slotSelesai;
+            const alasanNonaktif =
+              slot.alasanTidakTersedia ||
+              (slot.sisaKuota <= 0 ? 'Kuota slot penuh' : 'Slot tidak tersedia');
+
+            return (
+              <button
+                key={`${slot.slotMulai}-${slot.slotSelesai}`}
+                type="button"
+                disabled={isDisabled}
+                aria-pressed={isSelected}
+                onClick={() => onSelect(slot, ymd)}
+                className={`min-h-[68px] p-3.5 rounded-xl border text-left transition-all ${
+                  isSelected
+                    ? 'border-2 border-[#4737FF] bg-[#E7EFFF]/70 shadow-2xs cursor-pointer'
+                    : isDisabled
+                      ? 'border-[#E6E8F0] bg-[#F1F3F8] opacity-75 cursor-not-allowed'
+                      : 'border-[#E6E8F0] bg-white hover:border-[#4737FF] cursor-pointer'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-extrabold text-[#171725] tabular-nums">
+                    {slot.label}
+                  </span>
+                  {!isDisabled ? (
+                    <span className="px-2 py-0.5 rounded-full bg-[#ECFDF5] text-[#0F5132] text-xs font-bold shrink-0">
+                      Sisa {slot.sisaKuota}
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full bg-[#E6E8F0] text-[#4B5068] text-xs font-bold shrink-0">
+                      {slot.sisaKuota <= 0 ? 'Penuh' : 'Tidak tersedia'}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-[#4B5068] mt-1 leading-snug">
+                  {isDisabled
+                    ? alasanNonaktif
+                    : `Tersedia (${slot.sisaKuota} dari ${slot.kapasitas} kuota)`}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const emptySubscribe = () => () => {};
+
 export default function CheckoutPage() {
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
+  const mounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+  const isAdminAccount = mounted && user?.tipeAkun === 'ADMIN';
   const {
     items,
     getSubtotal,
@@ -111,76 +345,138 @@ export default function CheckoutPage() {
     clearCart,
   } = useCartStore();
 
+  // Langkah aktif pada alur 4 bagian
+  const [activeStep, setActiveStep] = useState<CheckoutStepId>(1);
+  const [step2Confirmed, setStep2Confirmed] = useState(false);
+  const [step3Confirmed, setStep3Confirmed] = useState(false);
+
+  // Status lokasi & estimasi (hasil langsung dari backend, tanpa hitung ulang di UI)
+  const [hasSelectedPoint, setHasSelectedPoint] = useState(false);
   const [estimate, setEstimate] = useState<DeliveryEstimateResponse | null>(
     null
   );
   const [isEstimating, setIsEstimating] = useState(false);
   const [estimateError, setEstimateError] = useState<string | null>(null);
+  const [locationValidationError, setLocationValidationError] = useState<
+    string | null
+  >(null);
+  const [slotValidationError, setSlotValidationError] = useState<string | null>(
+    null
+  );
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
 
   const [pendingOrder, setPendingOrder] = useState<OrderResponse | null>(null);
 
+  // Pilihan jadwal pengiriman (dikelompokkan per tanggal: Hari ini, Besok, dan tanggal opsional)
+  const [slotMode, setSlotMode] = useState<'SECEPATNYA' | 'SLOT'>('SECEPATNYA');
+  const [todayYmd, setTodayYmd] = useState<string>('');
+  const [tomorrowYmd, setTomorrowYmd] = useState<string>('');
+  const [customSlotDate, setCustomSlotDate] = useState<string>('');
+  const [selectedSlot, setSelectedSlot] = useState<DeliverySlot | null>(null);
+  const [selectedSlotDate, setSelectedSlotDate] = useState<string>('');
+
+  // Status reverse geocoding otomatis dari titik peta
+  const [geocodeStatus, setGeocodeStatus] = useState<
+    'idle' | 'loading' | 'success' | 'error'
+  >('idle');
+  const [resolvedLocationRingkas, setResolvedLocationRingkas] = useState<
+    string | null
+  >(null);
+
+  // Counter & controller untuk mencegah race condition respons estimasi dan reverse geocoding
+  const estimateReqIdRef = useRef(0);
+  const estimateAbortRef = useRef<AbortController | null>(null);
+  const geocodeReqIdRef = useRef(0);
+  const geocodeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const geocodeAbortRef = useRef<AbortController | null>(null);
+  const userEditedAfterPinRef = useRef(false);
+
+  const isPihakKetiga =
+    estimate?.pelaksana === 'PIHAK_KETIGA' ||
+    estimate?.perluKonfirmasiAdmin === true;
+
+  const slotsQueryEnabled =
+    Boolean(user) &&
+    slotMode === 'SLOT' &&
+    Boolean(estimate) &&
+    !isPihakKetiga;
+
+  const todaySlotsQuery = useDeliverySlots(
+    todayYmd || undefined,
+    slotsQueryEnabled && Boolean(todayYmd)
+  );
+  const tomorrowSlotsQuery = useDeliverySlots(
+    tomorrowYmd || undefined,
+    slotsQueryEnabled && Boolean(tomorrowYmd)
+  );
+  const customSlotsQuery = useDeliverySlots(
+    customSlotDate || undefined,
+    slotsQueryEnabled &&
+      Boolean(customSlotDate) &&
+      customSlotDate !== todayYmd &&
+      customSlotDate !== tomorrowYmd
+  );
+
+  // Perhitungan harga tetap memakai fungsi yang sudah ada (tidak diubah)
   const subtotal = getSubtotal(user?.tipeAkun);
   const originalSubtotal = getOriginalSubtotal();
   const totalSaved = getTotalSaved(user?.tipeAkun);
 
   const {
+    control,
     register,
     handleSubmit,
     getValues,
     setValue,
-    watch,
+    trigger,
     formState: { errors, isSubmitting },
   } = useForm<CheckoutFormValues>({
     resolver: zodResolver(checkoutSchema),
     defaultValues: {
-      alamatTujuan: DEMO_LOCATIONS[0].alamat,
-      latitudeTujuan: DEMO_LOCATIONS[0].lat,
-      longitudeTujuan: DEMO_LOCATIONS[0].lng,
+      alamatTujuan: '',
+      latitudeTujuan: QUICK_LOCATIONS[0].lat,
+      longitudeTujuan: QUICK_LOCATIONS[0].lng,
       catatan: '',
       metodePay: 'QRIS',
     },
   });
 
-  const selectedMetodePay = watch('metodePay');
-  const watchedLat = Number(watch('latitudeTujuan'));
-  const watchedLng = Number(watch('longitudeTujuan'));
+  const watchedAlamat = useWatch({ control, name: 'alamatTujuan' });
+  const watchedCatatan = useWatch({ control, name: 'catatan' });
+  const selectedMetodePay = useWatch({ control, name: 'metodePay' });
+  const watchedLat = Number(useWatch({ control, name: 'latitudeTujuan' }));
+  const watchedLng = Number(useWatch({ control, name: 'longitudeTujuan' }));
 
-  const handleSelectDemoLocation = (preset: (typeof DEMO_LOCATIONS)[number]) => {
-    if (pendingOrder) return;
-    setEstimateError(null);
-    setEstimate(null);
-    setValue('alamatTujuan', preset.alamat, { shouldValidate: true });
-    setValue('latitudeTujuan', preset.lat, { shouldValidate: true });
-    setValue('longitudeTujuan', preset.lng, { shouldValidate: true });
-  };
+  const alamatTrimmed = (watchedAlamat ?? '').trim();
+  const isOutOfRange = isOutOfRangeMessage(estimateError);
 
-  const handleMapLocationChange = (lat: number, lng: number) => {
-    if (pendingOrder) return;
+  const runEstimate = async (lat: number, lng: number) => {
     setEstimateError(null);
-    setEstimate(null);
-    setValue('latitudeTujuan', lat, { shouldValidate: true });
-    setValue('longitudeTujuan', lng, { shouldValidate: true });
-  };
-
-  const handleCalculateEstimate = async () => {
-    setEstimateError(null);
+    setLocationValidationError(null);
     setSubmitError(null);
     setInfoNotice(null);
-    const lat = Number(getValues('latitudeTujuan'));
-    const lng = Number(getValues('longitudeTujuan'));
 
     if (Number.isNaN(lat) || Number.isNaN(lng)) {
-      setEstimateError('Masukkan angka Latitude dan Longitude yang valid.');
+      setEstimate(null);
+      setEstimateError('Titik koordinat lokasi belum valid. Silakan pilih titik pada peta.');
       return;
     }
 
     if (items.length === 0) {
+      setEstimate(null);
       setEstimateError('Keranjang belanja Anda kosong.');
       return;
     }
 
+    if (estimateAbortRef.current) {
+      estimateAbortRef.current.abort();
+      estimateAbortRef.current = null;
+    }
+    const controller = new AbortController();
+    estimateAbortRef.current = controller;
+
+    const reqId = ++estimateReqIdRef.current;
     setIsEstimating(true);
     try {
       const payload = {
@@ -188,24 +484,287 @@ export default function CheckoutPage() {
         longitudeTujuan: lng,
         items: items.map((item) => ({
           idProduk: item.product.idProduk,
-          quantity:
-            Number.isNaN(item.qty) || item.qty < 1 ? 1 : item.qty,
+          quantity: Number.isNaN(item.qty) || item.qty < 1 ? 1 : item.qty,
         })),
       };
 
       const response = await api.post<DeliveryEstimateResponse>(
         '/api/deliveries/estimate',
-        payload
+        payload,
+        { signal: controller.signal }
       );
+      if (reqId !== estimateReqIdRef.current) return;
+
       setEstimate(response.data);
+      if (
+        response.data.pelaksana === 'PIHAK_KETIGA' ||
+        response.data.perluKonfirmasiAdmin
+      ) {
+        setSlotMode('SECEPATNYA');
+        setSelectedSlot(null);
+        setSelectedSlotDate('');
+        setSlotValidationError(null);
+      }
     } catch (error) {
+      if (
+        reqId !== estimateReqIdRef.current ||
+        controller.signal.aborted ||
+        (axios.isAxiosError(error) && error.code === 'ERR_CANCELED')
+      ) {
+        return;
+      }
       setEstimate(null);
       setEstimateError(
         getErrorMessage(error, 'Gagal menghitung estimasi pengiriman.')
       );
     } finally {
-      setIsEstimating(false);
+      if (estimateAbortRef.current === controller) {
+        estimateAbortRef.current = null;
+      }
+      if (reqId === estimateReqIdRef.current) {
+        setIsEstimating(false);
+      }
     }
+  };
+
+  const cancelReverseGeocode = useCallback(() => {
+    if (geocodeTimerRef.current !== null) {
+      clearTimeout(geocodeTimerRef.current);
+      geocodeTimerRef.current = null;
+    }
+    if (geocodeAbortRef.current) {
+      geocodeAbortRef.current.abort();
+      geocodeAbortRef.current = null;
+    }
+    geocodeReqIdRef.current += 1;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cancelReverseGeocode();
+      if (estimateAbortRef.current) {
+        estimateAbortRef.current.abort();
+        estimateAbortRef.current = null;
+      }
+    };
+  }, [cancelReverseGeocode]);
+
+  const scheduleReverseGeocode = useCallback(
+    (lat: number, lng: number) => {
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+      cancelReverseGeocode();
+      userEditedAfterPinRef.current = false;
+      const reqId = ++geocodeReqIdRef.current;
+      setGeocodeStatus('loading');
+      setResolvedLocationRingkas(null);
+
+      geocodeTimerRef.current = setTimeout(async () => {
+        geocodeTimerRef.current = null;
+        const controller = new AbortController();
+        geocodeAbortRef.current = controller;
+
+        try {
+          const res = await fetch(
+            `/api/reverse-geocode?lat=${encodeURIComponent(lat.toString())}&lng=${encodeURIComponent(lng.toString())}`,
+            { signal: controller.signal }
+          );
+
+          if (reqId !== geocodeReqIdRef.current) return;
+
+          if (!res.ok) {
+            setGeocodeStatus('error');
+            setResolvedLocationRingkas(null);
+            return;
+          }
+
+          const data = (await res.json()) as {
+            alamat?: string;
+            ringkas?: string;
+          };
+
+          if (reqId !== geocodeReqIdRef.current) return;
+
+          const alamatHasil =
+            typeof data?.alamat === 'string' ? data.alamat.trim() : '';
+          const ringkasHasil =
+            typeof data?.ringkas === 'string' ? data.ringkas.trim() : '';
+
+          if (!alamatHasil) {
+            setGeocodeStatus('error');
+            setResolvedLocationRingkas(null);
+            return;
+          }
+
+          setResolvedLocationRingkas(ringkasHasil || alamatHasil);
+
+          // Hanya isi textarea bila pengguna belum mulai mengetik manual setelah memindahkan pin
+          if (!userEditedAfterPinRef.current) {
+            setValue('alamatTujuan', alamatHasil, {
+              shouldValidate: true,
+              shouldDirty: true,
+            });
+          }
+          setGeocodeStatus('success');
+        } catch (err) {
+          if (err instanceof Error && err.name === 'AbortError') return;
+          if (reqId !== geocodeReqIdRef.current) return;
+          setGeocodeStatus('error');
+          setResolvedLocationRingkas(null);
+        } finally {
+          if (geocodeAbortRef.current === controller) {
+            geocodeAbortRef.current = null;
+          }
+        }
+      }, 400);
+    },
+    [cancelReverseGeocode, setValue]
+  );
+
+  const handleSelectQuickLocation = (
+    preset: (typeof QUICK_LOCATIONS)[number]
+  ) => {
+    if (pendingOrder) return;
+    cancelReverseGeocode();
+    userEditedAfterPinRef.current = false;
+    setHasSelectedPoint(true);
+    setSelectedSlot(null);
+    setSelectedSlotDate('');
+    setStep2Confirmed(false);
+    setValue('alamatTujuan', preset.alamat, { shouldValidate: true });
+    setValue('latitudeTujuan', preset.lat, { shouldValidate: true });
+    setValue('longitudeTujuan', preset.lng, { shouldValidate: true });
+    setResolvedLocationRingkas(preset.label);
+    setGeocodeStatus('success');
+    void runEstimate(preset.lat, preset.lng);
+  };
+
+  const handleMapLocationChange = (lat: number, lng: number) => {
+    if (pendingOrder) return;
+    setHasSelectedPoint(true);
+    setSelectedSlot(null);
+    setSelectedSlotDate('');
+    setStep2Confirmed(false);
+    setValue('latitudeTujuan', lat, { shouldValidate: true });
+    setValue('longitudeTujuan', lng, { shouldValidate: true });
+    scheduleReverseGeocode(lat, lng);
+    void runEstimate(lat, lng);
+  };
+
+  const handleConfirmCurrentPin = () => {
+    if (pendingOrder) return;
+    const lat = Number(getValues('latitudeTujuan'));
+    const lng = Number(getValues('longitudeTujuan'));
+    setHasSelectedPoint(true);
+    // Jangan menimpa alamat manual yang sudah diketik pelanggan saat menekan "Gunakan titik peta ini"
+    if (!getValues('alamatTujuan')?.trim()) {
+      scheduleReverseGeocode(lat, lng);
+    }
+    void runEstimate(lat, lng);
+  };
+
+  const handleManualAlamatChange = () => {
+    userEditedAfterPinRef.current = true;
+    if (geocodeStatus === 'loading') {
+      cancelReverseGeocode();
+      setGeocodeStatus('idle');
+    } else if (geocodeStatus === 'error') {
+      setGeocodeStatus('idle');
+    }
+  };
+
+  const alamatRegister = register('alamatTujuan');
+
+  const handleChooseSlotMode = (mode: 'SECEPATNYA' | 'SLOT') => {
+    if (pendingOrder) return;
+    setSlotMode(mode);
+    setSlotValidationError(null);
+    setSubmitError(null);
+    if (mode === 'SECEPATNYA') {
+      setSelectedSlot(null);
+      setSelectedSlotDate('');
+    } else {
+      if (!todayYmd) {
+        setTodayYmd(getWibYmdOffset(0));
+      }
+      if (!tomorrowYmd) {
+        setTomorrowYmd(getWibYmdOffset(1));
+      }
+    }
+  };
+
+  const handleSelectSlot = (slot: DeliverySlot, ymd: string) => {
+    if (pendingOrder) return;
+    setSelectedSlot(slot);
+    setSelectedSlotDate(ymd);
+    setSlotValidationError(null);
+    setSubmitError(null);
+  };
+
+  const scrollToElementById = (
+    id: string,
+    block: ScrollLogicalPosition = 'center',
+    focus = false
+  ) => {
+    window.setTimeout(() => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block });
+      if (focus) {
+        window.setTimeout(() => {
+          el.focus({ preventScroll: true });
+        }, 250);
+      }
+    }, 60);
+  };
+
+  const scrollToStep = (step: CheckoutStepId) => {
+    scrollToElementById(`checkout-step-${step}`, 'start');
+  };
+
+  const handleAdvanceFromStep1 = async () => {
+    const alamatOk = await trigger('alamatTujuan');
+    if (!alamatOk) {
+      scrollToElementById('alamatTujuan', 'center', true);
+      return;
+    }
+    if (!hasSelectedPoint || !estimate) {
+      setLocationValidationError(
+        isOutOfRange
+          ? 'Lokasi saat ini berada di luar jangkauan pengiriman. Geser pin ke lokasi yang lebih dekat.'
+          : 'Pilih titik pengiriman pada peta atau klik "Gunakan lokasi saya" terlebih dahulu.'
+      );
+      scrollToElementById('checkout-location-box');
+      return;
+    }
+    setLocationValidationError(null);
+    setActiveStep(2);
+    scrollToStep(2);
+  };
+
+  const handleAdvanceFromStep2 = () => {
+    if (!estimate) {
+      setActiveStep(1);
+      scrollToStep(1);
+      return;
+    }
+    if (!isPihakKetiga && slotMode === 'SLOT' && !selectedSlot) {
+      setSlotValidationError(
+        'Pilih salah satu jadwal pengiriman di bawah, atau pilih opsi "Secepatnya".'
+      );
+      scrollToElementById('checkout-slot-section');
+      return;
+    }
+    setSlotValidationError(null);
+    setStep2Confirmed(true);
+    setActiveStep(3);
+    scrollToStep(3);
+  };
+
+  const handleAdvanceFromStep3 = () => {
+    setStep3Confirmed(true);
+    setActiveStep(4);
+    scrollToStep(4);
   };
 
   const ensureDeliveryCreated = async (
@@ -226,12 +785,20 @@ export default function CheckoutPage() {
     }
 
     try {
-      const created = await api.post<DeliveryResponse>('/api/deliveries', {
+      const deliveryPayload: CreateDeliveryRequest = {
         idOrder,
         alamatTujuan: values.alamatTujuan,
         latitudeTujuan: Number(values.latitudeTujuan),
         longitudeTujuan: Number(values.longitudeTujuan),
-      });
+      };
+      if (!isPihakKetiga && slotMode === 'SLOT' && selectedSlot) {
+        deliveryPayload.slotMulai = selectedSlot.slotMulai;
+        deliveryPayload.slotSelesai = selectedSlot.slotSelesai;
+      }
+      const created = await api.post<DeliveryResponse>(
+        '/api/deliveries',
+        deliveryPayload
+      );
       return created.data;
     } catch (err) {
       if (axios.isAxiosError(err) && err.response?.status === 409) {
@@ -282,6 +849,27 @@ export default function CheckoutPage() {
     }
   };
 
+  const onInvalid = (fieldErrors: FieldErrors<CheckoutFormValues>) => {
+    setSubmitError(null);
+    if (
+      fieldErrors.alamatTujuan ||
+      fieldErrors.latitudeTujuan ||
+      fieldErrors.longitudeTujuan
+    ) {
+      setActiveStep(1);
+      if (fieldErrors.alamatTujuan) {
+        scrollToElementById('alamatTujuan', 'center', true);
+      } else {
+        scrollToElementById('checkout-location-box');
+      }
+      return;
+    }
+    if (fieldErrors.metodePay) {
+      setActiveStep(3);
+      scrollToStep(3);
+    }
+  };
+
   const onSubmit = async (values: CheckoutFormValues) => {
     setSubmitError(null);
     setInfoNotice(null);
@@ -291,17 +879,37 @@ export default function CheckoutPage() {
       return;
     }
 
-    if (!user.idUser) {
+    if (user.tipeAkun === 'ADMIN') {
       setSubmitError(
-        'Data idUser belum ditemukan pada sesi login Anda. Silakan Keluar Akun (Logout) lalu Login kembali.'
+        'Akun ADMIN tidak dapat melakukan checkout pesanan. Gunakan akun pelanggan B2C atau B2B.'
       );
       return;
     }
 
-    if (!estimate) {
+    if (!user.idUser) {
       setSubmitError(
-        'Silakan klik tombol "Hitung Estimasi Ongkir & Jadwal" terlebih dahulu sebelum membuat pesanan.'
+        'Data sesi login Anda belum lengkap. Silakan keluar akun lalu masuk kembali.'
       );
+      return;
+    }
+
+    if (!hasSelectedPoint || !estimate || isOutOfRange) {
+      setActiveStep(1);
+      setLocationValidationError(
+        isOutOfRange
+          ? 'Lokasi berada di luar jangkauan pengiriman. Silakan pilih titik pengiriman yang lebih dekat.'
+          : 'Pilih titik pengiriman pada peta atau klik "Gunakan lokasi saya" terlebih dahulu.'
+      );
+      scrollToElementById('checkout-location-box');
+      return;
+    }
+
+    if (!isPihakKetiga && slotMode === 'SLOT' && !selectedSlot) {
+      setActiveStep(2);
+      setSlotValidationError(
+        'Pilih salah satu jadwal pengiriman yang tersedia, atau pilih opsi "Secepatnya".'
+      );
+      scrollToElementById('checkout-slot-section');
       return;
     }
 
@@ -318,6 +926,7 @@ export default function CheckoutPage() {
           user.tipeAkun === 'B2B'
             ? await api.post<OrderResponse>('/api/orders/checkout', {
                 items: mappedItems,
+                catatan: values.catatan || undefined,
               })
             : await api.post<OrderResponse>('/api/orders/retail', {
                 idUser: user.idUser,
@@ -328,12 +937,9 @@ export default function CheckoutPage() {
         activeOrder = orderRes.data;
         setPendingOrder(activeOrder);
 
-        if (typeof window !== 'undefined') {
-          sessionStorage.setItem(
-            `lezzat-order-${activeOrder.idOrder}`,
-            JSON.stringify({ order: activeOrder })
-          );
-        }
+        saveCachedOrderSession(activeOrder.idOrder, user.idUser, {
+          order: activeOrder,
+        });
       }
 
       const deliveryData = await ensureDeliveryCreated(
@@ -341,21 +947,31 @@ export default function CheckoutPage() {
         values
       );
 
+      const syncedOngkir =
+        typeof deliveryData.ongkir === 'number' && !Number.isNaN(deliveryData.ongkir)
+          ? deliveryData.ongkir
+          : 0;
+      const subtotalItemsOrder = activeOrder.items?.length
+        ? activeOrder.items.reduce((sum, it) => sum + it.subtotalItem, 0)
+        : activeOrder.totalTagihan;
+      const syncedOrder: OrderResponse = {
+        ...activeOrder,
+        ongkir: syncedOngkir,
+        totalTagihan: subtotalItemsOrder + syncedOngkir,
+      };
+      activeOrder = syncedOrder;
+      setPendingOrder(syncedOrder);
+
       const isThirdPartyPending =
         deliveryData.pelaksana === 'PIHAK_KETIGA' ||
         deliveryData.statusDelivery === 'MENUNGGU_KONFIRMASI_ADMIN';
 
       if (isThirdPartyPending) {
-        if (typeof window !== 'undefined') {
-          sessionStorage.setItem(
-            `lezzat-order-${activeOrder.idOrder}`,
-            JSON.stringify({
-              order: activeOrder,
-              delivery: deliveryData,
-              payment: null,
-            })
-          );
-        }
+        saveCachedOrderSession(activeOrder.idOrder, user.idUser, {
+          order: activeOrder,
+          delivery: deliveryData,
+          payment: null,
+        });
 
         setInfoNotice(
           'Menunggu konfirmasi ongkir dari admin. Anda dapat membayar setelah dikonfirmasi'
@@ -372,76 +988,210 @@ export default function CheckoutPage() {
         values.metodePay
       );
 
-      if (typeof window !== 'undefined') {
-        sessionStorage.setItem(
-          `lezzat-order-${activeOrder.idOrder}`,
-          JSON.stringify({
-            order: activeOrder,
-            delivery: deliveryData,
-            payment: paymentData,
-          })
-        );
-      }
+      saveCachedOrderSession(activeOrder.idOrder, user.idUser, {
+        order: activeOrder,
+        delivery: deliveryData,
+        payment: paymentData,
+      });
 
       clearCart();
-      router.push(`/orders/${activeOrder.idOrder}`);
+      router.push(`/orders/${activeOrder.idOrder}?pay=1`);
     } catch (error) {
       setSubmitError(
         getErrorMessage(
           error,
-          'Terjadi kendala saat menyelesaikan pengiriman/pembayaran. Klik tombol "Coba Lagi Lanjutkan Proses" di bawah.'
+          'Terjadi kendala saat menyelesaikan pengiriman/pembayaran. Tekan tombol "Coba Lagi Lanjutkan Proses" di bawah.'
         )
       );
     }
   };
 
-  const isPihakKetiga =
-    estimate?.pelaksana === 'PIHAK_KETIGA' ||
-    estimate?.perluKonfirmasiAdmin === true;
-
+  // Perhitungan total & ongkir tetap memakai hasil backend yang sudah dihitung
   const finalOngkirNumber =
     estimate && !isPihakKetiga ? estimate.ongkir : 0;
   const pratinjauTotalKeseluruhan = subtotal + finalOngkirNumber;
+
+  const step1Valid =
+    alamatTrimmed.length >= 5 &&
+    hasSelectedPoint &&
+    Boolean(estimate) &&
+    !isEstimating &&
+    !estimateError;
+  const step2Valid =
+    step1Valid &&
+    (isPihakKetiga || slotMode === 'SECEPATNYA' || Boolean(selectedSlot));
+
+  const step1Collapsed = step1Valid && activeStep !== 1;
+  const step2Collapsed = step2Valid && step2Confirmed && activeStep !== 2;
+  const step3Collapsed = step2Valid && step3Confirmed && activeStep !== 3;
+
+  const stepperItems: CheckoutStepperItem[] = [
+    {
+      id: 1,
+      label: 'Alamat & Lokasi',
+      done: step1Valid,
+      accessible: true,
+    },
+    {
+      id: 2,
+      label: 'Pengiriman',
+      done: step2Valid && step2Confirmed,
+      accessible: step1Valid,
+    },
+    {
+      id: 3,
+      label: 'Pembayaran',
+      done: step2Valid && step3Confirmed,
+      accessible: step2Valid,
+    },
+    {
+      id: 4,
+      label: 'Ringkasan',
+      done: false,
+      accessible: step2Valid,
+    },
+  ];
+
+  const missingReason = useMemo(() => {
+    if (isEstimating) return 'Sedang menghitung ongkir dan perkiraan tiba...';
+    if (isOutOfRange)
+      return 'Lokasi berada di luar jangkauan — pilih titik pengiriman yang lebih dekat dulu';
+    if (!hasSelectedPoint || !estimate) return 'Pilih titik pengiriman dulu';
+    if (alamatTrimmed.length < 5)
+      return 'Lengkapi alamat tujuan minimal 5 karakter dulu';
+    if (!isPihakKetiga && slotMode === 'SLOT' && !selectedSlot)
+      return 'Pilih salah satu jadwal pengiriman dulu, atau pilih Secepatnya';
+    return null;
+  }, [
+    isEstimating,
+    isOutOfRange,
+    hasSelectedPoint,
+    estimate,
+    alamatTrimmed.length,
+    isPihakKetiga,
+    slotMode,
+    selectedSlot,
+  ]);
+
+  const jamPerkiraanSecepatnya = extractJamMenitWib(estimate?.estimasiTiba);
+  const labelSecepatnya = jamPerkiraanSecepatnya
+    ? `Secepatnya (perkiraan tiba ${jamPerkiraanSecepatnya})`
+    : 'Secepatnya';
+
+  const alasanModeText = useMemo(() => {
+    if (!estimate) return null;
+    if (estimate.alasanMode && estimate.alasanMode.trim().length > 0) {
+      return estimate.alasanMode.trim();
+    }
+    if (estimate.alasan && estimate.alasan.length > 0) {
+      return estimate.alasan[0];
+    }
+    return null;
+  }, [estimate]);
+
+  const ringkasanAlamat =
+    resolvedLocationRingkas && resolvedLocationRingkas.length > 0
+      ? resolvedLocationRingkas
+      : geocodeStatus === 'error'
+        ? 'Titik baru terpilih di peta'
+        : alamatTrimmed.length > 0
+          ? alamatTrimmed
+          : 'Titik terpilih di peta (lengkapi alamat di atas)';
+  const pelaksanaLabel = estimate
+    ? getPelaksanaInfo(estimate.pelaksana).label
+    : '';
+  const ringkasanPengiriman = !estimate
+    ? 'Belum ditentukan'
+    : isPihakKetiga
+      ? `Dikirim ${pelaksanaLabel.toLowerCase()} • Ongkir dikonfirmasi admin`
+      : slotMode === 'SLOT' && selectedSlot
+        ? `Dikirim ${pelaksanaLabel.toLowerCase()} • Jadwal ${formatYmdLabel(selectedSlotDate)}, ${selectedSlot.label}`
+        : `Dikirim ${pelaksanaLabel.toLowerCase()} • ${labelSecepatnya}`;
+  const ringkasanPembayaran = isPihakKetiga
+    ? 'Bayar setelah ongkir dikonfirmasi admin'
+    : getMetodePayLabel(selectedMetodePay);
 
   return (
     <div className="lezzat-shell">
       <ShopSidebar />
 
-      <main className="lezzat-main">
-        <div className="mb-5">
+      <main className="lezzat-main pb-32 xl:pb-10">
+        <div className="mb-4">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 text-xs font-bold text-[#5E5E6A] hover:text-[#4737FF] transition-colors"
+            className="min-h-[44px] inline-flex items-center gap-2 text-sm font-bold text-[#4B5068] hover:text-[#4737FF] transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Kembali ke Katalog</span>
           </Link>
         </div>
 
-        <div className="mb-6">
-          <p className="text-[11px] font-extrabold tracking-[0.16em] text-[#4737FF] uppercase">
+        <div className="mb-5">
+          <p className="text-xs font-extrabold tracking-[0.14em] text-[#4737FF] uppercase">
             {user?.tipeAkun === 'B2B'
-              ? 'FROZNFOOD 2.0 • CHECKOUT GROSIR MITRA (B2B AUTO-TIERING & FEFO)'
-              : 'FROZNFOOD 2.0 • CHECKOUT PESANAN ECERAN (B2C)'}
+              ? 'CHECKOUT MITRA GROSIR'
+              : 'CHECKOUT PESANAN'}
           </p>
           <h1 className="font-heading text-2xl sm:text-3xl font-extrabold text-[#171725] mt-1">
-            Pengiriman & Pembayaran
+            Pengiriman &amp; Pembayaran
           </h1>
+          <p className="text-sm text-[#4B5068] mt-1 leading-relaxed">
+            Lengkapi 4 langkah singkat di bawah untuk memastikan produk beku
+            tiba aman dan tepat waktu.
+          </p>
         </div>
 
-        {items.length === 0 && !pendingOrder && !infoNotice ? (
-          <div className="ff-card bg-white p-8 text-center max-w-lg mx-auto my-8">
-            <ShoppingBag className="w-12 h-12 text-[#ACA5FF] mx-auto mb-3" />
-            <h2 className="font-heading text-xl font-extrabold text-[#171725] mb-1">
-              Keranjang Belanja Kosong
-            </h2>
-            <p className="text-xs text-[#77788A] mb-6">
-              Tambahkan produk frozen food pilihanmu terlebih dahulu sebelum
-              melakukan checkout.
-            </p>
+        {isAdminAccount ? (
+          <div
+            role="status"
+            className="ff-card bg-white p-8 text-center max-w-lg mx-auto my-8 space-y-4 border border-[#F59E0B]/40"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309] flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="font-heading text-xl font-extrabold text-[#171725]">
+                Akun Admin Tidak Dapat Melakukan Checkout
+              </h2>
+              <p className="text-sm text-[#4B5068] leading-relaxed">
+                Akun bertipe <strong>ADMIN</strong> hanya digunakan untuk
+                mengelola toko, stok, dan pengiriman. Untuk berbelanja sebagai
+                pelanggan, silakan keluar terlebih dahulu lalu masuk menggunakan
+                akun <strong>B2C</strong> atau <strong>B2B</strong>.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+              <Link
+                href="/admin/dashboard"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold shadow-sm shadow-[#4737FF]/25 transition-all"
+              >
+                <span>Buka Panel Admin</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+              <Link
+                href="/"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-[#E6E8F0] bg-white hover:bg-[#F8FAFF] text-[#171725] text-sm font-bold transition-colors"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Kembali ke Katalog</span>
+              </Link>
+            </div>
+          </div>
+        ) : items.length === 0 && !pendingOrder && !infoNotice ? (
+          <div className="ff-card bg-white p-8 text-center max-w-lg mx-auto my-8 space-y-4">
+            <ShoppingBag className="w-12 h-12 text-[#ACA5FF] mx-auto" />
+            <div className="space-y-1">
+              <h2 className="font-heading text-xl font-extrabold text-[#171725]">
+                Keranjang Belanja Kosong
+              </h2>
+              <p className="text-sm text-[#4B5068]">
+                Tambahkan produk frozen food pilihan Anda terlebih dahulu
+                sebelum melanjutkan ke checkout.
+              </p>
+            </div>
             <Link
               href="/"
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-bold shadow-sm shadow-[#F75C03]/25 transition-all"
+              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-sm font-bold shadow-sm shadow-[#C2410C]/25 transition-all"
             >
               <span>Mulai Belanja</span>
               <ArrowRight className="w-4 h-4" />
@@ -449,558 +1199,1074 @@ export default function CheckoutPage() {
           </div>
         ) : (
           <form
-            onSubmit={handleSubmit(onSubmit)}
-            className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start"
+            onSubmit={(e) => {
+              void handleSubmit(onSubmit, onInvalid)(e);
+            }}
+            className="space-y-6"
             noValidate
           >
-            <div className="xl:col-span-2 space-y-6">
-              {/* Kartu Informasi Aturan Pengiriman Rantai Dingin */}
-              <div className="rounded-3xl ff-hero-gradient text-white p-6 shadow-md shadow-[#4737FF]/15">
-                <div className="flex items-center gap-2 text-[#FFB36B] text-xs font-extrabold uppercase tracking-wider mb-3">
-                  <Snowflake className="w-4 h-4" />
-                  <span>Ketentuan Pengiriman Rantai Dingin (Cold Chain)</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-white/90 leading-relaxed">
-                  <div className="bg-white/10 border border-white/15 backdrop-blur-xs rounded-2xl p-3.5">
-                    <p className="font-bold text-white mb-1">
-                      Jangkauan & Armada Kurir
-                    </p>
-                    <p>
-                      • Maksimal jarak pengiriman <strong>50 km</strong>.
-                      <br />• <strong>≤ 15 km:</strong> Diantar kurir motor toko.
-                      <br />• <strong>15–50 km:</strong> Kurir pihak ketiga
-                      (ongkir menunggu konfirmasi admin).
-                    </p>
-                  </div>
-                  <div className="bg-white/10 border border-white/15 backdrop-blur-xs rounded-2xl p-3.5">
-                    <p className="font-bold text-white mb-1">
-                      Tarif Ongkir Online & Jam Operasional
-                    </p>
-                    <p>
-                      • <strong>≤ 5 km:</strong> GRATIS!
-                      <br />• <strong>Mulai 6 km:</strong> Rp 10.000 + Rp
-                      1.000/km (Maks Rp 35.000), ikut dibayar online.
-                      <br />• <strong>Jam 09.00–21.00 WIB:</strong> Pesan
-                      sebelum 15.00 WIB dikirim hari ini, lewat 15.00 WIB
-                      dikirim besok.
-                    </p>
-                  </div>
-                </div>
-              </div>
+            {/* Indikator 4 Langkah */}
+            <CheckoutStepper
+              activeStep={activeStep}
+              steps={stepperItems}
+              onSelectStep={(step) => {
+                setActiveStep(step);
+                scrollToStep(step);
+              }}
+            />
 
-              {/* Bagian 1: Lokasi & Koordinat Pengiriman */}
-              <div className="ff-card bg-white p-6 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#E6E8F0]">
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-[#E7EFFF] text-[#4737FF] flex items-center justify-center">
-                      <MapPin className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <h2 className="font-heading text-sm font-extrabold text-[#171725]">
-                        1. Lokasi Tujuan Pengiriman
-                      </h2>
-                      <p className="text-[11px] text-[#77788A]">
-                        Alamat diketik sebagai teks, sedangkan perhitungan jarak
-                        sistem mengacu pada titik pin pada peta
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Tombol Preset Lokasi Contoh */}
-                <div className="rounded-2xl bg-[#F8FAFF] p-3.5 border border-[#E6E8F0]">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#171725] mb-2">
-                    <Sparkles className="w-3.5 h-3.5 text-[#F75C03]" />
-                    <span>
-                      Pilih Cepat Titik Koordinat Contoh (Uji Estimasi Backend):
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                    {DEMO_LOCATIONS.map((preset) => (
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
+              {/* Kolom Kiri: 4 Bagian Bernomor */}
+              <div className="xl:col-span-2 space-y-5 min-w-0">
+                {/* ======================================================
+                    BAGIAN 1: ALAMAT & LOKASI
+                   ====================================================== */}
+                <section
+                  id="checkout-step-1"
+                  aria-label="Langkah 1: Alamat dan Lokasi"
+                  className="ff-card bg-white"
+                >
+                  {step1Collapsed ? (
+                    <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <span className="w-8 h-8 rounded-full bg-[#159A68] text-white flex items-center justify-center shrink-0 mt-0.5">
+                          <Check className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold uppercase tracking-wide text-[#0F5132]">
+                            1. Alamat &amp; Lokasi
+                          </p>
+                          <p className="text-sm font-bold text-[#171725] truncate mt-0.5">
+                            {alamatTrimmed}
+                            {estimate
+                              ? ` • ${formatJarakKm(estimate.jarakKm)} km dari toko`
+                              : ''}
+                          </p>
+                        </div>
+                      </div>
                       <button
-                        key={preset.label}
                         type="button"
                         disabled={Boolean(pendingOrder)}
-                        onClick={() => handleSelectDemoLocation(preset)}
-                        className="p-2.5 rounded-xl bg-white border border-[#E6E8F0] hover:border-[#4737FF] disabled:opacity-50 text-left transition-colors cursor-pointer"
+                        onClick={() => setActiveStep(1)}
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E6E8F0] hover:border-[#4737FF] disabled:opacity-50 text-[#4737FF] text-sm font-bold shrink-0 cursor-pointer disabled:cursor-not-allowed"
                       >
-                        <p className="text-xs font-bold text-[#171725] leading-snug">
-                          {preset.label}
-                        </p>
-                        <p className="text-[10px] font-mono text-[#77788A] mt-1">
-                          {preset.lat}, {preset.lng}
-                        </p>
+                        <Pencil className="w-4 h-4" />
+                        <span>Ubah</span>
                       </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="alamatTujuan"
-                    className="block text-xs font-semibold text-[#171725] mb-1.5"
-                  >
-                    Alamat Lengkap Tujuan (Teks Catatan Kurir)
-                  </label>
-                  <textarea
-                    id="alamatTujuan"
-                    rows={2}
-                    disabled={Boolean(pendingOrder)}
-                    placeholder="Contoh: Jl. Melati No. 12, RT 04/RW 02, Patokan pagar hitam..."
-                    {...register('alamatTujuan')}
-                    className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white px-3.5 py-2.5 text-sm text-[#171725] focus:border-[#4737FF] focus:outline-none disabled:bg-[#F1F3F8] transition-colors"
-                  />
-                  {errors.alamatTujuan && (
-                    <p className="mt-1 text-xs text-[#E5484D]">
-                      {errors.alamatTujuan.message}
-                    </p>
-                  )}
-                </div>
-
-                <div>
-                  <PemilihLokasi
-                    latitude={
-                      Number.isFinite(watchedLat)
-                        ? watchedLat
-                        : DEMO_LOCATIONS[0].lat
-                    }
-                    longitude={
-                      Number.isFinite(watchedLng)
-                        ? watchedLng
-                        : DEMO_LOCATIONS[0].lng
-                    }
-                    onChange={handleMapLocationChange}
-                    disabled={Boolean(pendingOrder)}
-                  />
-                  {(errors.latitudeTujuan || errors.longitudeTujuan) && (
-                    <p className="mt-1.5 text-xs text-[#E5484D]">
-                      {errors.latitudeTujuan?.message ||
-                        errors.longitudeTujuan?.message}
-                    </p>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleCalculateEstimate}
-                  disabled={isEstimating || Boolean(pendingOrder)}
-                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-60 text-white text-xs font-bold shadow-sm shadow-[#4737FF]/25 transition-all cursor-pointer"
-                >
-                  <Calculator className="w-4 h-4" />
-                  <span>
-                    {isEstimating
-                      ? 'Menghitung Estimasi...'
-                      : 'Hitung Estimasi Ongkir & Jadwal'}
-                  </span>
-                </button>
-
-                {estimateError && (
-                  <div
-                    role="alert"
-                    className="flex items-start gap-2.5 rounded-2xl border border-[#E5484D]/30 bg-[#E5484D]/10 p-4 text-xs text-[#E5484D]"
-                  >
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span className="font-medium">{estimateError}</span>
-                  </div>
-                )}
-
-                {estimate && (
-                  <div className="rounded-2xl border border-[#D1CDFF] bg-[#F8FAFF] p-4 space-y-3">
-                    <div className="flex items-center justify-between flex-wrap gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#4737FF]">
-                        <CheckCircle2 className="w-4 h-4 text-[#159A68]" />
-                        Hasil Keputusan Pintar (Smart Delivery)
-                      </span>
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase ${
-                          estimate.pelaksana === 'MOTOR_TOKO'
-                            ? 'bg-[#4737FF] text-white'
-                            : 'bg-[#F75C03] text-white'
-                        }`}
-                      >
-                        {estimate.pelaksana === 'MOTOR_TOKO'
-                          ? 'MOTOR_TOKO (Kurir Toko)'
-                          : 'PIHAK_KETIGA (Ekspedisi Mitra)'}
-                      </span>
                     </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                      <div className="bg-white rounded-xl p-3 border border-[#E6E8F0]">
-                        <span className="text-[#77788A] block text-[10px]">
-                          Jarak Tempuh
-                        </span>
-                        <span className="font-bold text-[#171725]">
-                          {estimate.jarakKm.toFixed(1)} km (Bulat:{' '}
-                          {estimate.jarakDibulatkanKm} km)
-                        </span>
-                        <span className="block text-[10px] text-[#77788A]">
-                          {estimate.sumberJarak}
-                        </span>
+                  ) : (
+                    <div className="p-5 sm:p-6 space-y-5">
+                      <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-[#E6E8F0]">
+                        <div className="flex items-start gap-3">
+                          <span className="w-8 h-8 rounded-full bg-[#4737FF] text-white text-sm font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                            1
+                          </span>
+                          <div>
+                            <h2 className="font-heading text-base sm:text-lg font-extrabold text-[#171725]">
+                              Alamat &amp; Lokasi Pengiriman
+                            </h2>
+                            <p className="text-sm text-[#4B5068] mt-0.5">
+                              Tandai titik lokasi di peta terlebih dahulu (atau
+                              pilih contoh lokasi), lalu periksa dan lengkapi
+                              detail alamat rumah Anda (nomor rumah, RT/RW, atau
+                              patokan).
+                            </p>
+                          </div>
+                        </div>
                       </div>
 
-                      <div className="bg-white rounded-xl p-3 border border-[#E6E8F0]">
-                        <span className="text-[#77788A] block text-[10px]">
-                          Biaya Ongkir
-                        </span>
-                        {isPihakKetiga ? (
-                          <>
-                            <span className="font-bold text-[#D97706] block">
-                              Menunggu konfirmasi admin
+                      {/* Input Alamat Lengkap */}
+                      <div>
+                        <label
+                          htmlFor="alamatTujuan"
+                          className="block text-sm font-bold text-[#171725] mb-1.5"
+                        >
+                          Alamat lengkap tujuan
+                        </label>
+                        {geocodeStatus === 'loading' && (
+                          <p
+                            role="status"
+                            aria-live="polite"
+                            className="mb-1.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#4737FF]"
+                          >
+                            <Loader2
+                              className="w-3.5 h-3.5 animate-spin shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span>Mencari alamat dari titik peta...</span>
+                          </p>
+                        )}
+                        <textarea
+                          id="alamatTujuan"
+                          rows={2}
+                          disabled={Boolean(pendingOrder)}
+                          aria-invalid={Boolean(errors.alamatTujuan)}
+                          aria-describedby={
+                            [
+                              errors.alamatTujuan ? 'alamatTujuan-error' : null,
+                              geocodeStatus === 'success' ||
+                              geocodeStatus === 'error'
+                                ? 'alamatTujuan-geocode-hint'
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' ') || undefined
+                          }
+                          placeholder="Contoh: Jl. Melati No. 12, RT 04/RW 02, pagar warna hitam..."
+                          {...alamatRegister}
+                          onChange={(e) => {
+                            void alamatRegister.onChange(e);
+                            handleManualAlamatChange();
+                          }}
+                          className={`w-full rounded-xl border bg-[#F8FAFF] focus:bg-white px-3.5 py-3 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:outline-none disabled:bg-[#F1F3F8] transition-colors ${
+                            errors.alamatTujuan
+                              ? 'border-[#E5484D] focus:border-[#E5484D]'
+                              : 'border-[#E6E8F0] focus:border-[#4737FF]'
+                          }`}
+                        />
+                        {geocodeStatus === 'success' && (
+                          <p
+                            id="alamatTujuan-geocode-hint"
+                            className="mt-1.5 flex items-start gap-1.5 text-xs text-[#4B5068] leading-relaxed"
+                          >
+                            <MapPin
+                              className="w-3.5 h-3.5 text-[#159A68] shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              Alamat diisi otomatis dari titik peta. Silakan
+                              lengkapi nomor rumah, RT/RW, atau patokan jika
+                              perlu.
                             </span>
-                            {estimate.ongkir > 0 && (
-                              <span className="block text-[10px] text-[#77788A]">
-                                Perkiraan: {formatRupiah(estimate.ongkir)}
-                              </span>
-                            )}
-                          </>
-                        ) : (
-                          <>
-                            <span className="font-extrabold text-[#4737FF]">
-                              {estimate.ongkir === 0
-                                ? 'GRATIS'
-                                : formatRupiah(estimate.ongkir)}
+                          </p>
+                        )}
+                        {geocodeStatus === 'error' && (
+                          <p
+                            id="alamatTujuan-geocode-hint"
+                            role="status"
+                            className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-[#92400E] leading-relaxed"
+                          >
+                            <Info
+                              className="w-3.5 h-3.5 text-[#D97706] shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              Alamat otomatis belum tersedia, silakan ketik
+                              alamat secara manual.
                             </span>
-                            <span className="block text-[10px] text-[#77788A]">
-                              {estimate.ongkirBersifatEstimasi
-                                ? 'Bersifat Estimasi'
-                                : 'Dibayar Online'}
-                            </span>
-                          </>
+                          </p>
+                        )}
+                        {errors.alamatTujuan && (
+                          <p
+                            id="alamatTujuan-error"
+                            role="alert"
+                            className="mt-1.5 flex items-center gap-1.5 text-sm font-medium text-[#B91C1C]"
+                          >
+                            <AlertCircle className="w-4 h-4 shrink-0 text-[#E5484D]" />
+                            <span>{errors.alamatTujuan.message}</span>
+                          </p>
                         )}
                       </div>
 
-                      <div className="bg-[#E7EFFF] rounded-xl p-3 border border-[#D1CDFF]">
-                        <span className="text-[#4737FF] font-bold block text-[10px] uppercase tracking-wider mb-0.5">
-                          Estimasi Tiba (WIB)
-                        </span>
-                        <span className="font-extrabold text-sm sm:text-base text-[#171725] block leading-tight">
-                          {formatEstimasiTiba(
-                            estimate.estimasiTiba,
-                            estimate.jadwalHariIni
-                          )}
-                        </span>
-                        <span className="block text-[10px] text-[#4737FF] font-semibold mt-1">
-                          ~{estimate.menitPerjalanan} menit perjalanan
-                        </span>
+                      {/* Pilihan Alamat Cepat */}
+                      <div className="rounded-2xl bg-[#F8FAFF] p-3.5 sm:p-4 border border-[#E6E8F0] space-y-2.5">
+                        <p className="text-xs font-bold text-[#4B5068]">
+                          Atau pilih contoh lokasi cepat:
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {QUICK_LOCATIONS.map((preset) => (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              disabled={Boolean(pendingOrder)}
+                              onClick={() => handleSelectQuickLocation(preset)}
+                              className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white border border-[#E6E8F0] hover:border-[#4737FF] disabled:opacity-50 text-left transition-colors cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              <span className="block text-sm font-bold text-[#171725] leading-snug">
+                                {preset.label}
+                              </span>
+                              <span className="block text-xs text-[#5F6479] mt-0.5">
+                                {preset.keterangan}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
                       </div>
 
-                      <div className="bg-white rounded-xl p-3 border border-[#E6E8F0]">
-                        <span className="text-[#77788A] block text-[10px]">
-                          Muatan Fisik
-                        </span>
-                        <span className="font-bold text-[#171725] flex items-center gap-1">
-                          <Scale className="w-3 h-3 text-[#4737FF]" />{' '}
-                          {estimate.beratMuatanKg} kg
-                        </span>
-                        <span className="block text-[10px] text-[#77788A]">
-                          Volume: {estimate.volumeMuatanLiter} L
-                        </span>
+                      {/* Peta Pemilih Lokasi + Tombol Gunakan Lokasi Saya */}
+                      <div id="checkout-location-box" className="space-y-3">
+                        <PemilihLokasi
+                          latitude={
+                            Number.isFinite(watchedLat)
+                              ? watchedLat
+                              : QUICK_LOCATIONS[0].lat
+                          }
+                          longitude={
+                            Number.isFinite(watchedLng)
+                              ? watchedLng
+                              : QUICK_LOCATIONS[0].lng
+                          }
+                          onChange={handleMapLocationChange}
+                          disabled={Boolean(pendingOrder)}
+                        />
+
+                        {(errors.latitudeTujuan || errors.longitudeTujuan) && (
+                          <p
+                            role="alert"
+                            className="flex items-center gap-1.5 text-sm font-medium text-[#B91C1C]"
+                          >
+                            <AlertCircle className="w-4 h-4 shrink-0 text-[#E5484D]" />
+                            <span>
+                              {errors.latitudeTujuan?.message ||
+                                errors.longitudeTujuan?.message}
+                            </span>
+                          </p>
+                        )}
+
+                        {locationValidationError && (
+                          <div
+                            role="alert"
+                            className="flex items-start gap-2.5 rounded-2xl border border-[#E5484D]/35 bg-[#FEF2F2] p-3.5 text-sm text-[#B91C1C]"
+                          >
+                            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-[#E5484D]" />
+                            <span className="font-medium">
+                              {locationValidationError}
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Area Status / Konfirmasi Titik (min-height tetap agar tidak lompat layout) */}
+                        <div className="min-h-[88px]">
+                          {isEstimating ? (
+                            <div
+                              role="status"
+                              aria-live="polite"
+                              className="rounded-2xl border border-[#E6E8F0] bg-[#F8FAFF] p-4 space-y-2.5 animate-pulse"
+                            >
+                              <div className="flex items-center gap-2 text-sm font-semibold text-[#4737FF]">
+                                <RefreshCw className="w-4 h-4 animate-spin" />
+                                <span>
+                                  Menghitung jarak &amp; ongkir dari toko...
+                                </span>
+                              </div>
+                              <div className="h-4 w-3/4 rounded-lg bg-[#E6E8F0]" />
+                              <div className="h-4 w-1/2 rounded-lg bg-[#E6E8F0]" />
+                            </div>
+                          ) : estimate ? (
+                            <div
+                              role="status"
+                              className="rounded-2xl border border-[#159A68]/35 bg-[#ECFDF5] p-4 space-y-2"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-[#0F5132]">
+                                  <CheckCircle2 className="w-4 h-4 text-[#159A68]" />
+                                  <span>Titik lokasi terkonfirmasi</span>
+                                </span>
+                                <LencanaSumberRute
+                                  sumber={estimate.sumberJarak}
+                                />
+                              </div>
+                              <p className="text-sm font-bold text-[#171725] leading-relaxed break-words">
+                                {geocodeStatus === 'loading' ? (
+                                  <span className="inline-flex items-center gap-1.5 text-[#4737FF]">
+                                    <Loader2
+                                      className="w-3.5 h-3.5 animate-spin shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                    <span>
+                                      Mencari alamat dari titik peta...
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <span>{ringkasanAlamat}</span>
+                                )}{' '}
+                                •{' '}
+                                <span className="text-[#0F5132] tabular-nums">
+                                  {formatJarakKm(estimate.jarakKm)} km dari toko
+                                </span>
+                              </p>
+                              {geocodeStatus === 'error' && (
+                                <p className="text-xs font-medium text-[#92400E] leading-relaxed">
+                                  {alamatTrimmed.length > 0
+                                    ? 'Alamat otomatis untuk titik baru belum tersedia. Pastikan isi kolom "Alamat lengkap tujuan" di atas sudah sesuai dengan titik pin terbaru.'
+                                    : 'Alamat otomatis belum tersedia, silakan ketik alamat secara manual di atas.'}
+                                </p>
+                              )}
+                            </div>
+                          ) : isOutOfRange ? (
+                            <div
+                              role="alert"
+                              className="rounded-2xl border border-[#D97706]/45 bg-[#FFF7ED] p-4 space-y-2.5"
+                            >
+                              <div className="flex items-start gap-2.5">
+                                <AlertTriangle className="w-5 h-5 text-[#C2410C] shrink-0 mt-0.5" />
+                                <div className="space-y-1">
+                                  <p className="text-sm font-extrabold text-[#9A3412]">
+                                    Alamat berada di luar jangkauan pengiriman
+                                  </p>
+                                  <p className="text-sm text-[#7C2D12] leading-relaxed">
+                                    {estimateError}. Untuk menjaga mutu produk
+                                    beku agar tidak mencair di perjalanan, kami
+                                    hanya dapat mengantar dalam batas jarak
+                                    layanan.
+                                  </p>
+                                </div>
+                              </div>
+                              <div className="rounded-xl bg-white/90 border border-[#FED7AA] p-3 text-sm text-[#171725] space-y-1.5">
+                                <p className="text-xs font-extrabold uppercase tracking-wide text-[#9A3412]">
+                                  Saran untuk Anda
+                                </p>
+                                <ul className="list-disc list-inside space-y-1 text-sm text-[#4B5068]">
+                                  <li>
+                                    Pilih atau geser pin ke alamat lain yang
+                                    lebih dekat dari toko (Yogyakarta &amp;
+                                    sekitarnya).
+                                  </li>
+                                  <li>
+                                    Atau hubungi admin lewat{' '}
+                                    <Link
+                                      href="/chat"
+                                      className="font-bold text-[#4737FF] hover:underline inline-flex items-center gap-1"
+                                    >
+                                      <MessageCircle className="w-3.5 h-3.5" />
+                                      <span>Chat Admin</span>
+                                    </Link>{' '}
+                                    untuk menanyakan pengambilan langsung di
+                                    toko.
+                                  </li>
+                                </ul>
+                              </div>
+                            </div>
+                          ) : estimateError ? (
+                            <div
+                              role="alert"
+                              className="rounded-2xl border border-[#E5484D]/35 bg-[#FEF2F2] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-[#B91C1C]"
+                            >
+                              <div className="flex items-start gap-2.5">
+                                <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-[#E5484D]" />
+                                <span className="font-medium">
+                                  {estimateError}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={handleConfirmCurrentPin}
+                                className="min-h-[44px] px-4 py-2 rounded-xl bg-white border border-[#E5484D]/40 text-[#B91C1C] text-sm font-bold shrink-0 cursor-pointer"
+                              >
+                                Coba lagi
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-[#F8FAFF] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              <div className="flex items-start gap-2.5 text-sm text-[#4B5068]">
+                                <MapPin className="w-5 h-5 text-[#4737FF] shrink-0 mt-0.5" />
+                                <span>
+                                  Belum ada titik pengiriman dipilih. Klik peta,
+                                  tekan <strong>Gunakan lokasi saya</strong>,
+                                  atau gunakan posisi pin saat ini.
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={Boolean(pendingOrder)}
+                                onClick={handleConfirmCurrentPin}
+                                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white border border-[#4737FF]/40 hover:bg-[#E7EFFF] text-[#4737FF] text-sm font-bold shrink-0 cursor-pointer disabled:opacity-50"
+                              >
+                                Gunakan titik peta ini
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-[#E6E8F0]">
+                        <p className="text-xs text-[#5F6479] flex items-center gap-1.5">
+                          <Snowflake className="w-4 h-4 text-[#4737FF] shrink-0" />
+                          <span>
+                            Gratis ongkir ≤ 5 km • Jangkauan maksimal 50 km
+                          </span>
+                        </p>
+                        <button
+                          type="button"
+                          disabled={isEstimating}
+                          onClick={handleAdvanceFromStep1}
+                          className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-60 text-white text-sm font-extrabold shadow-sm shadow-[#4737FF]/25 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <span>Lanjut ke Pengiriman</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
                       </div>
                     </div>
+                  )}
+                </section>
 
-                    {isPihakKetiga && (
-                      <div className="flex items-start gap-2 rounded-xl bg-[#D97706]/10 border border-[#D97706]/30 p-3 text-xs text-[#171725]">
-                        <Info className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
-                        <span>
-                          Pengiriman ini menggunakan{' '}
-                          <strong>PIHAK_KETIGA</strong>. Menunggu konfirmasi
-                          ongkir dari admin. Anda dapat membayar setelah
-                          dikonfirmasi.
+                {/* ======================================================
+                    BAGIAN 2: PENGIRIMAN
+                   ====================================================== */}
+                <section
+                  id="checkout-step-2"
+                  aria-label="Langkah 2: Pengiriman"
+                  className="ff-card bg-white"
+                >
+                  {step2Collapsed ? (
+                    <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <span className="w-8 h-8 rounded-full bg-[#159A68] text-white flex items-center justify-center shrink-0 mt-0.5">
+                          <Check className="w-4 h-4" />
                         </span>
-                      </div>
-                    )}
-
-                    {estimate.alasan && estimate.alasan.length > 0 && (
-                      <div className="text-xs text-[#5E5E6A] space-y-1">
-                        <p className="font-bold text-[#171725]">
-                          Alasan Keputusan Sistem:
-                        </p>
-                        <ul className="list-disc list-inside space-y-0.5">
-                          {estimate.alasan.map((item, idx) => (
-                            <li key={idx}>{item}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                    {estimate.peringatan && estimate.peringatan.length > 0 && (
-                      <div className="rounded-xl bg-[#D97706]/10 border border-[#D97706]/30 p-3 text-xs text-[#D97706] space-y-1">
-                        <p className="font-bold">Peringatan:</p>
-                        <ul className="list-disc list-inside space-y-0.5">
-                          {estimate.peringatan.map((warn, idx) => (
-                            <li key={idx}>{warn}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Bagian 2: Metode Pembayaran & Catatan */}
-              <div className="ff-card bg-white p-6 space-y-4">
-                <div className="flex items-center gap-3 pb-3 border-b border-[#E6E8F0]">
-                  <div className="w-9 h-9 rounded-xl bg-[#E7EFFF] text-[#4737FF] flex items-center justify-center">
-                    <CreditCard className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h2 className="font-heading text-sm font-extrabold text-[#171725]">
-                      2. Metode Pembayaran Online & Catatan
-                    </h2>
-                    <p className="text-[11px] text-[#77788A]">
-                      {isPihakKetiga
-                        ? 'Untuk pengiriman pihak ketiga, pembayaran dilakukan di halaman detail pesanan setelah ongkir dikonfirmasi admin'
-                        : 'Subtotal barang dan ongkir dibayar sekaligus secara online'}
-                    </p>
-                  </div>
-                </div>
-
-                {!isPihakKetiga && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setValue('metodePay', 'QRIS')}
-                      className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer ${
-                        selectedMetodePay === 'QRIS'
-                          ? 'border-[#4737FF] bg-[#E7EFFF]/60'
-                          : 'border-[#E6E8F0] hover:border-[#ACA5FF] bg-[#F8FAFF]'
-                      }`}
-                    >
-                      <p className="text-xs font-extrabold text-[#171725]">
-                        QRIS
-                      </p>
-                      <p className="text-[11px] text-[#77788A] mt-0.5">
-                        Pembayaran digital via kode referensi
-                      </p>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setValue('metodePay', 'TRANSFER')}
-                      className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer ${
-                        selectedMetodePay === 'TRANSFER'
-                          ? 'border-[#4737FF] bg-[#E7EFFF]/60'
-                          : 'border-[#E6E8F0] hover:border-[#ACA5FF] bg-[#F8FAFF]'
-                      }`}
-                    >
-                      <p className="text-xs font-extrabold text-[#171725]">
-                        TRANSFER
-                      </p>
-                      <p className="text-[11px] text-[#77788A] mt-0.5">
-                        Transfer rekening bank
-                      </p>
-                    </button>
-                  </div>
-                )}
-
-                <div>
-                  <label
-                    htmlFor="catatan"
-                    className="block text-xs font-semibold text-[#171725] mb-1.5"
-                  >
-                    Catatan Pesanan (Opsional)
-                  </label>
-                  <input
-                    id="catatan"
-                    type="text"
-                    disabled={Boolean(pendingOrder)}
-                    placeholder="Contoh: Tolong titipkan di satpam jika sedang tidak di rumah"
-                    {...register('catatan')}
-                    className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white px-3.5 py-2.5 text-sm text-[#171725] focus:border-[#4737FF] focus:outline-none disabled:bg-[#F1F3F8] transition-colors"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Kolom Kanan: Ringkasan Pesanan & Tombol Submit */}
-            <div className="ff-card bg-white p-6 xl:sticky xl:top-6 space-y-5">
-              <h2 className="font-heading text-lg font-extrabold text-[#171725]">
-                Ringkasan Pesanan
-              </h2>
-
-              <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
-                {items.map(({ product, qty }) => {
-                  const safeQty = Number.isNaN(qty) || qty < 1 ? 1 : qty;
-                  const pricing = evaluateCartItemPricing(
-                    product,
-                    safeQty,
-                    user?.tipeAkun
-                  );
-
-                  return (
-                    <div
-                      key={product.idProduk}
-                      className="flex flex-col gap-1.5 text-xs pb-3 border-b border-[#E6E8F0]"
-                    >
-                      <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="font-bold text-[#171725]">
-                            {product.namaProduk}
+                          <p className="text-xs font-extrabold uppercase tracking-wide text-[#0F5132]">
+                            2. Pengiriman
                           </p>
-                          {pricing.hasDiscount ? (
-                            <div className="mt-0.5 space-y-0.5">
-                              {pricing.lines.map((line, idx) => (
-                                <p key={idx} className="text-[11px] text-[#5E5E6A]">
-                                  {line.qty} x{' '}
-                                  {line.isDiscounted && (
-                                    <span className="line-through text-[#77788A] mr-1">
-                                      {formatRupiah(pricing.originalUnitPrice)}
-                                    </span>
-                                  )}
-                                  <strong
-                                    className={
-                                      line.isDiscounted
-                                        ? 'text-[#F75C03]'
-                                        : 'text-[#171725]'
-                                    }
-                                  >
-                                    {formatRupiah(line.unitPrice)}
-                                  </strong>{' '}
-                                  {line.isDiscounted && (
-                                    <span className="inline-block ml-1 px-1.5 py-0.5 rounded bg-[#F75C03]/15 text-[#D93800] text-[9px] font-extrabold">
-                                      {line.label}
-                                    </span>
-                                  )}
+                          <p className="text-sm font-bold text-[#171725] truncate mt-0.5">
+                            {ringkasanPengiriman}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={Boolean(pendingOrder)}
+                        onClick={() => setActiveStep(2)}
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E6E8F0] hover:border-[#4737FF] disabled:opacity-50 text-[#4737FF] text-sm font-bold shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <Pencil className="w-4 h-4" />
+                        <span>Ubah</span>
+                      </button>
+                    </div>
+                  ) : !estimate ? (
+                    <div className="p-5 sm:p-6 flex items-center gap-3 text-[#5F6479]">
+                      <span className="w-8 h-8 rounded-full bg-[#E6E8F0] text-[#4B5068] text-sm font-extrabold flex items-center justify-center shrink-0">
+                        2
+                      </span>
+                      <div>
+                        <h2 className="font-heading text-base font-extrabold text-[#171725]">
+                          Pengiriman
+                        </h2>
+                        <p className="text-sm text-[#4B5068]">
+                          Tentukan Alamat &amp; Lokasi pada langkah 1 untuk
+                          melihat kurir, ongkir, dan pilihan jadwal.
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-5 sm:p-6 space-y-5">
+                      <div className="flex items-start gap-3 pb-3.5 border-b border-[#E6E8F0]">
+                        <span className="w-8 h-8 rounded-full bg-[#4737FF] text-white text-sm font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                          2
+                        </span>
+                        <div>
+                          <h2 className="font-heading text-base sm:text-lg font-extrabold text-[#171725]">
+                            Pengiriman &amp; Jadwal Antar
+                          </h2>
+                          <p className="text-sm text-[#4B5068] mt-0.5">
+                            Periksa jenis kurir dan pilih waktu pengantaran yang
+                            paling sesuai untuk Anda.
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Informasi Kurir (Bahasa Awam + alasanMode dari backend) */}
+                      <div
+                        className={`rounded-2xl border p-4 space-y-2.5 ${
+                          isPihakKetiga
+                            ? 'bg-[#FFF7ED] border-[#FED7AA]'
+                            : 'bg-[#F8FAFF] border-[#D1CDFF]'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                                isPihakKetiga
+                                  ? 'bg-[#F75C03] text-white'
+                                  : 'bg-[#4737FF] text-white'
+                              }`}
+                            >
+                              <Truck className="w-4 h-4" />
+                            </span>
+                            <div>
+                              <p className="text-sm font-extrabold text-[#171725]">
+                                Dikirim {pelaksanaLabel.toLowerCase()}
+                              </p>
+                              <p className="text-xs text-[#4B5068] flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                                <span>
+                                  {formatJarakKm(estimate.jarakKm)} km dari toko
+                                </span>
+                                <span aria-hidden="true">•</span>
+                                <span className="inline-flex items-center gap-1">
+                                  <Scale className="w-3.5 h-3.5 text-[#4737FF]" />
+                                  {estimate.beratMuatanKg} kg /{' '}
+                                  {estimate.volumeMuatanLiter} L
+                                </span>
+                              </p>
+                            </div>
+                          </div>
+
+                          <LencanaSumberRute sumber={estimate.sumberJarak} />
+                        </div>
+
+                        {alasanModeText && (
+                          <p className="text-sm text-[#4B5068] bg-white/85 rounded-xl border border-black/5 px-3.5 py-2.5 leading-relaxed">
+                            {alasanModeText}
+                          </p>
+                        )}
+
+                        {estimate.peringatan &&
+                          estimate.peringatan.length > 0 && (
+                            <div className="rounded-xl bg-[#FEF3C7]/75 border border-[#D97706]/30 px-3.5 py-2.5 text-sm text-[#78350F] space-y-1">
+                              {estimate.peringatan.map((warn, idx) => (
+                                <p key={idx} className="leading-snug">
+                                  • {warn}
                                 </p>
                               ))}
                             </div>
-                          ) : (
-                            <p className="text-[#77788A]">
-                              {safeQty} x {formatRupiah(product.hargaEceran)}
-                            </p>
                           )}
-                        </div>
+                      </div>
 
-                        <div className="text-right shrink-0">
-                          {pricing.hasDiscount && (
-                            <span className="block text-[10px] text-[#77788A] line-through">
-                              {formatRupiah(pricing.originalSubtotal)}
-                            </span>
-                          )}
-                          <span
-                            className={`font-extrabold ${
-                              pricing.hasDiscount
-                                ? 'text-[#F75C03]'
-                                : 'text-[#171725]'
-                            }`}
-                          >
-                            {formatRupiah(pricing.finalSubtotal)}
-                          </span>
+                      {/* Pilihan Jadwal (Khusus Kurir Toko) vs Penjelasan Kurir Pihak Ketiga */}
+                      {isPihakKetiga ? (
+                        <div className="rounded-2xl bg-[#FFF7ED] border border-[#F75C03]/35 p-4 flex items-start gap-3 text-sm text-[#7C2D12]">
+                          <Info className="w-5 h-5 text-[#F75C03] shrink-0 mt-0.5" />
+                          <div className="space-y-1 leading-relaxed">
+                            <p className="font-extrabold text-[#9A3412]">
+                              Ongkir dikonfirmasi admin sebelum pembayaran
+                            </p>
+                            <p>
+                              Karena pesanan dikirim melalui kurir pihak ketiga,
+                              admin akan menetapkan biaya kirim dan nama
+                              ekspedisi terlebih dahulu. Anda akan membayar
+                              setelah ongkir dikonfirmasi.
+                            </p>
+                          </div>
                         </div>
+                      ) : (
+                        <div id="checkout-slot-section" className="space-y-4">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <button
+                              type="button"
+                              disabled={Boolean(pendingOrder)}
+                              aria-pressed={slotMode === 'SECEPATNYA'}
+                              onClick={() => handleChooseSlotMode('SECEPATNYA')}
+                              className={`min-h-[84px] p-4 rounded-2xl border-2 text-left transition-all cursor-pointer disabled:opacity-60 ${
+                                slotMode === 'SECEPATNYA'
+                                  ? 'border-[#4737FF] bg-[#E7EFFF]/55 shadow-2xs'
+                                  : 'border-[#E6E8F0] bg-white hover:border-[#ACA5FF]'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="text-sm font-extrabold text-[#171725] leading-snug">
+                                  {labelSecepatnya}
+                                </span>
+                                {slotMode === 'SECEPATNYA' && (
+                                  <CheckCircle2 className="w-5 h-5 text-[#4737FF] shrink-0" />
+                                )}
+                              </div>
+                              <p className="text-sm text-[#4B5068] mt-1 leading-snug">
+                                {formatEstimasiTiba(
+                                  estimate.estimasiTiba,
+                                  estimate.jadwalHariIni
+                                )}{' '}
+                                (~{estimate.menitPerjalanan} menit perjalanan)
+                              </p>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={Boolean(pendingOrder)}
+                              aria-pressed={slotMode === 'SLOT'}
+                              onClick={() => handleChooseSlotMode('SLOT')}
+                              className={`min-h-[84px] p-4 rounded-2xl border-2 text-left transition-all cursor-pointer disabled:opacity-60 ${
+                                slotMode === 'SLOT'
+                                  ? 'border-[#4737FF] bg-[#E7EFFF]/55 shadow-2xs'
+                                  : 'border-[#E6E8F0] bg-white hover:border-[#ACA5FF]'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="text-sm font-extrabold text-[#171725] leading-snug">
+                                  Pilih jadwal
+                                </span>
+                                {slotMode === 'SLOT' && (
+                                  <CheckCircle2 className="w-5 h-5 text-[#4737FF] shrink-0" />
+                                )}
+                              </div>
+                              <p className="text-sm text-[#4B5068] mt-1 leading-snug">
+                                Tentukan tanggal &amp; rentang jam terima
+                                pesanan (tidak mengubah ongkir)
+                              </p>
+                            </button>
+                          </div>
+
+                          {slotValidationError && (
+                            <div
+                              role="alert"
+                              className="flex items-start gap-2.5 rounded-2xl border border-[#E5484D]/35 bg-[#FEF2F2] p-3.5 text-sm text-[#B91C1C]"
+                            >
+                              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-[#E5484D]" />
+                              <span className="font-medium">
+                                {slotValidationError}
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Daftar Slot Dikelompokkan per Tanggal */}
+                          {slotMode === 'SLOT' && (
+                            <div className="rounded-2xl border border-[#E6E8F0] bg-[#F8FAFF] p-4 space-y-5">
+                              {!user ? (
+                                <p className="text-sm text-[#4B5068]">
+                                  Silakan{' '}
+                                  <Link
+                                    href="/login"
+                                    className="font-bold text-[#4737FF] hover:underline"
+                                  >
+                                    masuk ke akun Anda
+                                  </Link>{' '}
+                                  terlebih dahulu untuk melihat jadwal yang
+                                  tersedia.
+                                </p>
+                              ) : (
+                                <>
+                                  {todayYmd && (
+                                    <SlotDateGroup
+                                      title={`Hari ini — ${formatYmdLabel(todayYmd)}`}
+                                      subtitle={todayYmd}
+                                      ymd={todayYmd}
+                                      slots={todaySlotsQuery.data ?? []}
+                                      isLoading={todaySlotsQuery.isLoading}
+                                      isError={todaySlotsQuery.isError}
+                                      error={todaySlotsQuery.error}
+                                      onRetry={() => todaySlotsQuery.refetch()}
+                                      selectedSlot={selectedSlot}
+                                      disabledAll={Boolean(pendingOrder)}
+                                      onSelect={handleSelectSlot}
+                                    />
+                                  )}
+
+                                  {tomorrowYmd && (
+                                    <div className="pt-4 border-t border-[#E6E8F0]">
+                                      <SlotDateGroup
+                                        title={`Besok — ${formatYmdLabel(tomorrowYmd)}`}
+                                        subtitle={tomorrowYmd}
+                                        ymd={tomorrowYmd}
+                                        slots={tomorrowSlotsQuery.data ?? []}
+                                        isLoading={tomorrowSlotsQuery.isLoading}
+                                        isError={tomorrowSlotsQuery.isError}
+                                        error={tomorrowSlotsQuery.error}
+                                        onRetry={() =>
+                                          tomorrowSlotsQuery.refetch()
+                                        }
+                                        selectedSlot={selectedSlot}
+                                        disabledAll={Boolean(pendingOrder)}
+                                        onSelect={handleSelectSlot}
+                                      />
+                                    </div>
+                                  )}
+
+                                  {/* Pilih Tanggal Lain (Opsional) */}
+                                  <div className="pt-4 border-t border-[#E6E8F0] space-y-3">
+                                    <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+                                      <div className="flex-1 max-w-xs">
+                                        <label
+                                          htmlFor="checkout-slot-tanggal-lain"
+                                          className="block text-xs font-bold text-[#4B5068] mb-1.5"
+                                        >
+                                          Butuh tanggal lain?
+                                        </label>
+                                        <div className="relative">
+                                          <Calendar className="w-4 h-4 text-[#5F6479] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                          <input
+                                            id="checkout-slot-tanggal-lain"
+                                            type="date"
+                                            min={todayYmd || undefined}
+                                            disabled={Boolean(pendingOrder)}
+                                            value={customSlotDate}
+                                            onChange={(e) => {
+                                              setCustomSlotDate(e.target.value);
+                                              setSlotValidationError(null);
+                                            }}
+                                            className="w-full min-h-[44px] rounded-xl border border-[#E6E8F0] bg-white pl-10 pr-3.5 py-2 text-base sm:text-sm text-[#171725] focus:border-[#4737FF] focus:outline-none disabled:bg-[#F1F3F8]"
+                                          />
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    {customSlotDate &&
+                                      customSlotDate !== todayYmd &&
+                                      customSlotDate !== tomorrowYmd && (
+                                        <SlotDateGroup
+                                          title={formatYmdLabel(customSlotDate)}
+                                          subtitle={customSlotDate}
+                                          ymd={customSlotDate}
+                                          slots={customSlotsQuery.data ?? []}
+                                          isLoading={customSlotsQuery.isLoading}
+                                          isError={customSlotsQuery.isError}
+                                          error={customSlotsQuery.error}
+                                          onRetry={() =>
+                                            customSlotsQuery.refetch()
+                                          }
+                                          selectedSlot={selectedSlot}
+                                          disabledAll={Boolean(pendingOrder)}
+                                          onSelect={handleSelectSlot}
+                                        />
+                                      )}
+                                  </div>
+
+                                  {selectedSlot && (
+                                    <div className="rounded-xl bg-[#ECFDF5] border border-[#159A68]/35 px-4 py-3 text-sm font-semibold text-[#0F5132] flex items-center gap-2">
+                                      <Clock className="w-4 h-4 text-[#159A68] shrink-0" />
+                                      <span>
+                                        Jadwal dipilih:{' '}
+                                        <strong>
+                                          {formatYmdLabel(selectedSlotDate)},{' '}
+                                          {selectedSlot.label}
+                                        </strong>
+                                      </span>
+                                    </div>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex justify-end pt-2 border-t border-[#E6E8F0]">
+                        <button
+                          type="button"
+                          onClick={handleAdvanceFromStep2}
+                          className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-extrabold shadow-sm shadow-[#4737FF]/25 transition-colors cursor-pointer"
+                        >
+                          <span>Lanjut ke Pembayaran</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
                       </div>
                     </div>
-                  );
-                })}
-              </div>
+                  )}
+                </section>
 
-              <div className="space-y-2 text-xs pt-2">
-                {totalSaved > 0 && (
-                  <>
-                    <div className="flex justify-between text-[#77788A]">
-                      <span>Total Harga Normal</span>
-                      <span className="line-through">
-                        {formatRupiah(originalSubtotal)}
+                {/* ======================================================
+                    BAGIAN 3: PEMBAYARAN
+                   ====================================================== */}
+                <section
+                  id="checkout-step-3"
+                  aria-label="Langkah 3: Pembayaran"
+                  className="ff-card bg-white overflow-hidden"
+                >
+                  {step3Collapsed ? (
+                    <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <span className="w-8 h-8 rounded-full bg-[#159A68] text-white flex items-center justify-center shrink-0 mt-0.5">
+                          <Check className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold uppercase tracking-wide text-[#0F5132]">
+                            3. Pembayaran
+                          </p>
+                          <p className="text-sm font-bold text-[#171725] truncate mt-0.5">
+                            {ringkasanPembayaran}
+                            {watchedCatatan?.trim()
+                              ? ` • Catatan: ${watchedCatatan.trim()}`
+                              : ''}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={Boolean(pendingOrder)}
+                        onClick={() => setActiveStep(3)}
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E6E8F0] hover:border-[#4737FF] disabled:opacity-50 text-[#4737FF] text-sm font-bold shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <Pencil className="w-4 h-4" />
+                        <span>Ubah</span>
+                      </button>
+                    </div>
+                  ) : !step2Valid ? (
+                    <div className="p-5 sm:p-6 flex items-center gap-3 text-[#5F6479]">
+                      <span className="w-8 h-8 rounded-full bg-[#E6E8F0] text-[#4B5068] text-sm font-extrabold flex items-center justify-center shrink-0">
+                        3
                       </span>
+                      <div>
+                        <h2 className="font-heading text-base font-extrabold text-[#171725]">
+                          Pembayaran
+                        </h2>
+                        <p className="text-sm text-[#4B5068]">
+                          Selesaikan langkah Pengiriman untuk memilih metode
+                          pembayaran.
+                        </p>
+                      </div>
                     </div>
-                    <div className="flex justify-between text-[#159A68] font-bold">
-                      <span>Total Hemat (Diskon / Tiering)</span>
-                      <span>- {formatRupiah(totalSaved)}</span>
+                  ) : (
+                    <div className="p-5 sm:p-6 space-y-5">
+                      <div className="flex items-start gap-3 pb-3.5 border-b border-[#E6E8F0]">
+                        <span className="w-8 h-8 rounded-full bg-[#4737FF] text-white text-sm font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                          3
+                        </span>
+                        <div>
+                          <h2 className="font-heading text-base sm:text-lg font-extrabold text-[#171725]">
+                            Metode Pembayaran &amp; Catatan
+                          </h2>
+                          <p className="text-sm text-[#4B5068] mt-0.5">
+                            {isPihakKetiga
+                              ? 'Pembayaran dilakukan di halaman detail pesanan setelah admin mengonfirmasi ongkir.'
+                              : 'Subtotal produk dan ongkir dibayar sekaligus secara online.'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {!isPihakKetiga ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <button
+                            type="button"
+                            disabled={Boolean(pendingOrder)}
+                            aria-pressed={selectedMetodePay === 'QRIS'}
+                            onClick={() => setValue('metodePay', 'QRIS')}
+                            className={`min-h-[76px] p-4 rounded-2xl border-2 text-left transition-all cursor-pointer disabled:opacity-60 ${
+                              selectedMetodePay === 'QRIS'
+                                ? 'border-[#4737FF] bg-[#E7EFFF]/60'
+                                : 'border-[#E6E8F0] hover:border-[#ACA5FF] bg-[#F8FAFF]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-sm font-extrabold text-[#171725] inline-flex items-center gap-2">
+                                <CreditCard className="w-4 h-4 text-[#4737FF]" />
+                                <span>QRIS</span>
+                              </span>
+                              {selectedMetodePay === 'QRIS' && (
+                                <CheckCircle2 className="w-5 h-5 text-[#4737FF]" />
+                              )}
+                            </div>
+                            <p className="text-xs text-[#4B5068] mt-1 leading-snug">
+                              Scan kode QR dari aplikasi e-wallet atau mobile
+                              banking
+                            </p>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={Boolean(pendingOrder)}
+                            aria-pressed={selectedMetodePay === 'TRANSFER'}
+                            onClick={() => setValue('metodePay', 'TRANSFER')}
+                            className={`min-h-[76px] p-4 rounded-2xl border-2 text-left transition-all cursor-pointer disabled:opacity-60 ${
+                              selectedMetodePay === 'TRANSFER'
+                                ? 'border-[#4737FF] bg-[#E7EFFF]/60'
+                                : 'border-[#E6E8F0] hover:border-[#ACA5FF] bg-[#F8FAFF]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-sm font-extrabold text-[#171725] inline-flex items-center gap-2">
+                                <CreditCard className="w-4 h-4 text-[#4737FF]" />
+                                <span>Transfer Bank</span>
+                              </span>
+                              {selectedMetodePay === 'TRANSFER' && (
+                                <CheckCircle2 className="w-5 h-5 text-[#4737FF]" />
+                              )}
+                            </div>
+                            <p className="text-xs text-[#4B5068] mt-1 leading-snug">
+                              Transfer melalui rekening bank atau virtual
+                              account
+                            </p>
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0] p-4 text-sm text-[#4B5068] leading-relaxed">
+                          Anda tidak perlu memilih metode pembayaran sekarang.
+                          Begitu admin mengisi ongkir kurir pihak ketiga, tombol
+                          bayar akan aktif otomatis di halaman detail pesanan.
+                        </div>
+                      )}
+
+                      <div>
+                        <label
+                          htmlFor="catatan"
+                          className="block text-sm font-bold text-[#171725] mb-1.5"
+                        >
+                          Catatan untuk toko / kurir (opsional)
+                        </label>
+                        <input
+                          id="catatan"
+                          type="text"
+                          disabled={Boolean(pendingOrder)}
+                          placeholder="Contoh: Tolong titipkan di satpam jika sedang tidak di rumah"
+                          {...register('catatan')}
+                          className="w-full min-h-[44px] rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus:outline-none disabled:bg-[#F1F3F8] transition-colors"
+                        />
+                      </div>
+
+                      <div className="flex justify-end pt-2 border-t border-[#E6E8F0]">
+                        <button
+                          type="button"
+                          onClick={handleAdvanceFromStep3}
+                          className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-extrabold shadow-sm shadow-[#4737FF]/25 transition-colors cursor-pointer"
+                        >
+                          <span>Tinjau Ringkasan</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
-                  </>
-                )}
+                  )}
+                </section>
 
-                <div className="flex justify-between text-[#77788A]">
-                  <span>Subtotal Barang</span>
-                  <span className="font-semibold text-[#171725]">
-                    {formatRupiah(subtotal)}
-                  </span>
-                </div>
+                {/* ======================================================
+                    BAGIAN 4: RINGKASAN & KONFIRMASI AKHIR
+                   ====================================================== */}
+                <section
+                  id="checkout-step-4"
+                  aria-label="Langkah 4: Ringkasan"
+                  className="ff-card bg-white p-5 sm:p-6 space-y-4"
+                >
+                  <div className="flex items-start gap-3 pb-3 border-b border-[#E6E8F0]">
+                    <span
+                      className={`w-8 h-8 rounded-full text-sm font-extrabold flex items-center justify-center shrink-0 mt-0.5 ${
+                        activeStep === 4
+                          ? 'bg-[#4737FF] text-white'
+                          : 'bg-[#E6E8F0] text-[#4B5068]'
+                      }`}
+                    >
+                      4
+                    </span>
+                    <div>
+                      <h2 className="font-heading text-base sm:text-lg font-extrabold text-[#171725] flex items-center gap-2">
+                        <span>Ringkasan &amp; Konfirmasi</span>
+                        <ClipboardList className="w-4 h-4 text-[#4737FF]" />
+                      </h2>
+                      <p className="text-sm text-[#4B5068] mt-0.5">
+                        Pastikan detail alamat, jadwal antar, dan pembayaran
+                        sudah sesuai sebelum membuat pesanan.
+                      </p>
+                    </div>
+                  </div>
 
-                <div className="flex justify-between text-[#77788A]">
-                  <span>Ongkir</span>
-                  <span className="font-bold text-[#159A68] text-right">
-                    {!estimate
-                      ? 'Hitung estimasi dulu'
-                      : isPihakKetiga
-                        ? 'Menunggu konfirmasi admin'
-                        : estimate.ongkir === 0
-                          ? 'GRATIS'
-                          : formatRupiah(estimate.ongkir)}
-                  </span>
-                </div>
+                  <dl className="divide-y divide-[#E6E8F0] text-sm">
+                    <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <dt className="text-xs font-bold uppercase tracking-wide text-[#5F6479]">
+                          Alamat &amp; Lokasi
+                        </dt>
+                        <dd className="font-semibold text-[#171725] mt-0.5 break-words">
+                          {step1Valid && estimate
+                            ? `${alamatTrimmed} • ${formatJarakKm(estimate.jarakKm)} km dari toko`
+                            : 'Belum lengkap'}
+                        </dd>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={Boolean(pendingOrder)}
+                        onClick={() => {
+                          setActiveStep(1);
+                          scrollToStep(1);
+                        }}
+                        className="min-h-[44px] px-3 py-2 rounded-xl text-sm font-bold text-[#4737FF] hover:bg-[#E7EFFF]/60 self-start sm:self-center shrink-0 cursor-pointer disabled:opacity-50"
+                      >
+                        Ubah
+                      </button>
+                    </div>
 
-                <div className="flex justify-between text-sm font-extrabold text-[#171725] pt-3 border-t border-[#E6E8F0]">
-                  <span>Total Keseluruhan</span>
-                  <span className="text-right text-[#4737FF]">
-                    {!estimate
-                      ? formatRupiah(subtotal)
-                      : isPihakKetiga
-                        ? 'Menunggu konfirmasi admin'
-                        : formatRupiah(pratinjauTotalKeseluruhan)}
-                  </span>
-                </div>
+                    <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <dt className="text-xs font-bold uppercase tracking-wide text-[#5F6479]">
+                          Pengiriman
+                        </dt>
+                        <dd className="font-semibold text-[#171725] mt-0.5 break-words">
+                          {ringkasanPengiriman}
+                        </dd>
+                      </div>
+                      {step1Valid && (
+                        <button
+                          type="button"
+                          disabled={Boolean(pendingOrder)}
+                          onClick={() => {
+                            setActiveStep(2);
+                            scrollToStep(2);
+                          }}
+                          className="min-h-[44px] px-3 py-2 rounded-xl text-sm font-bold text-[#4737FF] hover:bg-[#E7EFFF]/60 self-start sm:self-center shrink-0 cursor-pointer disabled:opacity-50"
+                        >
+                          Ubah
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <dt className="text-xs font-bold uppercase tracking-wide text-[#5F6479]">
+                          Pembayaran
+                        </dt>
+                        <dd className="font-semibold text-[#171725] mt-0.5 break-words">
+                          {ringkasanPembayaran}
+                          {watchedCatatan?.trim()
+                            ? ` • Catatan: ${watchedCatatan.trim()}`
+                            : ''}
+                        </dd>
+                      </div>
+                      {step2Valid && (
+                        <button
+                          type="button"
+                          disabled={Boolean(pendingOrder)}
+                          onClick={() => {
+                            setActiveStep(3);
+                            scrollToStep(3);
+                          }}
+                          className="min-h-[44px] px-3 py-2 rounded-xl text-sm font-bold text-[#4737FF] hover:bg-[#E7EFFF]/60 self-start sm:self-center shrink-0 cursor-pointer disabled:opacity-50"
+                        >
+                          Ubah
+                        </button>
+                      )}
+                    </div>
+                  </dl>
+
+                  {activeStep === 4 && (
+                    <div className="pt-2 space-y-2.5 xl:hidden">
+                      <div className="flex items-center justify-between text-base font-extrabold text-[#171725]">
+                        <span>Total Bayar</span>
+                        <span className="text-[#4737FF] tabular-nums">
+                          {!estimate
+                            ? formatRupiah(subtotal)
+                            : isPihakKetiga
+                              ? 'Menunggu konfirmasi admin'
+                              : formatRupiah(pratinjauTotalKeseluruhan)}
+                        </span>
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={
+                          isSubmitting || isEstimating || Boolean(infoNotice)
+                        }
+                        className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] disabled:bg-[#F1F3F8] disabled:text-[#5F6479] text-white font-extrabold py-3 px-5 text-sm shadow-md shadow-[#C2410C]/25 transition-all cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <Truck className="w-4 h-4 shrink-0" />
+                        <span>
+                          {isSubmitting
+                            ? 'Memproses Pesanan...'
+                            : isPihakKetiga
+                              ? 'Buat Pesanan (Tunggu Ongkir Admin)'
+                              : 'Buat Pesanan & Bayar'}
+                        </span>
+                      </button>
+                      {missingReason && !infoNotice && (
+                        <p className="text-xs font-semibold text-[#92400E]">
+                          {missingReason}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </section>
               </div>
 
-              {pendingOrder && !infoNotice && (
-                <div className="rounded-2xl bg-[#D97706]/10 border border-[#D97706]/30 p-3.5 text-xs text-[#171725]">
-                  Pesanan <strong>#{pendingOrder.idOrder.slice(0, 8)}...</strong>{' '}
-                  sudah tercatat. Klik tombol di bawah untuk melanjutkan
-                  pembuatan pengiriman & pembayaran tanpa memotong stok ulang.
-                </div>
-              )}
-
-              {infoNotice && (
-                <div
-                  role="status"
-                  className="flex items-start gap-2 rounded-2xl border border-[#159A68]/30 bg-[#159A68]/10 p-3.5 text-xs font-bold text-[#159A68]"
-                >
-                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{infoNotice}</span>
-                </div>
-              )}
-
-              {submitError && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-2xl border border-[#E5484D]/30 bg-[#E5484D]/10 p-3.5 text-xs text-[#E5484D]"
-                >
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span className="font-medium">{submitError}</span>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={
-                  isSubmitting ||
-                  !estimate ||
-                  Boolean(estimateError) ||
-                  Boolean(infoNotice)
-                }
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:bg-[#F1F3F8] disabled:text-[#77788A] text-white font-extrabold py-3.5 px-5 text-xs shadow-md shadow-[#F75C03]/25 transition-all cursor-pointer disabled:cursor-not-allowed disabled:shadow-none"
-              >
-                {pendingOrder ? (
-                  <>
-                    <RefreshCw className="w-4 h-4" />
-                    <span>
-                      {isSubmitting
-                        ? 'Melanjutkan Proses...'
-                        : 'Coba Lagi Lanjutkan Proses'}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Truck className="w-4 h-4" />
-                    <span>
-                      {isSubmitting
-                        ? 'Memproses Pesanan...'
-                        : isPihakKetiga
-                          ? 'Buat Pesanan (Menunggu Konfirmasi Ongkir)'
-                          : 'Buat Pesanan & Bayar'}
-                    </span>
-                  </>
-                )}
-              </button>
+              {/* Kolom Kanan (Desktop Sticky) + Bottom Bar Expandable (Mobile) */}
+              <CheckoutSummary
+                items={items}
+                tipeAkun={user?.tipeAkun}
+                subtotal={subtotal}
+                originalSubtotal={originalSubtotal}
+                totalSaved={totalSaved}
+                estimate={estimate}
+                isEstimating={isEstimating}
+                isPihakKetiga={isPihakKetiga}
+                pratinjauTotalKeseluruhan={pratinjauTotalKeseluruhan}
+                pendingOrder={pendingOrder}
+                infoNotice={infoNotice}
+                submitError={submitError}
+                isSubmitting={isSubmitting}
+                missingReason={missingReason}
+              />
             </div>
           </form>
         )}

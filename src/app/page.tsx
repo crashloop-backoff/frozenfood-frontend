@@ -1,7 +1,15 @@
 'use client';
 
-import React, { useState, useMemo, useEffect, useRef, useSyncExternalStore } from 'react';
+import React, {
+  Suspense,
+  useState,
+  useMemo,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import {
   Search,
@@ -31,9 +39,11 @@ import {
   Zap,
   ChevronLeft,
   ChevronRight,
-  Flame,
+  Pause,
+  Play,
 } from 'lucide-react';
 import { api } from '@/lib/axios';
+import { BRAND_NAME } from '@/lib/brand';
 import { ProductCatalogResponse } from '@/types/api';
 import { formatRupiah, getErrorMessage, getProductStock } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth-store';
@@ -48,14 +58,6 @@ import HeroCarousel from '@/components/shop/hero-carousel';
 import ShopFooter from '@/components/shop/footer';
 import IncompleteProfileBanner from '@/components/auth/incomplete-profile-banner';
 import CustomerAvatar from '@/components/shop/customer-avatar';
-
-const DEALS_MARQUEE_TEXTS = [
-  '🔥 DISKON SPESIAL CLEARANCE H-7 HINGGA 50% & FEFO DEAL H-30 DISKON 20%!',
-  '❄️ 100% TERJAGA BEKU PADA SUHU RANTAI DINGIN -18°C & SIAP MASAK HARI INI',
-  '💸 HARGA PROMO OTOMATIS TERPOTONG DI KERANJANG & SAAT PEMBAYARAN MIDTRANS',
-  '📦 STOK BATCH PROMO TERBATAS — SIAPA CEPAT DIA DAPAT!',
-  '🚚 GRATIS ONGKIR RADIUS ≤ 5 KM DENGAN KURIR TOKO BERINSULASI',
-];
 
 function getCategoryVisual(categoryName: string) {
   const lower = categoryName.toLowerCase();
@@ -120,9 +122,9 @@ const CUSTOMER_REVIEWS = [
     role: 'Mitra Bisnis (B2B) • Malioboro',
     rating: 5,
     date: '4 hari lalu',
-    tag: 'Stok FEFO & Nota PDF',
+    tag: 'Stok Segar & Nota PDF',
     comment:
-      'Sangat terbantu dengan sistem FEFO Lezzat Frozen Food. Setiap restock untuk kedai, masa kedaluwarsanya selalu panjang dan langsung dapat Nota PDF otomatis.',
+      'Sangat terbantu dengan jaminan kesegaran stok Lezzat Frozen Food. Setiap restock untuk kedai, masa kedaluwarsanya selalu panjang dan langsung dapat Nota PDF otomatis.',
     verified: true,
   },
   {
@@ -133,7 +135,7 @@ const CUSTOMER_REVIEWS = [
     date: 'Minggu lalu',
     tag: 'Gratis Ongkir ≤ 5 KM',
     comment:
-      'Rumah saya jaraknya 3,8 km dari gudang dan benar-benar dapat Gratis Ongkir! Pembayaran pakai QRIS Midtrans langsung lunas otomatis.',
+      'Rumah saya jaraknya 3,8 km dari gudang dan benar-benar dapat Gratis Ongkir! Pembayaran pakai QRIS langsung terkonfirmasi lunas otomatis.',
     verified: true,
   },
   {
@@ -159,7 +161,9 @@ function getClientMidnightMs(): number {
   return now.getTime();
 }
 
-export default function HomePage() {
+function HomePageContent() {
+  const searchParams = useSearchParams();
+  const urlCategoryParam = searchParams.get('kategori')?.trim() || null;
   const user = useAuthStore((state) => state.user);
   const items = useCartStore((state) => state.items);
   const addItem = useCartStore((state) => state.addItem);
@@ -172,10 +176,28 @@ export default function HomePage() {
   );
   const todayMs = useMemo(() => (mounted ? getClientMidnightMs() : null), [mounted]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [manualCategory, setManualCategory] = useState<{
+    fromUrl: string | null;
+    value: string;
+  } | null>(null);
   const [onlyAvailable, setOnlyAvailable] = useState<boolean>(false);
   const [addedDealId, setAddedDealId] = useState<string | null>(null);
-  const [isDealsPaused, setIsDealsPaused] = useState(false);
+  const [isDealsHoverPaused, setIsDealsHoverPaused] = useState(false);
+  const [isDealsUserPaused, setIsDealsUserPaused] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const syncPreference = () => setPrefersReducedMotion(mq.matches);
+    syncPreference();
+    mq.addEventListener('change', syncPreference);
+    return () => mq.removeEventListener('change', syncPreference);
+  }, []);
+
+  const setSelectedCategory = (value: string) => {
+    setManualCategory({ fromUrl: urlCategoryParam, value });
+  };
 
   const dealsSliderRef = useRef<HTMLDivElement>(null);
 
@@ -232,31 +254,41 @@ export default function HomePage() {
     }));
   }, [activeProducts]);
 
-  const fefoDealProducts = useMemo(() => {
+  const selectedCategory = useMemo(() => {
+    if (manualCategory && manualCategory.fromUrl === urlCategoryParam) {
+      return manualCategory.value;
+    }
+    if (!urlCategoryParam) return 'ALL';
+    const matched = categories.find(
+      (c) => c.name.toLowerCase() === urlCategoryParam.toLowerCase()
+    );
+    return matched ? matched.name : urlCategoryParam;
+  }, [manualCategory, urlCategoryParam, categories]);
+
+  const { hasRealPromo, fefoDealProducts } = useMemo(() => {
     const available = activeProducts.filter((p) => getProductStock(p) > 0);
-    const clearanceItems = available.filter((p) => {
-      const raw = p as unknown as Record<string, unknown>;
-      return Boolean(raw.isClearance);
+    const realClearanceItems = available.filter((p) => {
+      const promo = extractProductPromo(p);
+      return promo.isClearance && promo.discountPercent > 0;
     });
 
-    const sourceList =
-      clearanceItems.length > 0
-        ? clearanceItems
-        : [...available]
-            .sort((a, b) => getProductStock(a) - getProductStock(b))
-            .slice(0, 8);
+    const isPromoMode = realClearanceItems.length > 0;
+    const sourceList = isPromoMode
+      ? realClearanceItems
+      : [...available]
+          .sort((a, b) => getProductStock(a) - getProductStock(b))
+          .slice(0, 8);
 
-    return sourceList.map((product, idx) => {
+    const mapped = sourceList.map((product) => {
       const totalStock = getProductStock(product);
-      const fallbackPct = idx % 2 === 0 ? 20 : 15;
-      const promo = extractProductPromo(
-        product,
-        clearanceItems.length > 0 ? undefined : fallbackPct
-      );
+      const promo = extractProductPromo(product);
 
       const originalPrice = promo.originalPrice ?? product.hargaEceran;
-      const discountedPrice = promo.effectivePrice;
-      const savedAmount = Math.max(0, originalPrice - discountedPrice);
+      const effectivePrice = promo.effectivePrice;
+      const savedAmount =
+        promo.discountPercent > 0
+          ? Math.max(0, originalPrice - effectivePrice)
+          : 0;
       const displayStock =
         promo.stokClearance > 0 ? promo.stokClearance : totalStock;
 
@@ -273,20 +305,25 @@ export default function HomePage() {
 
       return {
         product,
-        isRealClearance: promo.isClearance,
+        isRealClearance: promo.isClearance && promo.discountPercent > 0,
         displayStock,
         nearestExpDate: promo.nearestExpDate,
         daysLeft,
         discountPct: promo.discountPercent,
         originalPrice,
-        discountedPrice,
+        discountedPrice: effectivePrice,
         savedAmount,
       };
     });
+
+    return { hasRealPromo: isPromoMode, fefoDealProducts: mapped };
   }, [activeProducts, todayMs]);
 
+  const isDealsSliderPaused =
+    isDealsHoverPaused || isDealsUserPaused || prefersReducedMotion;
+
   useEffect(() => {
-    if (isDealsPaused || fefoDealProducts.length <= 1) return;
+    if (isDealsSliderPaused || fefoDealProducts.length <= 1) return;
     const timer = setInterval(() => {
       const slider = dealsSliderRef.current;
       if (!slider) return;
@@ -297,10 +334,10 @@ export default function HomePage() {
       } else {
         slider.scrollBy({ left: 362, behavior: 'smooth' });
       }
-    }, 3200);
+    }, 3600);
 
     return () => clearInterval(timer);
-  }, [isDealsPaused, fefoDealProducts.length]);
+  }, [isDealsSliderPaused, fefoDealProducts.length]);
 
   const filteredProducts = useMemo(() => {
     return activeProducts.filter((product) => {
@@ -323,18 +360,9 @@ export default function HomePage() {
     });
   }, [activeProducts, selectedCategory, searchQuery, onlyAvailable]);
 
-  const handleQuickAddDeal = (
-    product: ProductCatalogResponse,
-    discountedPrice: number
-  ) => {
+  const handleQuickAddDeal = (product: ProductCatalogResponse) => {
     if (getProductStock(product) <= 0) return;
-    addItem(
-      {
-        ...product,
-        hargaEceran: discountedPrice,
-      },
-      1
-    );
+    addItem(product, 1);
     setAddedDealId(product.idProduk);
     setTimeout(() => setAddedDealId(null), 1300);
   };
@@ -359,7 +387,7 @@ export default function HomePage() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari bakso, nugget, dimsum, sosis premium..."
-                className="w-full min-h-[40px] rounded-xl border border-[#E6E8F0] bg-slate-50 focus:bg-white pl-10 pr-3.5 py-2 text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus-visible:outline-2 focus-visible:outline-[#4737FF] transition-colors"
+                className="w-full min-h-[44px] sm:min-h-[40px] rounded-xl border border-[#E6E8F0] bg-slate-50 focus:bg-white pl-10 pr-3.5 py-2 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus-visible:outline-2 focus-visible:outline-[#4737FF] transition-colors"
               />
             </div>
 
@@ -461,8 +489,8 @@ export default function HomePage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <span className="ff-eyebrow inline-flex items-center gap-1.5 text-xs font-semibold text-[#4737FF]">
-                    <Sparkles className="w-3.5 h-3.5 text-[#F75C03]" />
-                    <span>SHOP BY CATEGORY</span>
+                    <Sparkles className="w-3.5 h-3.5 text-[#C2410C]" />
+                    <span>PILIHAN KATEGORI</span>
                   </span>
                   <h2 className="font-heading text-xl sm:text-2xl font-bold text-[#171725] mt-0.5">
                     Belanja Berdasarkan Kategori
@@ -477,7 +505,7 @@ export default function HomePage() {
                       .getElementById('katalog-produk')
                       ?.scrollIntoView({ behavior: 'smooth' });
                   }}
-                  className="text-sm font-semibold text-[#4737FF] hover:underline cursor-pointer"
+                  className="text-sm font-semibold text-[#4737FF] hover:underline cursor-pointer tabular-nums"
                 >
                   Semua Kategori ({activeProducts.length}) →
                 </button>
@@ -549,79 +577,70 @@ export default function HomePage() {
             </section>
           )}
 
-          {/* 2. FEFO FLASH FOOD DEALS */}
+          {/* 2. PROMO HEMAT & STOK TERBATAS (Permukaan tenang agar produk menjadi fokus utama) */}
           {fefoDealProducts.length > 0 && (
             <section
               id="fefo-deals"
-              onMouseEnter={() => setIsDealsPaused(true)}
-              onMouseLeave={() => setIsDealsPaused(false)}
-              className="relative rounded-2xl overflow-hidden border border-[#F75C03]/40 shadow-xs text-white"
-              style={{
-                background:
-                  'linear-gradient(135deg, #F75C03 0%, #D93800 50%, #3529BF 100%)',
-              }}
+              onMouseEnter={() => setIsDealsHoverPaused(true)}
+              onMouseLeave={() => setIsDealsHoverPaused(false)}
+              className="rounded-2xl overflow-hidden border border-[#FED7AA] bg-[#FFF7ED] shadow-xs text-[#171725]"
             >
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 opacity-20"
-                style={{
-                  backgroundImage:
-                    'radial-gradient(rgba(255, 255, 255, 0.75) 1px, transparent 1px), repeating-linear-gradient(45deg, rgba(255,255,255,0.05) 0px, rgba(255,255,255,0.05) 8px, transparent 8px, transparent 16px)',
-                  backgroundSize: '14px 14px, 100% 100%',
-                }}
-              />
-
-              {/* Pita Teks Berjalan Diskon Spesial */}
-              <div className="relative z-10 bg-black/20 backdrop-blur-xs border-b border-white/15 py-2 overflow-hidden">
-                <div className="ff-marquee-track">
-                  {[...DEALS_MARQUEE_TEXTS, ...DEALS_MARQUEE_TEXTS].map(
-                    (text, idx) => (
-                      <div
-                        key={idx}
-                        className="inline-flex items-center gap-2 px-5 text-xs font-bold text-amber-200 whitespace-nowrap tracking-wide"
-                      >
-                        <Flame className="w-3.5 h-3.5 text-amber-300 fill-amber-300 shrink-0" />
-                        <span>{text}</span>
-                        <span className="text-white/50 ml-3">•</span>
-                      </div>
-                    )
-                  )}
-                </div>
-              </div>
-
-              <div className="relative z-10 p-4 sm:p-5 space-y-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/20">
-                  <div className="space-y-1 min-w-0">
+              <div className="p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-[#FED7AA]/80">
+                  <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-300 text-[#171725] text-xs font-bold uppercase tracking-wider shadow-2xs">
-                        <Zap className="w-3.5 h-3.5 fill-[#171725]" />
-                        <span>BIG DEALS • FLASH SALE</span>
-                      </span>
-                      <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-white/15 border border-white/20 text-xs font-semibold text-white">
-                        <Snowflake className="w-3.5 h-3.5 text-amber-300" />
-                        <span>Kualitas Fresh -18°C Terjamin</span>
-                      </span>
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-300/30 text-xs font-bold text-emerald-100">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FFEDD5] border border-[#FED7AA] text-[#C2410C] text-xs font-bold">
+                        <Zap className="w-3.5 h-3.5 shrink-0" />
                         <span>
-                          {isDealsPaused ? '⏸ Dijeda' : '▶ Geser Otomatis'}
+                          {hasRealPromo ? 'Promo Hemat' : 'Stok Terbatas'}
                         </span>
+                      </span>
+                      <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-[#FED7AA] text-xs font-medium text-[#4B5068]">
+                        <Snowflake className="w-3.5 h-3.5 text-[#4737FF] shrink-0" />
+                        <span>Kualitas beku -18°C terjamin</span>
                       </span>
                     </div>
 
-                    <h2 className="font-heading text-lg sm:text-xl font-bold text-white">
-                      Penawaran Batch Prioritas (H-30 Diskon 20% • Clearance H-7 Diskon 50%)
+                    <h2 className="font-heading text-lg sm:text-xl font-bold text-[#171725]">
+                      {hasRealPromo
+                        ? 'Promo Hemat Pilihan (Diskon 20% hingga 50%)'
+                        : 'Stok Terbatas — Pilihan Favorit Siap Kirim'}
                     </h2>
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="text-xs font-semibold text-white/90 mr-1 hidden md:inline tabular-nums">
-                      {fefoDealProducts.length} produk promo
+                    <span className="text-xs font-semibold text-[#4B5068] mr-1 hidden md:inline tabular-nums">
+                      {fefoDealProducts.length}{' '}
+                      {hasRealPromo ? 'produk promo' : 'produk pilihan'}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => setIsDealsUserPaused((prev) => !prev)}
+                      aria-pressed={isDealsUserPaused}
+                      aria-label={
+                        isDealsUserPaused || prefersReducedMotion
+                          ? 'Putar geser otomatis produk promo'
+                          : 'Jeda geser otomatis produk promo'
+                      }
+                      className="h-11 sm:h-9 px-3 rounded-xl bg-white hover:bg-[#FFEDD5]/60 border border-[#FED7AA] inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[#4B5068] hover:text-[#171725] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#4737FF]"
+                    >
+                      {isDealsUserPaused || prefersReducedMotion ? (
+                        <>
+                          <Play className="w-3.5 h-3.5 shrink-0" />
+                          <span>Putar</span>
+                        </>
+                      ) : (
+                        <>
+                          <Pause className="w-3.5 h-3.5 shrink-0" />
+                          <span>Jeda</span>
+                        </>
+                      )}
+                    </button>
                     <button
                       type="button"
                       onClick={() => scrollDealsSlider('left')}
                       aria-label="Geser produk promo ke kiri"
-                      className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors cursor-pointer"
+                      className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-white hover:bg-[#FFEDD5]/60 border border-[#FED7AA] flex items-center justify-center text-[#4B5068] hover:text-[#C2410C] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#4737FF]"
                     >
                       <ChevronLeft className="w-4 h-4" />
                     </button>
@@ -629,7 +648,7 @@ export default function HomePage() {
                       type="button"
                       onClick={() => scrollDealsSlider('right')}
                       aria-label="Geser produk promo ke kanan"
-                      className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors cursor-pointer"
+                      className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-white hover:bg-[#FFEDD5]/60 border border-[#FED7AA] flex items-center justify-center text-[#4B5068] hover:text-[#C2410C] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#4737FF]"
                     >
                       <ChevronRight className="w-4 h-4" />
                     </button>
@@ -638,7 +657,7 @@ export default function HomePage() {
 
                 <div
                   ref={dealsSliderRef}
-                  className="flex items-stretch gap-3.5 overflow-x-auto snap-x snap-mandatory scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+                  className="flex items-stretch gap-3.5 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-0.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
                 >
                   {fefoDealProducts.map(
                     ({
@@ -661,18 +680,18 @@ export default function HomePage() {
                       return (
                         <div
                           key={product.idProduk}
-                          className="w-[320px] sm:w-[360px] shrink-0 snap-start group rounded-2xl bg-white text-[#171725] p-3.5 shadow-xs hover:shadow-md transition-all flex items-center gap-3.5"
+                          className="w-[min(82vw,336px)] sm:w-[360px] shrink-0 snap-start group rounded-2xl bg-white border border-[#FED7AA]/75 text-[#171725] p-3.5 shadow-2xs hover:shadow-md transition-all flex items-center gap-3.5"
                         >
                           <Link
                             href={`/products/${product.idProduk}`}
-                            className="relative w-26 h-26 rounded-xl bg-slate-100 overflow-hidden block shrink-0"
+                            className="relative w-24 h-24 sm:w-26 sm:h-26 rounded-xl bg-slate-100 overflow-hidden block shrink-0"
                           >
                             {imgUrl ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
                                 src={imgUrl}
                                 alt={product.namaProduk}
-                                className="w-full h-full object-cover motion-safe:group-hover:scale-105 transition-transform duration-300"
+                                className="w-full h-full object-cover motion-safe:group-hover:scale-105 transition-transform duration-300 motion-reduce:transition-none"
                               />
                             ) : (
                               <div className="w-full h-full flex items-center justify-center text-[#4737FF]/40">
@@ -680,10 +699,12 @@ export default function HomePage() {
                               </div>
                             )}
 
-                            <div className="absolute top-1.5 left-1.5 flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F75C03] text-white text-xs font-bold shadow-2xs tabular-nums">
-                              <Tag className="w-3 h-3" />
-                              <span>-{discountPct}%</span>
-                            </div>
+                            {discountPct > 0 && (
+                              <div className="absolute top-1.5 left-1.5 flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#C2410C] text-white text-xs font-bold shadow-2xs tabular-nums">
+                                <Tag className="w-3 h-3" />
+                                <span>-{discountPct}%</span>
+                              </div>
+                            )}
 
                             <div className="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between gap-1">
                               <span className="px-2 py-0.5 rounded-md bg-white/95 text-[#C2410C] text-xs font-bold truncate shadow-2xs tabular-nums">
@@ -691,7 +712,9 @@ export default function HomePage() {
                                   ? `Exp ${dealExpInfo.formatted}`
                                   : daysLeft !== null
                                     ? `Exp ${daysLeft} hari`
-                                    : 'Promo Batch'}
+                                    : discountPct > 0
+                                      ? 'Promo Hemat'
+                                      : 'Stok Terbatas'}
                               </span>
                             </div>
                           </Link>
@@ -702,7 +725,7 @@ export default function HomePage() {
                                 <span className="text-xs font-semibold text-[#4737FF] truncate">
                                   {product.kategori || 'Frozen Food'}
                                 </span>
-                                {savedAmount > 0 && (
+                                {discountPct > 0 && savedAmount > 0 && (
                                   <span className="px-2 py-0.5 rounded-md bg-[#FFEDD5] text-[#C2410C] text-xs font-bold shrink-0 tabular-nums">
                                     Hemat {formatRupiah(savedAmount)}
                                   </span>
@@ -718,7 +741,9 @@ export default function HomePage() {
 
                               <div className="pt-0.5">
                                 <div className="flex justify-between text-xs text-[#5F6479] mb-1 tabular-nums">
-                                  <span>Stok Promo</span>
+                                  <span>
+                                    {discountPct > 0 ? 'Stok Promo' : 'Stok Tersedia'}
+                                  </span>
                                   <span className="font-semibold text-[#C2410C]">
                                     Sisa {displayStock} pack
                                   </span>
@@ -739,14 +764,16 @@ export default function HomePage() {
 
                             <div className="pt-2 border-t border-[#E6E8F0] flex flex-wrap items-end justify-between gap-2">
                               <div className="space-y-0.5">
-                                <div className="flex flex-wrap items-center gap-2 leading-none">
-                                  <span className="text-[13px] text-[#5F6479] line-through font-medium tabular-nums">
-                                    {formatRupiah(originalPrice)}
-                                  </span>
-                                  <span className="px-1.5 py-0.5 rounded-md bg-[#FFEDD5] text-[#C2410C] text-xs font-bold leading-none tabular-nums">
-                                    -{discountPct}%
-                                  </span>
-                                </div>
+                                {discountPct > 0 && (
+                                  <div className="flex flex-wrap items-center gap-2 leading-none">
+                                    <span className="text-[13px] text-[#5F6479] line-through font-medium tabular-nums">
+                                      {formatRupiah(originalPrice)}
+                                    </span>
+                                    <span className="px-1.5 py-0.5 rounded-md bg-[#FFEDD5] text-[#C2410C] text-xs font-bold leading-none tabular-nums">
+                                      -{discountPct}%
+                                    </span>
+                                  </div>
+                                )}
                                 <span className="font-heading text-base font-bold text-[#C2410C] block mt-0.5 tabular-nums">
                                   {formatRupiah(discountedPrice)}
                                 </span>
@@ -754,18 +781,20 @@ export default function HomePage() {
 
                               <button
                                 type="button"
-                                onClick={() =>
-                                  handleQuickAddDeal(product, discountedPrice)
-                                }
-                                className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5 shrink-0 shadow-2xs ${
+                                onClick={() => handleQuickAddDeal(product)}
+                                className={`min-h-[38px] px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5 shrink-0 shadow-2xs ${
                                   isAdded
-                                    ? 'bg-[#159A68] text-white'
+                                    ? 'bg-[#0F5132] text-white'
                                     : 'bg-[#F75C03] hover:bg-[#D94800] text-white'
                                 }`}
                               >
                                 <ShoppingBag className="w-3.5 h-3.5" />
                                 <span>
-                                  {isAdded ? 'Masuk!' : '+ Ambil Deal'}
+                                  {isAdded
+                                    ? 'Masuk!'
+                                    : discountPct > 0
+                                      ? '+ Ambil Promo'
+                                      : '+ Keranjang'}
                                 </span>
                               </button>
                             </div>
@@ -785,9 +814,9 @@ export default function HomePage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="font-heading text-2xl font-bold text-[#171725]">
-                    Katalog Lengkap Lezzat Frozen Food
+                    Katalog Lengkap {BRAND_NAME}
                   </h2>
-                  <p className="text-sm text-[#5F6479] mt-0.5">
+                  <p className="text-sm text-[#5F6479] mt-0.5 tabular-nums">
                     Menampilkan {filteredProducts.length} produk dari inventori
                     aktif siap kirim
                   </p>
@@ -798,7 +827,7 @@ export default function HomePage() {
                     <button
                       type="button"
                       onClick={() => setSelectedCategory('ALL')}
-                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#4737FF]/10 text-[#4737FF] text-sm font-semibold cursor-pointer"
+                      className="min-h-[40px] px-3.5 py-2 rounded-full bg-[#4737FF]/10 text-[#4737FF] text-sm font-semibold cursor-pointer"
                     >
                       Filter: {selectedCategory} ✕
                     </button>
@@ -837,7 +866,7 @@ export default function HomePage() {
                     role="tab"
                     aria-selected={selectedCategory === 'ALL'}
                     onClick={() => setSelectedCategory('ALL')}
-                    className={`snap-start min-h-[40px] px-4 py-2 rounded-xl text-sm whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
+                    className={`snap-start min-h-[40px] px-4 py-2 rounded-full text-sm whitespace-nowrap transition-colors cursor-pointer tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
                       selectedCategory === 'ALL'
                         ? 'bg-[#4737FF] text-white font-semibold shadow-2xs'
                         : 'bg-slate-50 border border-[#E6E8F0] text-[#4B5068] font-medium hover:bg-slate-100 hover:text-[#171725]'
@@ -854,7 +883,7 @@ export default function HomePage() {
                         role="tab"
                         aria-selected={isActive}
                         onClick={() => setSelectedCategory(cat.name)}
-                        className={`snap-start min-h-[40px] px-4 py-2 rounded-xl text-sm whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
+                        className={`snap-start min-h-[40px] px-4 py-2 rounded-full text-sm whitespace-nowrap transition-colors cursor-pointer tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
                           isActive
                             ? 'bg-[#4737FF] text-white font-semibold shadow-2xs'
                             : 'bg-slate-50 border border-[#E6E8F0] text-[#4B5068] font-medium hover:bg-slate-100 hover:text-[#171725]'
@@ -893,7 +922,7 @@ export default function HomePage() {
                 <p className="text-sm text-[#4B5068] mb-4">
                   {getErrorMessage(
                     error,
-                    'Pastikan server backend sedang berjalan.'
+                    'Gagal memuat daftar produk. Periksa koneksi internet Anda lalu coba lagi.'
                   )}
                 </p>
                 <button
@@ -956,7 +985,7 @@ export default function HomePage() {
                 </div>
 
                 <div className="space-y-1">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-50 text-[#159A68] text-xs font-bold">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#0F5132] text-xs font-bold">
                     <ThumbsUp className="w-3.5 h-3.5" />
                     <span>99% Pelanggan Puas</span>
                   </span>
@@ -975,7 +1004,7 @@ export default function HomePage() {
                     <span className="font-semibold text-[#171725]">
                       Suhu Beku
                     </span>
-                    <span className="font-bold text-[#159A68] tabular-nums">
+                    <span className="font-bold text-[#0F5132] tabular-nums">
                       5.0 ★
                     </span>
                   </div>
@@ -1055,7 +1084,7 @@ export default function HomePage() {
                     {rev.verified && (
                       <span
                         title="Transaksi Terverifikasi"
-                        className="w-6 h-6 rounded-full bg-emerald-50 text-[#159A68] flex items-center justify-center shrink-0"
+                        className="w-6 h-6 rounded-full bg-emerald-50 text-[#0F5132] flex items-center justify-center shrink-0"
                       >
                         <PackageCheck className="w-3.5 h-3.5" />
                       </span>
@@ -1070,17 +1099,16 @@ export default function HomePage() {
           <section className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
             <div className="lg:col-span-7 space-y-2.5">
               <span className="ff-eyebrow inline-block px-2.5 py-0.5 rounded-md bg-[#4737FF]/10 text-[#4737FF] text-xs font-semibold">
-                TENTANG LEZZAT FROZEN FOOD
+                TENTANG {BRAND_NAME.toUpperCase()}
               </span>
               <h2 className="font-heading text-lg sm:text-xl font-bold text-[#171725]">
                 Solusi Rantai Dingin Terpadu untuk Rumah Tangga &amp; Bisnis Kuliner
               </h2>
               <p className="text-sm text-[#4B5068] leading-relaxed">
-                <strong>Lezzat Frozen Food (Froznfood 2.0)</strong>{' '}
-                mengintegrasikan manajemen inventori berdasarkan masa kedaluwarsa
-                terdekat dengan pengiriman berpendingin. Baik untuk belanja rumah
-                tangga (B2C) maupun pasokan rutin restoran, kafe, dan reseller
-                (B2B).
+                <strong>{BRAND_NAME}</strong> mengintegrasikan pengelolaan stok
+                berdasarkan masa kedaluwarsa terdekat dengan pengiriman
+                berpendingin. Cocok untuk belanja rumah tangga maupun pasokan
+                rutin restoran, kafe, dan reseller.
               </p>
               <div className="pt-1 flex flex-wrap items-center gap-2.5">
                 <Link
@@ -1115,14 +1143,14 @@ export default function HomePage() {
               </div>
 
               <div className="p-3.5 rounded-xl bg-slate-50 border border-[#E6E8F0] space-y-1">
-                <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#159A68] flex items-center justify-center">
+                <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#0F5132] flex items-center justify-center">
                   <CheckCircle2 className="w-4 h-4" />
                 </div>
                 <p className="font-heading font-semibold text-[#171725]">
                   Nota PDF Resmi
                 </p>
                 <p className="text-xs text-[#4B5068] leading-relaxed">
-                  Pembayaran QRIS &amp; VA Midtrans disertai unduhan invoice PDF.
+                  Pembayaran QRIS &amp; Virtual Account disertai unduhan nota PDF.
                 </p>
               </div>
             </div>
@@ -1132,5 +1160,33 @@ export default function HomePage() {
         </div>
       </main>
     </div>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="lezzat-shell">
+          <ShopSidebar />
+          <main className="lezzat-main">
+            <div className="max-w-[1200px] mx-auto space-y-5 animate-pulse">
+              <div className="h-16 rounded-2xl bg-white border border-[#E6E8F0]" />
+              <div className="h-64 rounded-2xl bg-white border border-[#E6E8F0]" />
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                {[1, 2, 3, 4].map((n) => (
+                  <div
+                    key={n}
+                    className="h-72 rounded-2xl bg-white border border-[#E6E8F0]"
+                  />
+                ))}
+              </div>
+            </div>
+          </main>
+        </div>
+      }
+    >
+      <HomePageContent />
+    </Suspense>
   );
 }

@@ -28,6 +28,8 @@ import {
   Clock,
   Package,
   ArrowRight,
+  WifiOff,
+  RotateCw,
 } from 'lucide-react';
 import { api } from '@/lib/axios';
 import { OrderResponse } from '@/types/api';
@@ -36,12 +38,12 @@ import { formatRupiah } from '@/lib/utils';
 import { resolveProductImageUrl } from '@/components/shop/product-card';
 import {
   useChatStore,
+  useCustomerChatFeed,
   STORE_OPERATING_HOURS,
   AttachedProductInfo,
   ChatMessageItem,
-  fetchCustomerMessages,
   sendChatMessage,
-  markCustomerMessagesRead,
+  retrySyncLocalMessage,
 } from '@/store/chat-store';
 
 export { STORE_OPERATING_HOURS };
@@ -72,8 +74,8 @@ function checkStoreOnline(): boolean {
   );
 }
 
-const CHAT_POS_STORAGE_KEY = 'froznfood-chat-pos';
-const LAST_ROUTE_STORAGE_KEY = 'froznfood-chat-prev-route';
+const CHAT_POS_STORAGE_KEY = 'lezzat-chat-pos';
+const LAST_ROUTE_STORAGE_KEY = 'lezzat-chat-prev-route';
 const PANEL_MARGIN = 16;
 const DEFAULT_PANEL_WIDTH = 400;
 const DEFAULT_PANEL_HEIGHT = 600;
@@ -138,18 +140,34 @@ function writeSavedChatPosition(pos: FloatingPosition | null): void {
   }
 }
 
+function getOrderStatusLabel(status: string): string {
+  const s = (status || '').toUpperCase();
+  if (s === 'PENDING' || s === 'MENUNGGU_PEMBAYARAN') return 'Menunggu Bayar';
+  if (s === 'LUNAS' || s === 'DIBAYAR') return 'Lunas';
+  if (s === 'DIPROSES') return 'Diproses';
+  if (s === 'DIKIRIM') return 'Dikirim';
+  if (s === 'SELESAI') return 'Selesai';
+  if (s === 'DIBATALKAN') return 'Dibatalkan';
+  if (s === 'GAGAL') return 'Gagal';
+  if (s === 'EXPIRED') return 'Kedaluwarsa';
+  return status
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .replace(/^\w/, (c) => c.toUpperCase());
+}
+
 function getOrderStatusBadgeStyle(status: string): string {
   const s = (status || '').toUpperCase();
   if (s === 'LUNAS' || s === 'DIBAYAR' || s === 'SELESAI') {
-    return 'bg-emerald-50 text-[#159A68] border-emerald-200';
+    return 'bg-[#ECFDF5] text-[#0F5132] border-emerald-200';
   }
   if (s === 'DIPROSES' || s === 'DIKIRIM') {
     return 'bg-[#4737FF]/10 text-[#4737FF] border-[#4737FF]/25';
   }
   if (s === 'DIBATALKAN' || s === 'GAGAL' || s === 'EXPIRED') {
-    return 'bg-red-50 text-red-600 border-red-200';
+    return 'bg-[#FEF2F2] text-[#B91C1C] border-red-200';
   }
-  return 'bg-amber-50 text-amber-700 border-amber-200';
+  return 'bg-[#FFFBEB] text-[#92400E] border-amber-200';
 }
 
 const emptySubscribe = () => () => {};
@@ -192,9 +210,14 @@ export default function ChatWidget({
 
   const isOnChatRoute =
     pathname === '/chat' || pathname.startsWith('/chat/');
+  const isOnCheckoutRoute = Boolean(pathname?.startsWith('/checkout'));
+  const isOnProductDetailRoute = Boolean(pathname?.startsWith('/products/'));
 
   const [isOnline, setIsOnline] = useState<boolean>(() => checkStoreOnline());
-  const [messages, setMessages] = useState<ChatMessageItem[]>([]);
+  const [retryingMessageId, setRetryingMessageId] = useState<string | null>(
+    null
+  );
+  const [isRetryingAll, setIsRetryingAll] = useState<boolean>(false);
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [dismissedContextKey, setDismissedContextKey] = useState<string | null>(
@@ -374,34 +397,48 @@ export default function ChatWidget({
 
   const customerId =
     user?.idUser || user?.email || 'guest-customer';
+  const shouldPollCustomerChat =
+    mounted &&
+    Boolean(user) &&
+    user?.tipeAkun !== 'ADMIN' &&
+    (embeddedExpanded || !isOnChatRoute);
 
-  // Muat pesan & polling setiap 2.5 detik
+  // Berbagi satu sumber polling tunggal dengan ShopSidebar (interval 6 detik, jeda saat tab hidden)
+  const {
+    messages,
+    unreadCount: unreadFromAdmin,
+    isOffline: isServerOffline,
+    refresh: refreshCustomerMessages,
+    markAsRead: markCustomerRead,
+  } = useCustomerChatFeed(shouldPollCustomerChat ? customerId : null);
+
+  // Tandai pesan admin sudah dibaca HANYA jika panel terbuka, online, tab terlihat, dan unreadCount > 0
   useEffect(() => {
-    if (!mounted || !user) return;
-    if (!embeddedExpanded && isOnChatRoute) return;
+    const shouldMarkRead =
+      shouldPollCustomerChat && (embeddedExpanded || isOpen);
+    if (!shouldMarkRead || isServerOffline || unreadFromAdmin <= 0) return;
 
-    const shouldMarkRead = embeddedExpanded || isOpen;
-
-    const load = async () => {
-      const list = await fetchCustomerMessages(customerId);
-      setMessages(list);
-      if (shouldMarkRead) {
-        await markCustomerMessagesRead(customerId, 'CUSTOMER');
-      }
+    const triggerMarkReadIfVisible = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void markCustomerRead();
     };
 
-    load();
-    const timer = setInterval(load, 2500);
-    const handleStorage = () => load();
-    window.addEventListener('storage', handleStorage);
-    window.addEventListener('ff-chat-updated', handleStorage);
-
+    triggerMarkReadIfVisible();
+    document.addEventListener('visibilitychange', triggerMarkReadIfVisible);
     return () => {
-      clearInterval(timer);
-      window.removeEventListener('storage', handleStorage);
-      window.removeEventListener('ff-chat-updated', handleStorage);
+      document.removeEventListener(
+        'visibilitychange',
+        triggerMarkReadIfVisible
+      );
     };
-  }, [mounted, user, customerId, isOpen, embeddedExpanded, isOnChatRoute]);
+  }, [
+    shouldPollCustomerChat,
+    embeddedExpanded,
+    isOpen,
+    isServerOffline,
+    unreadFromAdmin,
+    markCustomerRead,
+  ]);
 
   // Auto-scroll ke pesan terbaru saat dibuka, ganti mode, atau ada pesan baru
   useEffect(() => {
@@ -468,7 +505,7 @@ export default function ChatWidget({
     const roleChip =
       user?.tipeAkun === 'B2B'
         ? 'Ada harga grosir?'
-        : 'Berapa ongkir ke alamatku?';
+        : 'Berapa ongkir ke alamat saya?';
     return [...BASE_QUICK_REPLIES, roleChip];
   }, [user?.tipeAkun]);
 
@@ -593,10 +630,6 @@ export default function ChatWidget({
   // Jika ini instance global di Sidebar dan sedang berada di route /chat, biarkan instance halaman /chat yang tampil
   if (!embeddedExpanded && isOnChatRoute) return null;
 
-  const unreadFromAdmin = messages.filter(
-    (m) => m.senderRole === 'ADMIN' && !m.isRead
-  ).length;
-
   const currentContextKey = pendingProduct
     ? `product:${pendingProduct.idProduk}`
     : 'general';
@@ -610,8 +643,13 @@ export default function ChatWidget({
 
   const lastMessage =
     messages.length > 0 ? messages[messages.length - 1] : null;
+  const unsyncedLocalMessages = messages.filter(
+    (m) => m.senderRole === 'CUSTOMER' && m.syncStatus === 'local_only'
+  );
   const isWaitingForAdminReply =
-    !isSending && lastMessage?.senderRole === 'CUSTOMER';
+    !isSending &&
+    lastMessage?.senderRole === 'CUSTOMER' &&
+    lastMessage.syncStatus !== 'local_only';
 
   const handleSend = async (customText?: string) => {
     if (!user) return;
@@ -632,7 +670,7 @@ export default function ChatWidget({
     setIsSending(true);
 
     try {
-      const saved = await sendChatMessage({
+      await sendChatMessage({
         idCustomer: customerId,
         namaCustomer: user.nama || 'Pelanggan',
         emailCustomer: user.email,
@@ -642,10 +680,31 @@ export default function ChatWidget({
         attachedProduct: productSnapshot,
       });
 
-      const updated = await fetchCustomerMessages(customerId);
-      setMessages(updated.length > 0 ? updated : [saved]);
+      await refreshCustomerMessages({ silent: true });
     } finally {
       setIsSending(false);
+    }
+  };
+
+  const handleRetrySingleMessage = async (msg: ChatMessageItem) => {
+    setRetryingMessageId(msg.idMessage);
+    try {
+      await retrySyncLocalMessage(msg);
+      await refreshCustomerMessages({ silent: true });
+    } finally {
+      setRetryingMessageId(null);
+    }
+  };
+
+  const handleRetryAllUnsynced = async () => {
+    setIsRetryingAll(true);
+    try {
+      for (const localMsg of unsyncedLocalMessages) {
+        await retrySyncLocalMessage(localMsg);
+      }
+      await refreshCustomerMessages({ silent: true });
+    } finally {
+      setIsRetryingAll(false);
     }
   };
 
@@ -688,6 +747,8 @@ export default function ChatWidget({
       {!embeddedExpanded && mode === 'minimized' && (
         <button
           type="button"
+          data-checkout={isOnCheckoutRoute ? 'true' : undefined}
+          data-product-detail={isOnProductDetailRoute ? 'true' : undefined}
           onClick={() => {
             openChat();
             setMode('floating');
@@ -704,7 +765,7 @@ export default function ChatWidget({
             {unreadFromAdmin > 0 && (
               <span
                 aria-label={`${unreadFromAdmin} pesan belum dibaca`}
-                className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#F75C03] text-white text-[10px] font-extrabold flex items-center justify-center leading-none ring-2 ring-[#4737FF]"
+                className="absolute -top-1.5 -right-1.5 min-w-[20px] h-[20px] px-1 rounded-full bg-[#C2410C] text-white text-xs font-bold flex items-center justify-center leading-none ring-2 ring-[#4737FF] tabular-nums"
               >
                 {unreadFromAdmin > 99 ? '99+' : unreadFromAdmin}
               </span>
@@ -714,7 +775,7 @@ export default function ChatWidget({
             <span className="block font-heading text-xs font-extrabold leading-tight text-white">
               Chat Admin
             </span>
-            <span className="block text-[11px] text-white/85 leading-tight mt-0.5">
+            <span className="block text-xs text-white/90 leading-tight mt-0.5">
               Tanya stok &amp; ongkir
             </span>
           </span>
@@ -726,7 +787,7 @@ export default function ChatWidget({
         <div
           className={
             isExpanded
-              ? 'ff-chat-expanded w-full h-dvh sm:h-[calc(100dvh-2rem)] lg:h-[calc(100dvh-2.5rem)] max-h-full min-h-0 flex flex-col overflow-hidden'
+              ? 'ff-chat-expanded w-full flex-1 h-full max-h-full min-h-0 flex flex-col overflow-hidden'
               : 'contents'
           }
         >
@@ -746,8 +807,8 @@ export default function ChatWidget({
               style={floatingDragStyle}
               className={
                 isExpanded
-                  ? 'w-full lg:max-w-[720px] flex-1 min-w-0 h-full min-h-0 bg-white sm:rounded-2xl sm:border sm:border-slate-200 shadow-sm flex flex-col overflow-hidden transition-all duration-150 ease-out motion-reduce:transition-none'
-                  : `ff-chat-panel fixed inset-0 sm:inset-auto sm:bottom-5 sm:right-5 z-50 w-full h-dvh sm:w-[400px] sm:max-w-[calc(100vw-2rem)] sm:h-[min(600px,calc(100dvh-2.5rem))] min-h-0 rounded-none sm:rounded-2xl bg-white sm:border sm:border-slate-200 shadow-2xl flex flex-col overflow-hidden ${
+                  ? 'w-full lg:max-w-[720px] flex-1 min-w-0 h-full min-h-0 bg-white sm:rounded-2xl sm:border sm:border-[#E6E8F0] shadow-xs flex flex-col overflow-hidden transition-all duration-150 ease-out motion-reduce:transition-none'
+                  : `ff-chat-panel fixed inset-0 sm:inset-auto sm:bottom-5 sm:right-5 z-50 w-full h-dvh sm:w-[400px] sm:max-w-[calc(100vw-2rem)] sm:h-[min(600px,calc(100dvh-2.5rem))] min-h-0 rounded-none sm:rounded-2xl bg-white sm:border sm:border-[#E6E8F0] shadow-2xl flex flex-col overflow-hidden ${
                       isDragging
                         ? 'transition-none'
                         : 'transition-[width,height,transform,opacity] duration-150 ease-out motion-reduce:transition-none'
@@ -791,7 +852,7 @@ export default function ChatWidget({
                             : 'bg-amber-300'
                         }`}
                       />
-                      <p className="text-[11px] text-white/90 font-medium leading-tight truncate">
+                      <p className="text-xs text-white/95 font-medium leading-tight truncate">
                         {isOnline
                           ? 'Online'
                           : 'Offline - dibalas saat jam buka'}
@@ -810,7 +871,7 @@ export default function ChatWidget({
                       aria-expanded={false}
                       aria-pressed={false}
                       title="Perbesar tampilan chat"
-                      className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center text-white transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                      className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center text-white transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                     >
                       <Maximize2 className="w-4 h-4" />
                     </button>
@@ -822,9 +883,9 @@ export default function ChatWidget({
                       aria-expanded={true}
                       aria-pressed={true}
                       title="Kecilkan ke panel mengambang"
-                      className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                      className="inline-flex items-center justify-center gap-1.5 min-w-[44px] h-11 sm:h-9 px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                     >
-                      <Minimize2 className="w-3.5 h-3.5" />
+                      <Minimize2 className="w-4 h-4" />
                       <span className="hidden sm:inline">Kecilkan</span>
                     </button>
                   )}
@@ -834,7 +895,7 @@ export default function ChatWidget({
                     onClick={handleCloseExpandedOrFloating}
                     aria-label="Tutup panel chat"
                     title="Tutup chat"
-                    className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center text-white transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                    className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center text-white transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -848,17 +909,17 @@ export default function ChatWidget({
                     <MessageCircle className="w-6 h-6" />
                   </div>
                   <div className="space-y-1">
-                    <h4 className="font-heading text-sm font-extrabold text-slate-800">
+                    <h4 className="font-heading text-base font-extrabold text-[#171725]">
                       Masuk untuk Chat dengan Admin
                     </h4>
-                    <p className="text-xs text-slate-500 leading-relaxed max-w-xs">
+                    <p className="text-sm text-[#4B5068] leading-relaxed max-w-xs">
                       Silakan masuk ke akun pelanggan Anda agar riwayat
                       tanya-jawab seputar stok, tanggal kedaluwarsa, dan ongkir
                       tersimpan.
                     </p>
                   </div>
                   {pendingProduct && (
-                    <div className="w-full max-w-sm p-2.5 rounded-xl bg-white border border-slate-200 text-left flex items-center gap-2.5 text-xs shadow-2xs">
+                    <div className="w-full max-w-sm p-2.5 rounded-xl bg-white border border-[#E6E8F0] text-left flex items-center gap-2.5 text-sm shadow-2xs">
                       <div className="w-10 h-10 rounded-lg bg-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
                         {resolveProductImageUrl(pendingProduct.gambar) ? (
                           // eslint-disable-next-line @next/next/no-img-element
@@ -872,10 +933,10 @@ export default function ChatWidget({
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="font-bold text-slate-800 truncate">
+                        <p className="font-bold text-[#171725] truncate text-sm">
                           {pendingProduct.namaProduk}
                         </p>
-                        <p className="text-[#F75C03] font-extrabold mt-0.5">
+                        <p className="text-[#C2410C] font-extrabold text-xs mt-0.5 tabular-nums">
                           {formatRupiah(pendingProduct.harga)}
                         </p>
                       </div>
@@ -884,7 +945,7 @@ export default function ChatWidget({
                   <Link
                     href="/login"
                     onClick={closeChat}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold shadow-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+                    className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold shadow-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
                   >
                     <LogIn className="w-4 h-4" />
                     <span>Masuk Sekarang</span>
@@ -892,6 +953,44 @@ export default function ChatWidget({
                 </div>
               ) : (
                 <>
+                  {/* Banner Mode Offline / Pesan Tersimpan Lokal */}
+                  {(isServerOffline || unsyncedLocalMessages.length > 0) && (
+                    <div
+                      role="status"
+                      className="px-3.5 py-2.5 bg-[#FFFBEB] border-b border-[#FDE68A] flex items-center justify-between gap-2.5 shrink-0"
+                    >
+                      <div className="flex items-start gap-2 min-w-0">
+                        <WifiOff
+                          className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        />
+                        <p className="text-xs font-semibold text-[#92400E] leading-snug">
+                          {unsyncedLocalMessages.length > 0
+                            ? `${unsyncedLocalMessages.length} pesan tersimpan lokal dan belum terkirim ke admin.`
+                            : 'Server chat sedang tidak terjangkau. Pesan baru akan disimpan sementara di perangkat ini.'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isRetryingAll}
+                        onClick={handleRetryAllUnsynced}
+                        className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#B45309] hover:bg-[#92400E] disabled:opacity-60 text-white text-xs font-bold shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#92400E]"
+                      >
+                        <RotateCw
+                          className={`w-3.5 h-3.5 ${isRetryingAll ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>
+                          {isRetryingAll
+                            ? 'Mengirim...'
+                            : unsyncedLocalMessages.length > 0
+                              ? 'Kirim Ulang'
+                              : 'Coba Lagi'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
                   {/* Area Pesan (flex-1 min-h-0, overflow-y-auto, scrollbar tipis .ff-chat-scroll, maks bubble 80%) */}
                   <div
                     aria-live="polite"
@@ -905,13 +1004,13 @@ export default function ChatWidget({
                       >
                         <Store className="w-3.5 h-3.5" />
                       </div>
-                      <div className="max-w-[80%] flex flex-col items-start min-w-0">
-                        <div className="rounded-2xl rounded-bl-xs bg-white border border-slate-200 px-3.5 py-2.5 text-xs text-slate-800 shadow-2xs space-y-1 break-words">
-                          <p className="font-bold text-slate-900">
-                            Halo, {user.nama}! 👋
+                      <div className="max-w-[82%] flex flex-col items-start min-w-0">
+                        <div className="rounded-2xl rounded-bl-xs bg-white border border-[#E6E8F0] px-3.5 py-2.5 text-sm text-[#171725] shadow-2xs space-y-1 break-words">
+                          <p className="font-bold text-[#171725]">
+                            Halo, {user.nama}!
                           </p>
-                          <p className="text-slate-600 leading-relaxed">
-                            Ada yang ingin ditanyakan seputar stok, tanggal
+                          <p className="text-[#4B5068] leading-relaxed">
+                            Ada yang ingin Anda tanyakan seputar stok, tanggal
                             kedaluwarsa, harga grosir, atau ongkir?
                           </p>
                         </div>
@@ -938,22 +1037,22 @@ export default function ChatWidget({
                           {!isCustomer && (
                             <div
                               aria-hidden="true"
-                              className="w-7 h-7 rounded-full bg-[#4737FF]/10 border border-[#4737FF]/20 text-[#4737FF] flex items-center justify-center shrink-0 mb-4"
+                              className="w-7 h-7 rounded-full bg-[#4737FF]/10 border border-[#4737FF]/20 text-[#4737FF] flex items-center justify-center shrink-0 mb-5"
                             >
                               <Store className="w-3.5 h-3.5" />
                             </div>
                           )}
 
                           <div
-                            className={`max-w-[80%] min-w-0 flex flex-col ${
+                            className={`max-w-[82%] min-w-0 flex flex-col ${
                               isCustomer ? 'items-end' : 'items-start'
                             }`}
                           >
                             <div
-                              className={`w-full rounded-2xl px-3.5 py-2.5 text-xs space-y-2 shadow-2xs break-words ${
+                              className={`w-full rounded-2xl px-3.5 py-2.5 text-sm space-y-2 shadow-2xs break-words ${
                                 isCustomer
                                   ? 'bg-[#4737FF] text-white rounded-br-xs'
-                                  : 'bg-white text-slate-800 border border-slate-200 rounded-bl-xs'
+                                  : 'bg-white text-[#171725] border border-[#E6E8F0] rounded-bl-xs'
                               }`}
                             >
                               {/* Mini Card Konteks Produk di dalam bubble pelanggan */}
@@ -965,8 +1064,8 @@ export default function ChatWidget({
                                   }}
                                   className={`flex items-center gap-2.5 p-2 rounded-xl border transition-colors focus-visible:outline-2 focus-visible:outline-white ${
                                     isCustomer
-                                      ? 'bg-white/15 border-white/20 text-white hover:bg-white/20'
-                                      : 'bg-slate-50 border-slate-200 text-slate-800 hover:border-[#4737FF]'
+                                      ? 'bg-[#2B2199]/65 border-white/25 text-white hover:bg-[#2B2199]/80'
+                                      : 'bg-slate-50 border-[#E6E8F0] text-[#171725] hover:border-[#4737FF]'
                                   }`}
                                 >
                                   <div className="w-10 h-10 rounded-lg bg-white overflow-hidden shrink-0 flex items-center justify-center">
@@ -992,10 +1091,10 @@ export default function ChatWidget({
                                       {msg.attachedProduct.namaProduk}
                                     </p>
                                     <p
-                                      className={`font-extrabold text-[11px] mt-0.5 ${
+                                      className={`font-extrabold text-xs mt-0.5 tabular-nums ${
                                         isCustomer
-                                          ? 'text-amber-300'
-                                          : 'text-[#F75C03]'
+                                          ? 'text-amber-200'
+                                          : 'text-[#C2410C]'
                                       }`}
                                     >
                                       {formatRupiah(msg.attachedProduct.harga)}
@@ -1009,15 +1108,50 @@ export default function ChatWidget({
                               </p>
                             </div>
 
-                            {/* Jam di bawah bubble + status centang nyata */}
+                            {/* Jam di bawah bubble + status centang nyata atau penanda tersimpan lokal */}
                             <div
-                              className={`flex items-center gap-1 text-[10px] text-slate-400 mt-1 px-1 ${
+                              className={`flex flex-wrap items-center gap-1.5 text-xs text-[#5F6479] mt-1 px-1 tabular-nums ${
                                 isCustomer ? 'justify-end' : 'justify-start'
                               }`}
                             >
                               <span>{timeStr}</span>
                               {isCustomer &&
-                                (msg.isRead ? (
+                                (msg.syncStatus === 'local_only' ? (
+                                  <>
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] font-bold">
+                                      <WifiOff
+                                        className="w-3 h-3 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                      <span>Tersimpan lokal</span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        retryingMessageId === msg.idMessage ||
+                                        isRetryingAll
+                                      }
+                                      onClick={() =>
+                                        handleRetrySingleMessage(msg)
+                                      }
+                                      className="inline-flex items-center gap-1 text-[#4737FF] hover:text-[#3529BF] font-bold hover:underline cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#4737FF] rounded"
+                                    >
+                                      <RotateCw
+                                        className={`w-3 h-3 ${
+                                          retryingMessageId === msg.idMessage
+                                            ? 'animate-spin'
+                                            : ''
+                                        }`}
+                                        aria-hidden="true"
+                                      />
+                                      <span>
+                                        {retryingMessageId === msg.idMessage
+                                          ? 'Mengirim...'
+                                          : 'Kirim Ulang'}
+                                      </span>
+                                    </button>
+                                  </>
+                                ) : msg.isRead ? (
                                   <span
                                     className="inline-flex items-center text-[#4737FF]"
                                     title="Dibaca"
@@ -1027,7 +1161,7 @@ export default function ChatWidget({
                                   </span>
                                 ) : (
                                   <span
-                                    className="inline-flex items-center text-slate-400"
+                                    className="inline-flex items-center text-[#5F6479]"
                                     title="Terkirim"
                                     aria-label="Terkirim"
                                   >
@@ -1049,16 +1183,16 @@ export default function ChatWidget({
                         >
                           <Store className="w-3.5 h-3.5" />
                         </div>
-                        <div className="rounded-2xl rounded-bl-xs bg-white border border-slate-200 px-3.5 py-2.5 shadow-2xs inline-flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-slate-400 motion-safe:animate-bounce" />
-                          <span className="w-1.5 h-1.5 rounded-full bg-slate-400 motion-safe:animate-bounce [animation-delay:150ms]" />
-                          <span className="w-1.5 h-1.5 rounded-full bg-slate-400 motion-safe:animate-bounce [animation-delay:300ms]" />
+                        <div className="rounded-2xl rounded-bl-xs bg-white border border-[#E6E8F0] px-3.5 py-2.5 shadow-2xs inline-flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#5F6479] motion-safe:animate-bounce" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#5F6479] motion-safe:animate-bounce [animation-delay:150ms]" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#5F6479] motion-safe:animate-bounce [animation-delay:300ms]" />
                         </div>
                       </div>
                     )}
 
                     {isWaitingForAdminReply && (
-                      <p className="text-[11px] text-slate-400 text-right pr-1">
+                      <p className="text-xs text-[#5F6479] text-right pr-1">
                         Admin akan membalas secepatnya.
                       </p>
                     )}
@@ -1085,10 +1219,10 @@ export default function ChatWidget({
                           )}
                         </div>
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-slate-800 truncate">
+                          <p className="text-xs font-bold text-[#171725] truncate">
                             {pendingProduct.namaProduk}
                           </p>
-                          <p className="text-xs font-extrabold text-[#F75C03] mt-0.5">
+                          <p className="text-xs font-extrabold text-[#C2410C] mt-0.5 tabular-nums">
                             {formatRupiah(pendingProduct.harga)}
                           </p>
                         </div>
@@ -1098,22 +1232,22 @@ export default function ChatWidget({
                         type="button"
                         onClick={clearPendingProduct}
                         aria-label={`Hapus konteks produk ${pendingProduct.namaProduk}`}
-                        className="w-7 h-7 rounded-full bg-white hover:bg-amber-100 text-slate-500 hover:text-slate-700 border border-amber-200/80 flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+                        className="w-10 h-10 sm:w-8 sm:h-8 rounded-full bg-white hover:bg-amber-100 text-[#4B5068] hover:text-[#171725] border border-amber-200 flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <X className="w-4 h-4" />
                       </button>
                     </div>
                   )}
 
                   {/* Quick Replies (Chips): satu baris horizontal, >=13px, hilang setelah kirim/pilih chip */}
                   {showQuickReplies && (
-                    <div className="px-3.5 py-2 bg-white border-t border-slate-100 flex items-center gap-2 overflow-x-auto flex-nowrap [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden shrink-0">
+                    <div className="px-3.5 py-2 bg-white border-t border-[#E6E8F0] flex items-center gap-2 overflow-x-auto flex-nowrap [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden shrink-0">
                       {quickReplies.map((q) => (
                         <button
                           key={q}
                           type="button"
                           onClick={() => handleSend(q)}
-                          className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-[#4737FF]/10 text-slate-700 hover:text-[#4737FF] border border-slate-200/80 hover:border-[#4737FF]/30 text-[13px] font-semibold leading-tight whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+                          className="min-h-[36px] px-3 py-1.5 rounded-full bg-slate-100 hover:bg-[#4737FF]/10 text-[#171725] hover:text-[#4737FF] border border-[#E6E8F0] hover:border-[#4737FF]/30 text-[13px] font-semibold leading-tight whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
                         >
                           {q}
                         </button>
@@ -1129,7 +1263,7 @@ export default function ChatWidget({
                         handleSend();
                       }
                     }}
-                    className="p-3 bg-white border-t border-slate-200 flex items-end gap-2 shrink-0 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:pb-3"
+                    className="p-3 bg-white border-t border-[#E6E8F0] flex items-end gap-2 shrink-0 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:pb-3"
                   >
                     <textarea
                       ref={inputRef}
@@ -1147,13 +1281,13 @@ export default function ChatWidget({
                           ? `Tanyakan tentang ${pendingProduct.namaProduk}`
                           : 'Tulis pesan untuk admin'
                       }
-                      className="flex-1 max-h-24 resize-none rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2 text-base sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-[#4737FF] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#4737FF] leading-snug"
+                      className="flex-1 min-h-[44px] sm:min-h-[40px] max-h-24 resize-none rounded-xl border border-[#E6E8F0] bg-slate-50 focus:bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#4737FF] leading-snug"
                     />
                     <button
                       type="submit"
                       disabled={isSending || !inputText.trim()}
                       aria-label="Kirim pesan"
-                      className="w-10 h-10 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+                      className="w-11 h-11 sm:w-10 sm:h-10 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:bg-slate-200 disabled:text-[#5F6479] disabled:cursor-not-allowed text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
                     >
                       <Send className="w-4 h-4" />
                     </button>
@@ -1170,17 +1304,17 @@ export default function ChatWidget({
               >
                 {/* 1. Produk terakhir ditanyakan (maksimal 3 produk unik, terbaru di atas) */}
                 {recentInquiredProducts.length > 0 && (
-                  <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3 shrink-0">
+                  <div className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-4 space-y-3 shrink-0">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#F75C03]">
-                        Produk terakhir ditanyakan
+                      <span className="text-xs font-extrabold uppercase tracking-wider text-[#C2410C]">
+                        Produk Terakhir Ditanyakan
                       </span>
                       {pendingProduct && (
                         <button
                           type="button"
                           onClick={clearPendingProduct}
                           aria-label={`Hapus konteks produk ${pendingProduct.namaProduk}`}
-                          className="text-[11px] font-semibold text-slate-400 hover:text-slate-700 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#4737FF] rounded"
+                          className="text-xs font-semibold text-[#5F6479] hover:text-[#171725] cursor-pointer focus-visible:outline-2 focus-visible:outline-[#4737FF] rounded"
                         >
                           Hapus
                         </button>
@@ -1193,9 +1327,9 @@ export default function ChatWidget({
                           key={prod.idProduk}
                           href={`/products/${prod.idProduk}`}
                           onClick={() => setMode('floating')}
-                          className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 hover:bg-[#4737FF]/5 border border-slate-200/80 hover:border-[#4737FF]/30 transition-colors focus-visible:outline-2 focus-visible:outline-[#4737FF]"
+                          className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 hover:bg-[#4737FF]/5 border border-[#E6E8F0] hover:border-[#4737FF]/30 transition-colors focus-visible:outline-2 focus-visible:outline-[#4737FF]"
                         >
-                          <div className="w-11 h-11 rounded-lg bg-white border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+                          <div className="w-11 h-11 rounded-lg bg-white border border-[#E6E8F0] overflow-hidden shrink-0 flex items-center justify-center">
                             {resolveProductImageUrl(prod.gambar) ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
@@ -1208,14 +1342,14 @@ export default function ChatWidget({
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="text-xs font-bold text-slate-800 truncate">
+                            <p className="text-xs font-bold text-[#171725] truncate">
                               {prod.namaProduk}
                             </p>
-                            <p className="text-xs font-extrabold text-[#F75C03] mt-0.5">
+                            <p className="text-xs font-extrabold text-[#C2410C] mt-0.5 tabular-nums">
                               {formatRupiah(prod.harga)}
                             </p>
                           </div>
-                          <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <ArrowRight className="w-3.5 h-3.5 text-[#5F6479] shrink-0" />
                         </Link>
                       ))}
                     </div>
@@ -1224,12 +1358,12 @@ export default function ChatWidget({
 
                 {/* 2. Pesanan Terakhir Pelanggan (Hanya tampil jika datanya tersedia) */}
                 {recentOrders.length > 0 && (
-                  <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3 shrink-0">
+                  <div className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-4 space-y-3 shrink-0">
                     <div className="flex items-center justify-between gap-2">
-                      <h4 className="font-heading text-xs font-extrabold uppercase tracking-wider text-slate-700">
-                        PESANAN TERAKHIR
+                      <h4 className="font-heading text-xs font-extrabold uppercase tracking-wider text-[#4B5068]">
+                        Pesanan Terakhir
                       </h4>
-                      <span className="text-[11px] font-semibold text-slate-400">
+                      <span className="text-xs font-semibold text-[#5F6479] tabular-nums">
                         {recentOrders.length} pesanan
                       </span>
                     </div>
@@ -1250,21 +1384,21 @@ export default function ChatWidget({
                             key={ord.idOrder}
                             href={`/orders/${ord.idOrder}`}
                             onClick={() => setMode('floating')}
-                            className="block p-2.5 rounded-xl bg-slate-50 hover:bg-[#4737FF]/5 border border-slate-200/80 hover:border-[#4737FF]/30 transition-colors space-y-1.5 focus-visible:outline-2 focus-visible:outline-[#4737FF]"
+                            className="block p-2.5 rounded-xl bg-slate-50 hover:bg-[#4737FF]/5 border border-[#E6E8F0] hover:border-[#4737FF]/30 transition-colors space-y-1.5 focus-visible:outline-2 focus-visible:outline-[#4737FF]"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-bold text-slate-800 truncate">
+                              <span className="text-xs font-mono font-bold text-[#171725] truncate tabular-nums">
                                 #{ord.idOrder.slice(0, 8).toUpperCase()}
                               </span>
                               <span
-                                className={`px-2 py-0.5 rounded-md border text-[10px] font-extrabold ${getOrderStatusBadgeStyle(
+                                className={`px-2 py-0.5 rounded-md border text-xs font-bold shrink-0 ${getOrderStatusBadgeStyle(
                                   ord.status
                                 )}`}
                               >
-                                {ord.status}
+                                {getOrderStatusLabel(ord.status)}
                               </span>
                             </div>
-                            <div className="flex items-center justify-between text-[11px] text-slate-500">
+                            <div className="flex items-center justify-between text-xs text-[#4B5068] tabular-nums">
                               <span>
                                 {ord.items?.length || 0} item
                                 {dateStr ? ` • ${dateStr}` : ''}
@@ -1281,52 +1415,52 @@ export default function ChatWidget({
                 )}
 
                 {/* 3. Jam Operasional Toko (09.00 - 21.00 WIB dari konstanta tunggal + status dinamis) */}
-                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-2.5 shrink-0">
+                <div className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-4 space-y-2.5 shrink-0">
                   <div className="flex items-center gap-2.5">
                     <div className="w-8 h-8 rounded-xl bg-[#4737FF]/10 text-[#4737FF] flex items-center justify-center shrink-0">
                       <Clock className="w-4 h-4" />
                     </div>
                     <div>
-                      <h4 className="font-heading text-xs font-extrabold text-slate-800">
+                      <h4 className="font-heading text-xs font-extrabold text-[#171725]">
                         Jam Operasional
                       </h4>
-                      <p className="text-xs font-bold text-[#4737FF]">
+                      <p className="text-xs font-bold text-[#4737FF] tabular-nums">
                         {STORE_OPERATING_HOURS.label}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-50 border border-[#E6E8F0]">
                     <span
                       aria-hidden="true"
                       className={`w-2 h-2 rounded-full shrink-0 ${
-                        isOnline ? 'bg-[#159A68]' : 'bg-amber-500'
+                        isOnline ? 'bg-[#0F5132]' : 'bg-[#D97706]'
                       }`}
                     />
                     <span
-                      className={`text-[11px] font-bold ${
-                        isOnline ? 'text-[#159A68]' : 'text-amber-700'
+                      className={`text-xs font-bold ${
+                        isOnline ? 'text-[#0F5132]' : 'text-[#92400E]'
                       }`}
                     >
                       {isOnline ? 'Online' : 'Offline - dibalas saat jam buka'}
                     </span>
                   </div>
 
-                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                  <p className="text-xs text-[#4B5068] leading-relaxed">
                     Admin melayani pertanyaan stok, tanggal kedaluwarsa, dan
                     pengiriman.
                   </p>
                 </div>
 
                 {/* 4. Tautan Cepat ke "Pesanan Saya" */}
-                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-2.5 shrink-0">
-                  <p className="text-xs font-bold text-slate-800">
+                <div className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-4 space-y-2.5 shrink-0">
+                  <p className="text-xs font-bold text-[#171725]">
                     Ingin melacak pengiriman atau unduh nota?
                   </p>
                   <Link
                     href="/orders"
                     onClick={() => setMode('minimized')}
-                    className="w-full inline-flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold shadow-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+                    className="w-full min-h-[40px] inline-flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold shadow-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
                   >
                     <span className="inline-flex items-center gap-2">
                       <Package className="w-4 h-4" />

@@ -4,18 +4,17 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
-  MapContainer,
   TileLayer,
   Marker,
   useMap,
   useMapEvents,
 } from 'react-leaflet';
+import { SafeMapContainer } from './safe-map-container';
 import {
   OSM_ATTRIBUTION,
   OSM_TILE_URL,
   ensureLeafletDefaultIcons,
   isLeafletMapAlive,
-  useSafeLeafletContainer,
 } from './leaflet-setup';
 import { TombolTampilanAwal } from './tombol-tampilan-awal';
 import { PenjagaScrollZoom } from './penjaga-scroll-zoom';
@@ -84,8 +83,6 @@ export default function PemilihLokasiInner({
 }: PemilihLokasiInnerProps) {
   ensureLeafletDefaultIcons();
 
-  const { mapKey, wrapperRef, handleMapRef, handleMapReady } =
-    useSafeLeafletContainer();
   const markerRef = useRef<L.Marker | null>(null);
 
   const safeLat = Number.isFinite(latitude) ? latitude : DEFAULT_COORDS[0];
@@ -111,46 +108,34 @@ export default function PemilihLokasiInner({
 
   return (
     <div
-      ref={wrapperRef}
       className={`relative z-0 isolate overflow-hidden rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] w-full ${
         disabled ? 'opacity-70 pointer-events-none' : ''
       }`}
     >
-      {mapKey ? (
-        <MapContainer
-          key={mapKey}
-          ref={handleMapRef}
-          whenReady={handleMapReady}
+      <SafeMapContainer
+        center={selectedCenter}
+        zoom={14}
+        scrollWheelZoom={false}
+        className={`relative z-0 ${heightClassName} w-full rounded-xl`}
+      >
+        <TileLayer url={OSM_TILE_URL} attribution={OSM_ATTRIBUTION} />
+        <PenjagaScrollZoom />
+        <MapCenterSync latitude={safeLat} longitude={safeLng} />
+        <MapInteractionHandler disabled={disabled} onChange={onChange} />
+        <TombolTampilanAwal
           center={selectedCenter}
-          zoom={14}
-          scrollWheelZoom={false}
-          className={`relative z-0 ${heightClassName} w-full rounded-xl`}
-        >
-          <TileLayer url={OSM_TILE_URL} attribution={OSM_ATTRIBUTION} />
-          <PenjagaScrollZoom />
-          <MapCenterSync latitude={safeLat} longitude={safeLng} />
-          <MapInteractionHandler disabled={disabled} onChange={onChange} />
-          <TombolTampilanAwal
-            center={selectedCenter}
-            mode="fly"
-            singlePointZoom={SELECTED_MARKER_ZOOM}
-            label="Kembali ke titik terpilih"
-            ariaLabel="Kembali ke titik terpilih"
-          />
-          <Marker
-            ref={markerRef}
-            position={selectedCenter}
-            draggable={!disabled}
-            eventHandlers={eventHandlers}
-          />
-        </MapContainer>
-      ) : (
-        <div
-          className={`${heightClassName} w-full rounded-xl bg-[#F8FAFF] flex items-center justify-center text-xs font-semibold text-[#77788A]`}
-        >
-          Memuat peta pemilih lokasi...
-        </div>
-      )}
+          mode="fly"
+          singlePointZoom={SELECTED_MARKER_ZOOM}
+          label="Kembali ke titik terpilih"
+          ariaLabel="Kembali ke titik terpilih"
+        />
+        <Marker
+          ref={markerRef}
+          position={selectedCenter}
+          draggable={!disabled}
+          eventHandlers={eventHandlers}
+        />
+      </SafeMapContainer>
     </div>
   );
 }

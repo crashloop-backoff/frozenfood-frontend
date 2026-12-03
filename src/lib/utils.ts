@@ -90,8 +90,8 @@ export function evaluateCartItemPricing(
     );
     if (exactTier) {
       tierUnitPrice = exactTier.hargaPerUnit;
-      tierLabel = `Harga Grosir Tier ${exactTier.minQty}${
-        exactTier.maxQty ? `-${exactTier.maxQty}` : '+'
+      tierLabel = `Harga Grosir ${exactTier.minQty}${
+        exactTier.maxQty ? `–${exactTier.maxQty}` : '+'
       } pcs`;
     } else {
       const eligibleTiers = product.tieringPrices
@@ -100,12 +100,15 @@ export function evaluateCartItemPricing(
       if (eligibleTiers.length > 0) {
         const bestTier = eligibleTiers[0];
         tierUnitPrice = bestTier.hargaPerUnit;
-        tierLabel = `Harga Grosir Tier ${bestTier.minQty}+ pcs`;
+        tierLabel = `Harga Grosir ${bestTier.minQty}+ pcs`;
       }
     }
-  } else if (tipeAkun === 'B2B' && hargaAsli > 0) {
+  }
+
+  // Fallback diskon reguler mitra B2B (-8%) saat qty belum masuk rentang tiering mana pun
+  if (tierUnitPrice === null && tipeAkun === 'B2B' && hargaAsli > 0) {
     tierUnitPrice = Math.round(hargaAsli * 0.92);
-    tierLabel = 'Diskon Mitra B2B (-8%)';
+    tierLabel = 'Diskon Mitra Usaha (-8%)';
   }
 
   const lines: CartItemPriceLine[] = [];
@@ -129,7 +132,7 @@ export function evaluateCartItemPricing(
           ? batch.hargaEfektif
           : hargaAsli;
       let chosenLabel =
-        batch.labelDeal || (chosenPrice < hargaAsli ? 'Promo Batch FEFO' : 'Harga Normal');
+        batch.labelDeal || (chosenPrice < hargaAsli ? 'Promo Hemat' : 'Harga Normal');
 
       if (tierUnitPrice !== null && tierUnitPrice < chosenPrice) {
         chosenPrice = tierUnitPrice;
@@ -187,7 +190,7 @@ export function evaluateCartItemPricing(
       const bestDealLabel =
         tierUnitPrice !== null && tierUnitPrice < hargaDeal
           ? tierLabel || 'Harga Grosir'
-          : product.labelDeal || 'Promo FEFO Deal';
+          : product.labelDeal || 'Promo Hemat';
 
       lines.push({
         qty: dealQty,
@@ -396,11 +399,23 @@ export function getErrorMessage(
       }
       if (data.error) return data.error;
     }
-    if (status === 403) {
-      return 'Anda tidak memiliki akses untuk melakukan tindakan ini (403).';
+    if (status === 401) {
+      return 'Sesi masuk Anda telah berakhir. Silakan masuk kembali.';
     }
+    if (status === 403) {
+      return 'Anda tidak memiliki izin untuk melakukan tindakan ini.';
+    }
+    if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
+      return 'Koneksi ke server terlalu lama. Silakan coba lagi.';
+    }
+    if (!error.response) {
+      return 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda lalu coba lagi.';
+    }
+    return fallback;
   }
-  if (error instanceof Error) return error.message;
+  if (error instanceof Error && error.message.trim().length > 0) {
+    return error.message;
+  }
   return fallback;
 }
 

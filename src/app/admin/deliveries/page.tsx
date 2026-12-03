@@ -1,25 +1,27 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import {
   Truck,
-  Route,
   RefreshCw,
   AlertCircle,
-  CheckCircle2,
   User,
   Clock,
-  Info,
-  ChevronLeft,
-  ChevronRight,
   ExternalLink,
   X,
-  AlertTriangle,
   Search,
+  Sparkles,
+  ArrowRight,
+  CheckCircle2,
+  Navigation,
+  ClipboardCheck,
+  MapPin,
 } from 'lucide-react';
 import { api } from '@/lib/axios';
+import { BRAND_NAME } from '@/lib/brand';
 import {
   formatRupiah,
   formatEstimasiTiba,
@@ -29,29 +31,58 @@ import {
   formatSumberJarakLabel,
   getErrorMessage,
 } from '@/lib/utils';
+import {
+  getDeliveryNextActionLabel,
+  getDeliveryStatusInfo,
+  getMetodeDelivInfo,
+  getPelaksanaInfo,
+} from '@/lib/label-pengiriman';
+import { useTrips } from '@/hooks/use-delivery-planning';
 import { DeliveryListResponse, DeliveryResponse } from '@/types/api';
 import { useRegisterAdminQuickConfirm } from '@/components/admin/admin-workspace-shell';
 import { AdminOrderMonitorCard } from '@/components/admin/admin-order-alert';
+import { LencanaSumberRute } from '@/components/admin/lencana-sumber-rute';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { TablePagination } from '@/components/ui/table-pagination';
+import { ToastStack, useToast } from '@/components/ui/toast-banner';
+
+const SIAP_DIRANCANG_STATUS_KEY = 'SIAP_DIRANCANG';
 
 const STATUS_TABS = [
   { key: '', label: 'Semua Status' },
   {
-    key: 'MENUNGGU_KONFIRMASI_ADMIN',
-    label: 'Perlu Konfirmasi',
+    key: SIAP_DIRANCANG_STATUS_KEY,
+    label: 'Siap dirancang (Menunggu diambil & Disiapkan)',
   },
-  { key: 'MENUNGGU_PICKUP', label: 'Menunggu Pickup' },
-  { key: 'DISIAPKAN', label: 'Disiapkan' },
-  { key: 'DALAM_PERJALANAN', label: 'Dalam Perjalanan' },
-  { key: 'TERKIRIM', label: 'Terkirim' },
-  { key: 'GAGAL_KIRIM', label: 'Gagal Kirim' },
-  { key: 'DIBATALKAN', label: 'Dibatalkan' },
+  {
+    key: 'MENUNGGU_KONFIRMASI_ADMIN',
+    label: getDeliveryStatusInfo('MENUNGGU_KONFIRMASI_ADMIN').label,
+  },
+  {
+    key: 'MENUNGGU_PICKUP',
+    label: getDeliveryStatusInfo('MENUNGGU_PICKUP').label,
+  },
+  { key: 'DISIAPKAN', label: getDeliveryStatusInfo('DISIAPKAN').label },
+  {
+    key: 'DALAM_PERJALANAN',
+    label: getDeliveryStatusInfo('DALAM_PERJALANAN').label,
+  },
+  { key: 'TERKIRIM', label: getDeliveryStatusInfo('TERKIRIM').label },
+  { key: 'GAGAL_KIRIM', label: getDeliveryStatusInfo('GAGAL_KIRIM').label },
+  { key: 'DIBATALKAN', label: getDeliveryStatusInfo('DIBATALKAN').label },
 ];
 
 const PELAKSANA_FILTERS = [
   { key: 'ALL', label: 'Semua Pelaksana' },
-  { key: 'MOTOR_TOKO', label: 'Motor Toko' },
-  { key: 'PIHAK_KETIGA', label: 'Pihak Ketiga' },
+  { key: 'MOTOR_TOKO', label: getPelaksanaInfo('MOTOR_TOKO').label },
+  { key: 'PIHAK_KETIGA', label: getPelaksanaInfo('PIHAK_KETIGA').label },
 ] as const;
+
+type ConfirmableStatus = 'TERKIRIM' | 'GAGAL_KIRIM' | 'DIBATALKAN';
+
+function isConfirmableStatus(st: string): st is ConfirmableStatus {
+  return st === 'TERKIRIM' || st === 'GAGAL_KIRIM' || st === 'DIBATALKAN';
+}
 
 function getAllowedNextStatuses(currentStatus: string): string[] {
   switch (currentStatus) {
@@ -115,6 +146,33 @@ function getStatusBadgeClass(status: string): string {
   }
 }
 
+function getTodayWibYmd(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function isIsoOnWibDate(
+  raw: string | null | undefined,
+  targetYmd: string
+): boolean {
+  if (!raw || !targetYmd) return false;
+  const trimmed = raw.trim();
+  if (/(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(trimmed)) {
+    const ms = Date.parse(trimmed);
+    if (!Number.isFinite(ms)) return false;
+    const wib = new Date(ms + 7 * 60 * 60 * 1000);
+    const yyyy = wib.getUTCFullYear();
+    const mm = String(wib.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(wib.getUTCDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}` === targetYmd;
+  }
+  return trimmed.slice(0, 10) === targetYmd;
+}
+
 function isEstimateOverdue(
   rawEstimasi: string | null | undefined,
   statusDelivery: string,
@@ -152,17 +210,130 @@ function isEstimateOverdue(
   return false;
 }
 
-export default function AdminDeliveriesPage() {
-  const [selectedStatus, setSelectedStatus] = useState<string>('');
+/**
+ * Mengambil seluruh daftar pengiriman melalui endpoint GET /api/deliveries.
+ * Mendukung respons array langsung maupun objek halaman (mengambil semua halaman
+ * agar pencarian & filter bekerja pada seluruh dataset, tidak hanya 10 baris aktif).
+ */
+async function fetchAllDeliveries(): Promise<DeliveryResponse[]> {
+  const firstRes = await api.get<DeliveryListResponse | DeliveryResponse[]>(
+    '/api/deliveries',
+    { params: { page: 0, size: 100 } }
+  );
+  const firstData = firstRes.data;
+
+  if (Array.isArray(firstData)) {
+    return firstData;
+  }
+
+  const collected: DeliveryResponse[] = Array.isArray(firstData?.content)
+    ? [...firstData.content]
+    : [];
+  const totalPages = Math.min(firstData?.totalPages ?? 1, 20);
+
+  for (let p = 1; p < totalPages; p += 1) {
+    const nextRes = await api.get<DeliveryListResponse | DeliveryResponse[]>(
+      '/api/deliveries',
+      { params: { page: p, size: 100 } }
+    );
+    const nextData = nextRes.data;
+    if (Array.isArray(nextData)) {
+      collected.push(...nextData);
+    } else if (Array.isArray(nextData?.content)) {
+      collected.push(...nextData.content);
+    }
+  }
+
+  return collected;
+}
+
+function getConfirmDialogCopy(
+  delivery: DeliveryResponse,
+  nextStatus: ConfirmableStatus
+): {
+  title: string;
+  description: string;
+  note?: string;
+  confirmLabel: string;
+  tone: 'success' | 'danger';
+  pendingLabel: string;
+} {
+  const shortOrder = `#${delivery.idOrder.slice(0, 8)}`;
+  if (nextStatus === 'TERKIRIM') {
+    return {
+      title: `Tandai pesanan ${shortOrder} terkirim?`,
+      description: `Pengiriman ke "${delivery.alamatTujuan}" akan ditandai Terkirim dan status pesanan ikut diperbarui menjadi Selesai.`,
+      note: 'Tindakan ini bersifat permanen. Pastikan paket benar-benar sudah diterima pelanggan.',
+      confirmLabel: 'Ya, Tandai Terkirim',
+      tone: 'success',
+      pendingLabel: 'Menyimpan...',
+    };
+  }
+  if (nextStatus === 'GAGAL_KIRIM') {
+    return {
+      title: `Tandai pesanan ${shortOrder} gagal kirim?`,
+      description: `Pengiriman ke "${delivery.alamatTujuan}" akan ditandai Gagal kirim.`,
+      note: 'Anda masih dapat mengantar ulang atau membatalkan pengiriman ini di tahap berikutnya.',
+      confirmLabel: 'Ya, Tandai Gagal',
+      tone: 'danger',
+      pendingLabel: 'Menyimpan...',
+    };
+  }
+  return {
+    title: `Batalkan pengiriman pesanan ${shortOrder}?`,
+    description: `Pengiriman ke "${delivery.alamatTujuan}" akan ditandai Dibatalkan dan tindakan ini tidak dapat diurungkan.`,
+    note: 'Stok dan status pembayaran pesanan tidak otomatis dikembalikan saat pengiriman dibatalkan.',
+    confirmLabel: 'Ya, Batalkan',
+    tone: 'danger',
+    pendingLabel: 'Membatalkan...',
+  };
+}
+
+const VALID_STATUS_KEYS = new Set(STATUS_TABS.map((t) => t.key));
+const VALID_PELAKSANA_KEYS = new Set<string>(
+  PELAKSANA_FILTERS.map((p) => p.key)
+);
+
+function parseStatusParam(raw: string | null): string {
+  const normalized = (raw || '').trim().toUpperCase();
+  return VALID_STATUS_KEYS.has(normalized) ? normalized : '';
+}
+
+function parsePelaksanaParam(raw: string | null): string {
+  const normalized = (raw || '').trim().toUpperCase();
+  return VALID_PELAKSANA_KEYS.has(normalized) ? normalized : 'ALL';
+}
+
+function AdminDeliveriesContent() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  const selectedStatus = parseStatusParam(searchParams.get('status'));
+  const pelaksanaFilter = parsePelaksanaParam(searchParams.get('pelaksana'));
+
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [pelaksanaFilter, setPelaksanaFilter] = useState<string>('ALL');
   const [page, setPage] = useState<number>(0);
   const [size] = useState<number>(10);
+
+  const updateUrlFilters = (nextStatus: string, nextPelaksana: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (nextStatus) {
+      params.set('status', nextStatus);
+    } else {
+      params.delete('status');
+    }
+    if (nextPelaksana && nextPelaksana !== 'ALL') {
+      params.set('pelaksana', nextPelaksana);
+    } else {
+      params.delete('pelaksana');
+    }
+    setPage(0);
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
   const [todayYmd, setTodayYmd] = useState<string>('');
   const [nowWallClockIso, setNowWallClockIso] = useState<string>('');
-
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [busyDeliveryId, setBusyDeliveryId] = useState<string | null>(null);
 
   const [confirmTarget, setConfirmTarget] = useState<DeliveryResponse | null>(
@@ -170,14 +341,22 @@ export default function AdminDeliveriesPage() {
   );
   const [confirmOngkir, setConfirmOngkir] = useState<string>('');
   const [confirmPengantar, setConfirmPengantar] = useState<string>('');
+  const [formValidationError, setFormValidationError] = useState<string | null>(
+    null
+  );
 
   const [pengantarTarget, setPengantarTarget] =
     useState<DeliveryResponse | null>(null);
   const [pengantarNama, setPengantarNama] = useState<string>('');
 
-  const [cancelTarget, setCancelTarget] = useState<DeliveryResponse | null>(
-    null
-  );
+  const [pendingStatusAction, setPendingStatusAction] = useState<{
+    delivery: DeliveryResponse;
+    nextStatus: ConfirmableStatus;
+  } | null>(null);
+
+  const tableSectionRef = useRef<HTMLElement | null>(null);
+  const inlineFormRef = useRef<HTMLElement | null>(null);
+  const { toasts, pushToast, dismissToast } = useToast();
 
   useEffect(() => {
     const updateClock = () => {
@@ -187,7 +366,7 @@ export default function AdminDeliveriesPage() {
       const dd = String(now.getDate()).padStart(2, '0');
       const hh = String(now.getHours()).padStart(2, '0');
       const min = String(now.getMinutes()).padStart(2, '0');
-      setTodayYmd(`${yyyy}-${mm}-${dd}`);
+      setTodayYmd(getTodayWibYmd());
       setNowWallClockIso(`${yyyy}-${mm}-${dd}T${hh}:${min}`);
     };
 
@@ -196,41 +375,129 @@ export default function AdminDeliveriesPage() {
     return () => clearInterval(timer);
   }, []);
 
+  // Scroll otomatis ke inline form saat salah satu form terbuka
+  useEffect(() => {
+    if (confirmTarget || pengantarTarget) {
+      requestAnimationFrame(() => {
+        inlineFormRef.current?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        });
+      });
+    }
+  }, [confirmTarget, pengantarTarget]);
+
+  // Satu query terpadu untuk seluruh pengiriman (dipakai papan alur + filter/pencarian penuh)
   const {
-    data: rawDeliveryData,
+    data: allDeliveries = [],
     isLoading,
+    isFetching,
     isError,
     error,
     refetch,
-  } = useQuery<DeliveryListResponse | DeliveryResponse[]>({
-    queryKey: ['admin-deliveries', selectedStatus, page, size],
-    queryFn: async () => {
-      const params: Record<string, string | number> = { page, size };
-      if (selectedStatus) {
-        params.status = selectedStatus;
-        params.statusDelivery = selectedStatus;
-      }
-      const res = await api.get<DeliveryListResponse | DeliveryResponse[]>(
-        '/api/deliveries',
-        { params }
-      );
-      return res.data;
-    },
+  } = useQuery<DeliveryResponse[]>({
+    queryKey: ['admin-deliveries'],
+    queryFn: fetchAllDeliveries,
   });
 
-  const deliveryPage = useMemo<DeliveryListResponse>(() => {
-    const q = searchQuery.trim().toLowerCase();
+  // Data perjalanan untuk papan alur 5 langkah
+  const {
+    data: allTrips = [],
+    isLoading: isLoadingFlowTrips,
+    refetch: refetchTrips,
+  } = useTrips('ALL');
 
-    const matchesFilter = (d: DeliveryResponse) => {
-      if (selectedStatus && d.statusDelivery !== selectedStatus) {
+  const idsInTrips = useMemo(() => {
+    const set = new Set<string>();
+    for (const trip of allTrips) {
+      if (
+        trip.status === 'RENCANA' ||
+        trip.status === 'DISETUJUI' ||
+        trip.status === 'BERJALAN' ||
+        trip.status === 'SELESAI'
+      ) {
+        for (const s of trip.stops) set.add(s.idDelivery);
+      }
+    }
+    return set;
+  }, [allTrips]);
+
+  const flowCounts = useMemo(() => {
+    let menungguPersetujuan = 0;
+    let siapBerangkat = 0;
+    let sedangMengantar = 0;
+    let selesaiHariIni = 0;
+
+    for (const trip of allTrips) {
+      if (trip.status === 'RENCANA') {
+        menungguPersetujuan += 1;
+      } else if (trip.status === 'DISETUJUI') {
+        siapBerangkat += 1;
+      } else if (trip.status === 'BERJALAN') {
+        sedangMengantar += 1;
+      } else if (trip.status === 'SELESAI') {
+        if (
+          todayYmd &&
+          isIsoOnWibDate(trip.selesaiAktual ?? trip.dibuatPada, todayYmd)
+        ) {
+          selesaiHariIni += 1;
+        }
+      }
+    }
+
+    let siapDirancang = 0;
+    let perluKonfirmasiAdmin = 0;
+    for (const d of allDeliveries) {
+      if (d.statusDelivery === 'MENUNGGU_KONFIRMASI_ADMIN') {
+        perluKonfirmasiAdmin += 1;
+      }
+      if (
+        d.pelaksana === 'MOTOR_TOKO' &&
+        (d.statusDelivery === 'MENUNGGU_PICKUP' ||
+          d.statusDelivery === 'DISIAPKAN') &&
+        !idsInTrips.has(d.idDelivery)
+      ) {
+        siapDirancang += 1;
+      }
+    }
+
+    return {
+      siapDirancang,
+      menungguPersetujuan,
+      siapBerangkat,
+      sedangMengantar,
+      selesaiHariIni,
+      perluKonfirmasiAdmin,
+    };
+  }, [allDeliveries, allTrips, idsInTrips, todayYmd]);
+
+  const isLoadingFlow = isLoading || isLoadingFlowTrips;
+
+  // Filter & pencarian penuh lintas seluruh dataset (otomatis hapus awalan '#')
+  const filteredDeliveries = useMemo(() => {
+    const rawTrimmed = searchQuery.trim();
+    const q = rawTrimmed.replace(/^#+/, '').toLowerCase();
+
+    return allDeliveries.filter((d) => {
+      if (selectedStatus === SIAP_DIRANCANG_STATUS_KEY) {
+        const isEligibleStatus =
+          d.pelaksana === 'MOTOR_TOKO' &&
+          (d.statusDelivery === 'MENUNGGU_PICKUP' ||
+            d.statusDelivery === 'DISIAPKAN');
+        if (!isEligibleStatus || idsInTrips.has(d.idDelivery)) {
+          return false;
+        }
+      } else if (selectedStatus && d.statusDelivery !== selectedStatus) {
         return false;
       }
+
       if (
         pelaksanaFilter !== 'ALL' &&
         (d.pelaksana || '').toUpperCase() !== pelaksanaFilter
       ) {
         return false;
       }
+
       if (!q) return true;
 
       const idOrder = String(d.idOrder || '').toLowerCase();
@@ -243,15 +510,20 @@ export default function AdminDeliveriesPage() {
             ? 'Karyawan toko'
             : ''
       ).toLowerCase();
-      const pelaksana = String(d.pelaksana || '').toLowerCase();
+      const pelaksanaRaw = String(d.pelaksana || '').toLowerCase();
       const pelaksanaLabel = formatPelaksanaLabel(d.pelaksana).toLowerCase();
-      const metode = String(d.metodeDeliv || '').toLowerCase();
+      const pelaksanaInfoLabel = getPelaksanaInfo(d.pelaksana).label.toLowerCase();
+      const metodeRaw = String(d.metodeDeliv || '').toLowerCase();
       const metodeLabel = formatMetodeDelivLabel(d.metodeDeliv).toLowerCase();
-      const status = String(d.statusDelivery || '').toLowerCase();
+      const metodeInfoLabel = getMetodeDelivInfo(d.metodeDeliv).label.toLowerCase();
+      const statusRaw = String(d.statusDelivery || '').toLowerCase();
       const statusLabel = formatDeliveryStatusLabel(
         d.statusDelivery
       ).toLowerCase();
-      const sumber = String(d.sumberJarak || '').toLowerCase();
+      const statusInfoLabel = getDeliveryStatusInfo(
+        d.statusDelivery
+      ).label.toLowerCase();
+      const sumberRaw = String(d.sumberJarak || '').toLowerCase();
       const sumberLabel = formatSumberJarakLabel(d.sumberJarak).toLowerCase();
 
       return (
@@ -259,82 +531,64 @@ export default function AdminDeliveriesPage() {
         idDelivery.includes(q) ||
         alamat.includes(q) ||
         pengantar.includes(q) ||
-        pelaksana.includes(q) ||
+        pelaksanaRaw.includes(q) ||
         pelaksanaLabel.includes(q) ||
-        metode.includes(q) ||
+        pelaksanaInfoLabel.includes(q) ||
+        metodeRaw.includes(q) ||
         metodeLabel.includes(q) ||
-        status.includes(q) ||
+        metodeInfoLabel.includes(q) ||
+        statusRaw.includes(q) ||
         statusLabel.includes(q) ||
-        sumber.includes(q) ||
+        statusInfoLabel.includes(q) ||
+        sumberRaw.includes(q) ||
         sumberLabel.includes(q)
       );
-    };
+    });
+  }, [allDeliveries, selectedStatus, pelaksanaFilter, searchQuery, idsInTrips]);
 
-    if (!rawDeliveryData) {
-      return {
-        content: [],
-        page,
-        size,
-        totalElements: 0,
-        totalPages: 0,
-      };
-    }
+  const totalElements = filteredDeliveries.length;
+  const totalPages = Math.max(1, Math.ceil(totalElements / size));
+  const safePage = Math.min(page, Math.max(0, totalPages - 1));
+  const deliveries = useMemo(() => {
+    const start = safePage * size;
+    return filteredDeliveries.slice(start, start + size);
+  }, [filteredDeliveries, safePage, size]);
 
-    if (Array.isArray(rawDeliveryData)) {
-      const filtered = rawDeliveryData.filter(matchesFilter);
-      const start = page * size;
-      return {
-        content: filtered.slice(start, start + size),
-        page,
-        size,
-        totalElements: filtered.length,
-        totalPages: Math.max(1, Math.ceil(filtered.length / size)),
-      };
-    }
+  const refreshAll = async () => {
+    await Promise.all([refetch(), refetchTrips()]);
+  };
 
-    const baseContent = Array.isArray(rawDeliveryData.content)
-      ? rawDeliveryData.content
-      : [];
-    const filteredContent = baseContent.filter(matchesFilter);
-    const isClientFiltered = Boolean(q) || pelaksanaFilter !== 'ALL';
-
-    return {
-      content: filteredContent,
-      page: rawDeliveryData.page ?? page,
-      size: rawDeliveryData.size ?? size,
-      totalElements: isClientFiltered
-        ? filteredContent.length
-        : (rawDeliveryData.totalElements ?? filteredContent.length),
-      totalPages: isClientFiltered
-        ? Math.max(1, Math.ceil(filteredContent.length / size))
-        : (rawDeliveryData.totalPages ?? 1),
-    };
-  }, [rawDeliveryData, selectedStatus, pelaksanaFilter, searchQuery, page, size]);
-
-  const deliveries = deliveryPage.content || [];
-  const totalPages = deliveryPage.totalPages || 0;
-  const totalElements = deliveryPage.totalElements || 0;
+  const focusFilteredTable = (statusKey: string, pelaksanaKey: string) => {
+    setSearchQuery('');
+    updateUrlFilters(statusKey, pelaksanaKey);
+    tableSectionRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start',
+    });
+  };
 
   const executeUpdateStatus = async (
     delivery: DeliveryResponse,
     nextStatus: string
   ) => {
-    setActionError(null);
-    setActionSuccess(null);
     setBusyDeliveryId(delivery.idDelivery);
 
     try {
       await api.patch(`/api/deliveries/${delivery.idDelivery}/status`, null, {
         params: { statusDelivery: nextStatus },
       });
-      setActionSuccess(
-        `Status pengiriman #${delivery.idOrder.slice(0, 8)} berhasil diubah menjadi ${formatDeliveryStatusLabel(nextStatus)}.`
+      pushToast(
+        'success',
+        `Status pesanan #${delivery.idOrder.slice(0, 8)} diubah menjadi "${formatDeliveryStatusLabel(nextStatus)}".`,
+        'Status diperbarui'
       );
-      setCancelTarget(null);
-      await refetch();
+      setPendingStatusAction(null);
+      await refreshAll();
     } catch (err) {
-      setActionError(
-        getErrorMessage(err, 'Gagal mengubah status pengiriman.')
+      pushToast(
+        'error',
+        getErrorMessage(err, 'Gagal mengubah status pengiriman.'),
+        'Gagal memperbarui status'
       );
     } finally {
       setBusyDeliveryId(null);
@@ -345,18 +599,17 @@ export default function AdminDeliveriesPage() {
     delivery: DeliveryResponse,
     nextStatus: string
   ) => {
-    if (nextStatus === 'DIBATALKAN') {
-      setActionError(null);
-      setActionSuccess(null);
-      setCancelTarget(delivery);
+    if (isConfirmableStatus(nextStatus)) {
+      setPendingStatusAction({ delivery, nextStatus });
       return;
     }
     executeUpdateStatus(delivery, nextStatus);
   };
 
+  // Pastikan hanya 1 inline form terbuka pada satu waktu
   const openConfirmModal = (delivery: DeliveryResponse) => {
-    setActionError(null);
-    setActionSuccess(null);
+    setPengantarTarget(null);
+    setFormValidationError(null);
     setConfirmTarget(delivery);
     setConfirmOngkir(String(delivery.ongkir ?? 0));
     setConfirmPengantar(delivery.namaPengantar || '');
@@ -367,27 +620,26 @@ export default function AdminDeliveriesPage() {
   const handleSubmitConfirmAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!confirmTarget) return;
+    setFormValidationError(null);
 
     if (confirmOngkir.trim() === '') {
-      setActionError('Ongkir wajib diisi dan tidak boleh kosong.');
+      setFormValidationError('Ongkir wajib diisi dan tidak boleh kosong.');
       return;
     }
 
     const parsedOngkir = Number(confirmOngkir);
     if (Number.isNaN(parsedOngkir) || parsedOngkir < 0) {
-      setActionError(
+      setFormValidationError(
         'Ongkir tidak boleh bernilai negatif (minimal Rp 0).'
       );
       return;
     }
 
     if (!confirmPengantar.trim()) {
-      setActionError('Nama pengantar wajib diisi untuk konfirmasi admin.');
+      setFormValidationError('Nama pengantar wajib diisi untuk konfirmasi.');
       return;
     }
 
-    setActionError(null);
-    setActionSuccess(null);
     setBusyDeliveryId(confirmTarget.idDelivery);
 
     try {
@@ -398,14 +650,18 @@ export default function AdminDeliveriesPage() {
           namaPengantar: confirmPengantar.trim(),
         }
       );
-      setActionSuccess(
-        `Pengiriman #${confirmTarget.idOrder.slice(0, 8)} berhasil dikonfirmasi dengan ongkir ${formatRupiah(parsedOngkir)} & pengantar ${confirmPengantar.trim()}.`
+      pushToast(
+        'success',
+        `Pesanan #${confirmTarget.idOrder.slice(0, 8)} dikonfirmasi (${formatRupiah(parsedOngkir)} • ${confirmPengantar.trim()}).`,
+        'Ongkir dikonfirmasi'
       );
       setConfirmTarget(null);
-      await refetch();
+      await refreshAll();
     } catch (err) {
-      setActionError(
-        getErrorMessage(err, 'Gagal melakukan konfirmasi admin.')
+      pushToast(
+        'error',
+        getErrorMessage(err, 'Gagal melakukan konfirmasi ongkir.'),
+        'Gagal konfirmasi'
       );
     } finally {
       setBusyDeliveryId(null);
@@ -413,8 +669,8 @@ export default function AdminDeliveriesPage() {
   };
 
   const openPengantarModal = (delivery: DeliveryResponse) => {
-    setActionError(null);
-    setActionSuccess(null);
+    setConfirmTarget(null);
+    setFormValidationError(null);
     setPengantarTarget(delivery);
     setPengantarNama(delivery.namaPengantar || '');
   };
@@ -422,14 +678,13 @@ export default function AdminDeliveriesPage() {
   const handleSubmitPengantar = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pengantarTarget) return;
+    setFormValidationError(null);
 
     if (!pengantarNama.trim()) {
-      setActionError('Nama pengantar tidak boleh kosong.');
+      setFormValidationError('Nama pengantar tidak boleh kosong.');
       return;
     }
 
-    setActionError(null);
-    setActionSuccess(null);
     setBusyDeliveryId(pengantarTarget.idDelivery);
 
     try {
@@ -439,14 +694,18 @@ export default function AdminDeliveriesPage() {
           namaPengantar: pengantarNama.trim(),
         }
       );
-      setActionSuccess(
-        `Nama pengantar untuk order #${pengantarTarget.idOrder.slice(0, 8)} berhasil diperbarui menjadi ${pengantarNama.trim()}.`
+      pushToast(
+        'success',
+        `Pengantar untuk pesanan #${pengantarTarget.idOrder.slice(0, 8)} diubah menjadi ${pengantarNama.trim()}.`,
+        'Pengantar diperbarui'
       );
       setPengantarTarget(null);
-      await refetch();
+      await refreshAll();
     } catch (err) {
-      setActionError(
-        getErrorMessage(err, 'Gagal memperbarui nama pengantar.')
+      pushToast(
+        'error',
+        getErrorMessage(err, 'Gagal memperbarui nama pengantar.'),
+        'Gagal menyimpan'
       );
     } finally {
       setBusyDeliveryId(null);
@@ -458,708 +717,1153 @@ export default function AdminDeliveriesPage() {
     pelaksanaFilter !== 'ALL' ||
     Boolean(selectedStatus);
 
+  // Strip langkah berikutnya yang ringkas (tidak mengulang banner konfirmasi ongkir dari AdminOrderAlert)
+  const nextStepStrip = useMemo(() => {
+    if (flowCounts.menungguPersetujuan > 0) {
+      return {
+        tone: 'indigo' as const,
+        teks: `${flowCounts.menungguPersetujuan} rencana perjalanan menunggu persetujuan.`,
+        ctaLabel: 'Tinjau & Setujui',
+        ctaHref: '/admin/deliveries/rencana?tab=RENCANA',
+      };
+    }
+    if (flowCounts.sedangMengantar > 0) {
+      return {
+        tone: 'orange' as const,
+        teks: `${flowCounts.sedangMengantar} perjalanan sedang mengantar di lapangan.`,
+        ctaLabel: 'Buka Mode Kurir (HP)',
+        ctaHref: '/admin/deliveries/kurir',
+      };
+    }
+    if (flowCounts.siapBerangkat > 0) {
+      return {
+        tone: 'indigo' as const,
+        teks: `${flowCounts.siapBerangkat} perjalanan sudah disetujui dan siap berangkat.`,
+        ctaLabel: 'Mulai di Mode Kurir',
+        ctaHref: '/admin/deliveries/kurir',
+      };
+    }
+    if (flowCounts.siapDirancang > 0) {
+      return {
+        tone: 'indigo' as const,
+        teks: `${flowCounts.siapDirancang} pesanan kurir toko siap digabungkan ke rute otomatis.`,
+        ctaLabel: 'Buat Rencana Otomatis',
+        ctaHref: '/admin/deliveries/rencana',
+      };
+    }
+    if (flowCounts.perluKonfirmasiAdmin > 0) {
+      return {
+        tone: 'amber' as const,
+        teks: `${flowCounts.perluKonfirmasiAdmin} pesanan pihak ketiga perlu diisi ongkir pada tabel di bawah.`,
+        ctaLabel: 'Filter Perlu Konfirmasi',
+        ctaFilter: {
+          status: 'MENUNGGU_KONFIRMASI_ADMIN',
+          pelaksana: 'PIHAK_KETIGA',
+        },
+      };
+    }
+    return {
+      tone: 'emerald' as const,
+      teks:
+        flowCounts.selesaiHariIni > 0
+          ? `Semua pengiriman terjadwal aman terkendali (${flowCounts.selesaiHariIni} perjalanan selesai hari ini).`
+          : 'Semua pengiriman terjadwal saat ini aman terkendali.',
+      ctaLabel: 'Lihat Metrik',
+      ctaHref: '/admin/deliveries/metrik',
+    };
+  }, [flowCounts]);
+
+  const flowBoardSteps: Array<{
+    step: number;
+    label: string;
+    satuan: string;
+    count: number;
+    hint: string;
+    accent: string;
+    href?: string;
+    filter?: { status: string; pelaksana: string };
+  }> = [
+    {
+      step: 1,
+      label: 'Siap dirancang',
+      satuan: 'pesanan',
+      count: flowCounts.siapDirancang,
+      hint: 'Filter menunggu diambil & disiapkan',
+      accent: 'text-[#1E40AF] bg-[#DBEAFE] border-[#2563EB]/30',
+      filter: { status: SIAP_DIRANCANG_STATUS_KEY, pelaksana: 'MOTOR_TOKO' },
+    },
+    {
+      step: 2,
+      label: 'Menunggu persetujuan',
+      satuan: 'perjalanan',
+      count: flowCounts.menungguPersetujuan,
+      hint: 'Tinjau rencana otomatis',
+      accent: 'text-[#92400E] bg-[#FEF3C7] border-[#D97706]/35',
+      href: '/admin/deliveries/rencana?tab=RENCANA',
+    },
+    {
+      step: 3,
+      label: 'Siap berangkat',
+      satuan: 'perjalanan',
+      count: flowCounts.siapBerangkat,
+      hint: 'Lihat perjalanan disetujui',
+      accent: 'text-[#3529BF] bg-[#E7EFFF] border-[#4737FF]/25',
+      href: '/admin/deliveries/rencana?tab=DISETUJUI',
+    },
+    {
+      step: 4,
+      label: 'Sedang mengantar',
+      satuan: 'perjalanan',
+      count: flowCounts.sedangMengantar,
+      hint: 'Buka Mode Kurir (HP)',
+      accent: 'text-[#C2410C] bg-[#FFEDD5] border-[#F75C03]/30',
+      href: '/admin/deliveries/kurir',
+    },
+    {
+      step: 5,
+      label: 'Selesai hari ini',
+      satuan: 'perjalanan',
+      count: flowCounts.selesaiHariIni,
+      hint: 'Buka tab Riwayat',
+      accent: 'text-[#0F5132] bg-[#ECFDF5] border-[#159A68]/30',
+      href: '/admin/deliveries/rencana?tab=RIWAYAT',
+    },
+  ];
+
+  const activeStatusLabel =
+    selectedStatus === SIAP_DIRANCANG_STATUS_KEY
+      ? 'Siap dirancang (Menunggu diambil & Disiapkan)'
+      : selectedStatus
+        ? getDeliveryStatusInfo(selectedStatus).label
+        : '';
+
+  const confirmDialogData = pendingStatusAction
+    ? getConfirmDialogCopy(
+        pendingStatusAction.delivery,
+        pendingStatusAction.nextStatus
+      )
+    : null;
+
+  const resetAllFilters = () => {
+    setSearchQuery('');
+    updateUrlFilters('', 'ALL');
+  };
+
   return (
     <>
-      {/* Header SaaS Froznfood 2.0 */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
-          <div>
-            <p className="text-[11px] font-extrabold tracking-[0.16em] text-[#4737FF] uppercase">
-              FROZNFOOD 2.0 • COLD-CHAIN LOGISTICS
-            </p>
-            <h1 className="font-heading text-2xl sm:text-3xl font-extrabold text-[#171725] mt-1">
-              Manajemen Pengiriman
-            </h1>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-            <Link
-              href="/admin/deliveries/rute"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold transition-colors shadow-sm shadow-[#4737FF]/25"
-            >
-              <Route className="w-3.5 h-3.5" />
-              <span>Rute Kurir</span>
-            </Link>
-
-            <button
-              type="button"
-              onClick={() => refetch()}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-[#E6E8F0] hover:bg-[#F1F3F8] text-[#171725] text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
-            >
-              <RefreshCw className="w-3.5 h-3.5 text-[#4737FF]" />
-              <span>Muat Ulang Tabel</span>
-            </button>
-          </div>
+      {/* Header Pusat Pengiriman */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5">
+        <div>
+          <p className="text-xs font-extrabold tracking-[0.14em] text-[#4737FF] uppercase">
+            PUSAT PENGIRIMAN • {BRAND_NAME.toUpperCase()}
+          </p>
+          <h1 className="font-heading text-2xl sm:text-3xl font-extrabold text-[#171725] mt-1">
+            Semua Pengiriman
+          </h1>
+          <p className="text-sm text-[#4B5068] mt-1">
+            Pantau alur pengiriman dari pesanan masuk hingga selesai diantar.
+          </p>
         </div>
 
-        {/* Kartu Status Pantauan Pesanan Masuk Real-Time */}
-        <AdminOrderMonitorCard showDeliveriesLink={false} className="mb-6" />
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <Link
+            href="/admin/deliveries/rencana"
+            className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold transition-colors shadow-sm shadow-[#4737FF]/25"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>Rencana Otomatis</span>
+          </Link>
 
-        {/* Catatan Sistem */}
-        <div className="mb-6 flex items-start gap-2.5 rounded-2xl bg-[#E7EFFF] border border-[#D1CDFF] p-3.5 text-xs text-[#171725]">
-          <Info className="w-4 h-4 text-[#4737FF] shrink-0 mt-0.5" />
-          <span>
-            <strong>Catatan Sistem:</strong> Pengiriman berstatus{' '}
-            <strong className="text-[#4737FF]">Perlu Konfirmasi</strong> wajib
-            dikonfirmasi ongkir dan nama pengantarnya terlebih dahulu sebelum
-            masuk ke tahap pickup.
+          <button
+            type="button"
+            onClick={() => refreshAll()}
+            disabled={isFetching}
+            title={isFetching ? 'Sedang memuat ulang data pengiriman' : undefined}
+            className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-[#E6E8F0] hover:bg-[#F8FAFF] disabled:opacity-60 text-[#171725] text-sm font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed shadow-2xs"
+          >
+            <RefreshCw
+              className={`w-4 h-4 text-[#4737FF] ${isFetching ? 'animate-spin' : ''}`}
+            />
+            <span>{isFetching ? 'Memuat...' : 'Muat Ulang'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Kartu Status Pantauan Pesanan Masuk Real-Time */}
+      <AdminOrderMonitorCard showDeliveriesLink={false} className="mb-6" />
+
+      {/* Ringkasan Alur 5 Langkah + Strip Langkah Berikutnya (dipadatkan jadi 1 blok rapi) */}
+      <section
+        aria-label="Alur pengiriman hari ini"
+        className="ff-card bg-white p-4 sm:p-5 mb-5 space-y-3.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-heading text-sm sm:text-base font-extrabold text-[#171725]">
+            Alur Pengiriman Hari Ini
+          </h2>
+          <span className="text-xs text-[#4B5068]">
+            Pilih tahap untuk membuka atau menyaring daftar
           </span>
         </div>
 
-        {/* Pencarian & Filter Status / Pelaksana */}
-        <section className="ff-card p-4 sm:p-5 bg-white mb-6 space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="relative flex-1 max-w-xl">
-              <Search className="w-4 h-4 text-[#77788A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setPage(0);
-                }}
-                placeholder="Cari ID Order (#da64d7bd), alamat tujuan, nama kurir/pengantar, atau metode..."
-                className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-10 pr-9 py-2.5 text-xs text-[#171725] focus:border-[#4737FF] focus:outline-none transition-colors"
+        {isLoadingFlow ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 animate-pulse">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <div
+                key={n}
+                className="h-20 rounded-xl bg-[#F8FAFF] border border-[#E6E8F0]"
               />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setPage(0);
-                  }}
-                  aria-label="Bersihkan pencarian"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#77788A] hover:text-[#171725] cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
+            ))}
+          </div>
+        ) : (
+          <ol className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+            {flowBoardSteps.map((item) => {
+              const isSelectedCard =
+                item.filter !== undefined &&
+                selectedStatus === item.filter.status &&
+                pelaksanaFilter === item.filter.pelaksana;
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {PELAKSANA_FILTERS.map((pf) => {
-                const isActive = pelaksanaFilter === pf.key;
-                return (
-                  <button
-                    key={pf.key}
-                    type="button"
-                    onClick={() => {
-                      setPelaksanaFilter(pf.key);
-                      setPage(0);
-                    }}
-                    className={`px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      isActive
-                        ? 'bg-[#171725] text-white'
-                        : 'bg-[#F8FAFF] border border-[#E6E8F0] text-[#5E5E6A] hover:border-[#4737FF] hover:text-[#171725]'
-                    }`}
-                  >
-                    {pf.label}
-                  </button>
-                );
-              })}
-            </div>
+              const cardInner = (
+                <div
+                  className={`h-full rounded-xl border p-3 transition-all flex flex-col justify-between gap-1.5 ${
+                    isSelectedCard
+                      ? 'border-[#4737FF] bg-[#E7EFFF]/45 shadow-2xs'
+                      : 'border-[#E6E8F0] bg-[#F8FAFF]/60 hover:border-[#4737FF] hover:bg-white'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-xs font-bold text-[#4B5068] leading-snug">
+                      {item.step}. {item.label}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#5F6479] shrink-0" />
+                  </div>
+                  <div className="flex items-baseline gap-1.5 tabular-nums">
+                    <span
+                      className={`inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded-lg border text-base font-heading font-extrabold ${item.accent}`}
+                    >
+                      {item.count}
+                    </span>
+                    <span className="text-xs font-medium text-[#4B5068]">
+                      {item.satuan}
+                    </span>
+                  </div>
+                </div>
+              );
+
+              return (
+                <li
+                  key={item.step}
+                  className={item.step === 5 ? 'col-span-2 sm:col-span-1' : ''}
+                >
+                  {item.href ? (
+                    <Link href={item.href} className="block h-full">
+                      {cardInner}
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (item.filter) {
+                          focusFilteredTable(
+                            item.filter.status,
+                            item.filter.pelaksana
+                          );
+                        }
+                      }}
+                      className="block w-full h-full text-left cursor-pointer"
+                    >
+                      {cardInner}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+
+        {/* Strip Langkah Berikutnya 1 Baris */}
+        <div
+          className={`rounded-xl border px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+            nextStepStrip.tone === 'amber'
+              ? 'bg-[#FFFBEB] border-[#F59E0B]/40'
+              : nextStepStrip.tone === 'orange'
+                ? 'bg-[#FFF7ED] border-[#F75C03]/35'
+                : nextStepStrip.tone === 'emerald'
+                  ? 'bg-[#ECFDF5] border-[#159A68]/30'
+                  : 'bg-[#E7EFFF]/60 border-[#4737FF]/25'
+          }`}
+        >
+          <div className="flex items-center gap-2 text-xs sm:text-sm text-[#171725] min-w-0">
+            {nextStepStrip.tone === 'emerald' ? (
+              <CheckCircle2 className="w-4 h-4 text-[#0F5132] shrink-0" />
+            ) : nextStepStrip.tone === 'orange' ? (
+              <Navigation className="w-4 h-4 text-[#C2410C] shrink-0" />
+            ) : (
+              <ClipboardCheck className="w-4 h-4 text-[#4737FF] shrink-0" />
+            )}
+            <span className="font-semibold">{nextStepStrip.teks}</span>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#E6E8F0]">
-            <div className="flex flex-wrap items-center gap-2">
-              {STATUS_TABS.map((tab) => {
-                const isActive = selectedStatus === tab.key;
-                return (
-                  <button
-                    key={tab.key || 'ALL'}
-                    type="button"
-                    onClick={() => {
-                      setSelectedStatus(tab.key);
-                      setPage(0);
-                      setActionError(null);
-                      setActionSuccess(null);
-                    }}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      isActive
-                        ? 'bg-[#4737FF] text-white shadow-sm shadow-[#4737FF]/25'
-                        : 'bg-[#F8FAFF] border border-[#E6E8F0] text-[#5E5E6A] hover:border-[#4737FF] hover:text-[#171725]'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
+          {nextStepStrip.ctaHref ? (
+            <Link
+              href={nextStepStrip.ctaHref}
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#E6E8F0] hover:border-[#4737FF] text-[#4737FF] text-xs font-extrabold transition-colors shrink-0 self-start sm:self-auto"
+            >
+              <span>{nextStepStrip.ctaLabel}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                if (nextStepStrip.ctaFilter) {
+                  focusFilteredTable(
+                    nextStepStrip.ctaFilter.status,
+                    nextStepStrip.ctaFilter.pelaksana
+                  );
+                }
+              }}
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#D97706]/40 hover:bg-[#FEF3C7] text-[#92400E] text-xs font-extrabold transition-colors cursor-pointer shrink-0 self-start sm:self-auto"
+            >
+              <span>{nextStepStrip.ctaLabel}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </section>
 
-            {hasActiveFilter && (
+      {/* Pencarian & Filter Status / Pelaksana */}
+      <section className="ff-card p-4 sm:p-5 bg-white mb-5 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-xl">
+            <Search className="w-4 h-4 text-[#5F6479] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(0);
+              }}
+              aria-label="Cari pesanan pengiriman"
+              placeholder="Cari nomor pesanan (#da64d7bd), alamat, nama pengantar, atau status..."
+              className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-10 pr-10 py-2.5 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus:outline-none transition-colors"
+            />
+            {searchQuery && (
               <button
                 type="button"
                 onClick={() => {
                   setSearchQuery('');
-                  setPelaksanaFilter('ALL');
-                  setSelectedStatus('');
                   setPage(0);
                 }}
-                className="text-xs font-bold text-[#4737FF] hover:underline cursor-pointer"
+                aria-label="Bersihkan pencarian"
+                className="w-7 h-7 rounded-full hover:bg-slate-200/70 text-[#4B5068] hover:text-[#171725] flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
               >
-                Reset Semua Filter
+                <X className="w-4 h-4" />
               </button>
             )}
           </div>
-        </section>
 
-        {/* Pesan Error / Sukses */}
-        {actionError && (
           <div
-            role="alert"
-            className="mb-6 flex items-start justify-between gap-3 rounded-2xl border border-[#E5484D]/30 bg-[#E5484D]/10 p-4 text-xs text-[#E5484D]"
+            role="group"
+            aria-label="Filter pelaksana pengiriman"
+            className="flex flex-wrap items-center gap-1.5"
           >
-            <div className="flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span className="font-medium">{actionError}</span>
+            {PELAKSANA_FILTERS.map((pf) => {
+              const isActive = pelaksanaFilter === pf.key;
+              return (
+                <button
+                  key={pf.key}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => {
+                    updateUrlFilters(selectedStatus, pf.key);
+                  }}
+                  className={`min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer border ${
+                    isActive
+                      ? 'bg-[#171725] border-[#171725] text-white'
+                      : 'bg-[#F8FAFF] border-[#E6E8F0] text-[#4B5068] hover:border-[#4737FF] hover:text-[#171725]'
+                  }`}
+                >
+                  {pf.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#E6E8F0]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {STATUS_TABS.map((tab) => {
+              const isActive = selectedStatus === tab.key;
+              return (
+                <button
+                  key={tab.key || 'ALL'}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => {
+                    updateUrlFilters(tab.key, pelaksanaFilter);
+                  }}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer border ${
+                    isActive
+                      ? 'bg-[#4737FF] border-[#4737FF] text-white shadow-xs shadow-[#4737FF]/25'
+                      : 'bg-[#F8FAFF] border-[#E6E8F0] text-[#4B5068] hover:border-[#4737FF] hover:text-[#171725]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={resetAllFilters}
+              className="text-xs font-bold text-[#4737FF] hover:underline cursor-pointer"
+            >
+              Reset Semua Filter
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* Inline Form Tunggal (Konfirmasi Ongkir ATAU Ubah Pengantar) — auto scrollIntoView */}
+      {confirmTarget && (
+        <section
+          ref={inlineFormRef}
+          aria-label="Form konfirmasi ongkir kurir pihak ketiga"
+          className="mb-5 ff-card p-5 sm:p-6 border-2 border-[#C2410C] bg-white"
+        >
+          <div className="flex items-start justify-between gap-3 pb-3 mb-4 border-b border-[#E6E8F0]">
+            <div>
+              <h2 className="font-heading text-base font-extrabold text-[#171725]">
+                Konfirmasi Ongkir Pihak Ketiga (Pesanan #
+                {confirmTarget.idOrder.slice(0, 8)})
+              </h2>
+              <p className="text-sm text-[#4B5068] mt-0.5 tabular-nums">
+                Alamat: {confirmTarget.alamatTujuan} ({confirmTarget.jarak} km)
+              </p>
             </div>
             <button
               type="button"
-              onClick={() => setActionError(null)}
-              className="text-[#E5484D] hover:opacity-75 cursor-pointer"
+              onClick={() => setConfirmTarget(null)}
+              aria-label="Tutup form konfirmasi"
+              className="w-9 h-9 rounded-xl text-[#4B5068] hover:text-[#171725] hover:bg-[#F1F3F8] flex items-center justify-center cursor-pointer shrink-0"
             >
-              <X className="w-4 h-4" />
+              <X className="w-5 h-5" />
             </button>
           </div>
-        )}
 
-        {actionSuccess && (
-          <div
-            role="status"
-            className="mb-6 flex items-start justify-between gap-3 rounded-2xl border border-[#159A68]/30 bg-[#159A68]/10 p-4 text-xs text-[#159A68]"
+          {formValidationError && (
+            <p
+              role="alert"
+              className="mb-3 text-sm font-semibold text-[#B91C1C]"
+            >
+              {formValidationError}
+            </p>
+          )}
+
+          <form
+            onSubmit={handleSubmitConfirmAdmin}
+            noValidate
+            className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end"
           >
-            <div className="flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-              <span className="font-semibold">{actionSuccess}</span>
+            <div>
+              <label
+                htmlFor="confirm-ongkir-input"
+                className="block text-xs font-bold text-[#171725] mb-1.5"
+              >
+                Ongkir Final (Rp, minimal 0)
+              </label>
+              <input
+                id="confirm-ongkir-input"
+                type="number"
+                step="any"
+                min={0}
+                value={confirmOngkir}
+                onChange={(e) => setConfirmOngkir(e.target.value)}
+                className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#171725] tabular-nums focus:border-[#4737FF] focus:outline-none"
+              />
             </div>
-            <button
-              type="button"
-              onClick={() => setActionSuccess(null)}
-              className="text-[#159A68] hover:opacity-75 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
 
-        {/* Form Konfirmasi Admin */}
-        {confirmTarget && (
-          <section className="mb-6 ff-card p-6 border-2 border-[#F75C03] bg-white">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-[#E6E8F0]">
-              <div>
-                <h2 className="font-heading text-sm font-extrabold text-[#171725]">
-                  Konfirmasi Pengiriman Pihak Ketiga (Order #
-                  {confirmTarget.idOrder.slice(0, 8)}...)
-                </h2>
-                <p className="text-xs text-[#77788A]">
-                  Alamat: {confirmTarget.alamatTujuan} ({confirmTarget.jarak}{' '}
-                  km)
-                </p>
-              </div>
+            <div>
+              <label
+                htmlFor="confirm-pengantar-input"
+                className="block text-xs font-bold text-[#171725] mb-1.5"
+              >
+                Nama Pengantar / Ekspedisi
+              </label>
+              <input
+                id="confirm-pengantar-input"
+                type="text"
+                placeholder="Contoh: Lalamove - Budi (AB 1234 XY)"
+                value={confirmPengantar}
+                onChange={(e) => setConfirmPengantar(e.target.value)}
+                className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="submit"
+                disabled={busyDeliveryId === confirmTarget.idDelivery}
+                className="min-h-[42px] flex-1 px-4 py-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] disabled:opacity-50 text-white text-sm font-bold cursor-pointer disabled:cursor-not-allowed"
+              >
+                {busyDeliveryId === confirmTarget.idDelivery
+                  ? 'Menyimpan...'
+                  : 'Simpan & Konfirmasi'}
+              </button>
               <button
                 type="button"
                 onClick={() => setConfirmTarget(null)}
-                className="text-[#77788A] hover:text-[#171725] cursor-pointer"
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-white border border-[#E6E8F0] hover:bg-[#F8FAFF] text-[#171725] text-sm font-semibold cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                Batal
               </button>
             </div>
+          </form>
+        </section>
+      )}
 
-            <form
-              onSubmit={handleSubmitConfirmAdmin}
-              noValidate
-              className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end"
+      {!confirmTarget && pengantarTarget && (
+        <section
+          ref={inlineFormRef}
+          aria-label="Form ubah nama pengantar"
+          className="mb-5 ff-card p-5 sm:p-6 border-2 border-[#4737FF] bg-white"
+        >
+          <div className="flex items-start justify-between gap-3 pb-3 mb-4 border-b border-[#E6E8F0]">
+            <div>
+              <h2 className="font-heading text-base font-extrabold text-[#171725]">
+                Ubah Nama Pengantar (Pesanan #
+                {pengantarTarget.idOrder.slice(0, 8)})
+              </h2>
+              <p className="text-sm text-[#4B5068] mt-0.5">
+                Status saat ini:{' '}
+                <strong>
+                  {getDeliveryStatusInfo(pengantarTarget.statusDelivery).label}
+                </strong>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPengantarTarget(null)}
+              aria-label="Tutup form pengantar"
+              className="w-9 h-9 rounded-xl text-[#4B5068] hover:text-[#171725] hover:bg-[#F1F3F8] flex items-center justify-center cursor-pointer shrink-0"
             >
-              <div>
-                <label className="block text-xs font-semibold text-[#171725] mb-1.5">
-                  Ongkir Final (Rp, minimal 0)
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  value={confirmOngkir}
-                  onChange={(e) => setConfirmOngkir(e.target.value)}
-                  className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white px-3.5 py-2.5 text-sm text-[#171725] focus:border-[#4737FF] focus:outline-none"
-                />
-              </div>
+              <X className="w-5 h-5" />
+            </button>
+          </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#171725] mb-1.5">
-                  Nama Pengantar / Ekspedisi
-                </label>
-                <input
-                  type="text"
-                  placeholder="Contoh: Lalamove - Budi (AB 1234 XY)"
-                  value={confirmPengantar}
-                  onChange={(e) => setConfirmPengantar(e.target.value)}
-                  className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white px-3.5 py-2.5 text-sm text-[#171725] focus:border-[#4737FF] focus:outline-none"
-                />
-              </div>
+          {formValidationError && (
+            <p
+              role="alert"
+              className="mb-3 text-sm font-semibold text-[#B91C1C]"
+            >
+              {formValidationError}
+            </p>
+          )}
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="submit"
-                  disabled={busyDeliveryId === confirmTarget.idDelivery}
-                  className="flex-1 px-4 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-                >
-                  {busyDeliveryId === confirmTarget.idDelivery
-                    ? 'Menyimpan...'
-                    : 'Simpan & Konfirmasi'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmTarget(null)}
-                  className="px-4 py-2.5 rounded-xl bg-white border border-[#E6E8F0] text-[#171725] text-xs font-semibold cursor-pointer"
-                >
-                  Batal
-                </button>
-              </div>
-            </form>
-          </section>
-        )}
+          <form
+            onSubmit={handleSubmitPengantar}
+            noValidate
+            className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3"
+          >
+            <div className="flex-1">
+              <label
+                htmlFor="pengantar-nama-input"
+                className="block text-xs font-bold text-[#171725] mb-1.5"
+              >
+                Nama Pengantar / Kurir Toko
+              </label>
+              <input
+                id="pengantar-nama-input"
+                type="text"
+                placeholder="Masukkan nama kurir pengantar..."
+                value={pengantarNama}
+                onChange={(e) => setPengantarNama(e.target.value)}
+                className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus:outline-none"
+              />
+            </div>
 
-        {/* Form Ubah Nama Pengantar */}
-        {pengantarTarget && (
-          <section className="mb-6 ff-card p-6 border-2 border-[#4737FF] bg-white">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-[#E6E8F0]">
-              <div>
-                <h2 className="font-heading text-sm font-extrabold text-[#171725]">
-                  Atur / Ubah Nama Pengantar (Order #
-                  {pengantarTarget.idOrder.slice(0, 8)}...)
-                </h2>
-                <p className="text-xs text-[#77788A]">
-                  Status saat ini:{' '}
-                  {formatDeliveryStatusLabel(pengantarTarget.statusDelivery)}
-                </p>
-              </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="submit"
+                disabled={busyDeliveryId === pengantarTarget.idDelivery}
+                className="min-h-[42px] px-5 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-50 text-white text-sm font-bold cursor-pointer disabled:cursor-not-allowed"
+              >
+                {busyDeliveryId === pengantarTarget.idDelivery
+                  ? 'Menyimpan...'
+                  : 'Simpan Pengantar'}
+              </button>
               <button
                 type="button"
                 onClick={() => setPengantarTarget(null)}
-                className="text-[#77788A] hover:text-[#171725] cursor-pointer"
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#F1F3F8] hover:bg-[#E6E8F0] text-[#171725] text-sm font-semibold cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                Batal
               </button>
             </div>
+          </form>
+        </section>
+      )}
 
-            <form
-              onSubmit={handleSubmitPengantar}
-              noValidate
-              className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3"
-            >
-              <div className="flex-1">
-                <label className="block text-xs font-semibold text-[#171725] mb-1.5">
-                  Nama Pengantar / Kurir Toko
-                </label>
-                <input
-                  type="text"
-                  placeholder="Masukkan nama kurir pengantar..."
-                  value={pengantarNama}
-                  onChange={(e) => setPengantarNama(e.target.value)}
-                  className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white px-3.5 py-2.5 text-sm text-[#171725] focus:border-[#4737FF] focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="submit"
-                  disabled={busyDeliveryId === pengantarTarget.idDelivery}
-                  className="px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-                >
-                  {busyDeliveryId === pengantarTarget.idDelivery
-                    ? 'Menyimpan...'
-                    : 'Simpan Pengantar'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPengantarTarget(null)}
-                  className="px-4 py-2.5 rounded-xl bg-[#F1F3F8] text-[#171725] text-xs font-semibold cursor-pointer"
-                >
-                  Batal
-                </button>
-              </div>
-            </form>
-          </section>
-        )}
-
-        {/* Tabel Daftar Pengiriman */}
-        <section className="ff-card p-6 bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-4 border-b border-[#E6E8F0]">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#E7EFFF] text-[#4737FF] flex items-center justify-center">
-                <Truck className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="font-heading text-base font-extrabold text-[#171725]">
-                  Daftar Pengiriman Pesanan
-                </h2>
-                <p className="text-xs text-[#77788A]">
-                  Menampilkan {deliveries.length} dari total {totalElements}{' '}
-                  pengiriman
-                  {searchQuery.trim()
-                    ? ` untuk pencarian "${searchQuery.trim()}"`
-                    : ''}
-                </p>
-              </div>
+      {/* Daftar Pengiriman */}
+      <section ref={tableSectionRef} className="ff-card p-4 sm:p-6 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-4 border-b border-[#E6E8F0]">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#E7EFFF] text-[#4737FF] flex items-center justify-center shrink-0">
+              <Truck className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-heading text-base sm:text-lg font-extrabold text-[#171725]">
+                Daftar Pengiriman Pesanan
+              </h2>
+              <p className="text-xs sm:text-sm text-[#4B5068] tabular-nums">
+                Menampilkan <strong>{deliveries.length}</strong> dari total{' '}
+                <strong>{totalElements}</strong> pengiriman
+                {searchQuery.trim()
+                  ? ` untuk pencarian "${searchQuery.trim()}"`
+                  : ''}
+              </p>
             </div>
           </div>
+        </div>
 
-          {isLoading && (
-            <div className="space-y-3 animate-pulse py-4">
-              {[1, 2, 3, 4, 5].map((n) => (
-                <div key={n} className="h-14 rounded-2xl bg-[#F1F3F8]" />
-              ))}
-            </div>
-          )}
+        {isLoading && (
+          <div className="space-y-3 animate-pulse py-4">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <div key={n} className="h-14 rounded-2xl bg-[#F1F3F8]" />
+            ))}
+          </div>
+        )}
 
-          {!isLoading && isError && (
-            <div className="rounded-2xl bg-[#E5484D]/10 border border-[#E5484D]/30 p-8 text-center my-4">
-              <AlertCircle className="w-8 h-8 text-[#E5484D] mx-auto mb-2" />
-              <p className="text-sm font-bold text-[#171725] mb-1">
+        {!isLoading && isError && (
+          <div
+            role="alert"
+            className="rounded-2xl bg-red-50 border border-red-200 p-8 text-center my-4 space-y-3"
+          >
+            <AlertCircle className="w-8 h-8 text-[#B91C1C] mx-auto" />
+            <div className="space-y-1">
+              <p className="text-base font-bold text-[#171725]">
                 Gagal Memuat Daftar Pengiriman
               </p>
-              <p className="text-xs text-[#77788A] mb-4">
+              <p className="text-sm text-[#B91C1C]">
                 {getErrorMessage(
                   error,
                   'Tidak dapat mengambil data pengiriman.'
                 )}
               </p>
-              <button
-                type="button"
-                onClick={() => refetch()}
-                className="px-4 py-2 rounded-xl bg-[#4737FF] text-white text-xs font-bold cursor-pointer"
-              >
-                Coba Lagi
-              </button>
             </div>
-          )}
+            <button
+              type="button"
+              onClick={() => refreshAll()}
+              className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold cursor-pointer"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>Coba Lagi</span>
+            </button>
+          </div>
+        )}
 
-          {!isLoading && !isError && deliveries.length === 0 && (
-            <div className="rounded-2xl bg-[#F8FAFF] p-10 text-center my-2">
-              <Truck className="w-10 h-10 text-[#ACA5FF] mx-auto mb-2" />
-              <p className="text-sm font-bold text-[#171725] mb-1">
-                Tidak ada data pengiriman yang cocok
-              </p>
-              <p className="text-xs text-[#77788A]">
-                {searchQuery.trim()
-                  ? `Tidak ditemukan pengiriman dengan kata kunci "${searchQuery}".`
-                  : selectedStatus
-                    ? `Belum ada pengiriman dengan status ${formatDeliveryStatusLabel(selectedStatus)}.`
-                    : 'Belum ada pengiriman yang tercatat di sistem.'}
-              </p>
-            </div>
-          )}
-
-          {!isLoading && !isError && deliveries.length > 0 && (
-            <>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="border-b border-[#E6E8F0] text-[#77788A] uppercase tracking-wider text-[11px]">
-                      <th className="py-3.5 px-3 font-bold whitespace-nowrap">
-                        Order
-                      </th>
-                      <th className="py-3.5 px-3 font-bold">Alamat</th>
-                      <th className="py-3.5 px-3 font-bold whitespace-nowrap">
-                        Jarak
-                      </th>
-                      <th className="py-3.5 px-3 font-bold w-[124px] min-w-[124px] whitespace-nowrap">
-                        Pelaksana
-                      </th>
-                      <th className="py-3.5 px-3 font-bold whitespace-nowrap">
-                        Ongkir
-                      </th>
-                      <th className="py-3.5 px-3 font-bold whitespace-nowrap">
-                        Pengantar
-                      </th>
-                      <th className="py-3.5 px-3 font-bold w-[155px] min-w-[155px] whitespace-nowrap">
-                        Status
-                      </th>
-                      <th className="py-3.5 px-3 font-bold min-w-[170px] whitespace-nowrap">
-                        Estimasi Tiba
-                      </th>
-                      <th className="py-3.5 px-2.5 font-bold w-[195px] min-w-[195px] text-right whitespace-nowrap">
-                        Aksi Status & Kurir
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E6E8F0] align-top">
-                    {deliveries.map((d) => {
-                      const isBusy = busyDeliveryId === d.idDelivery;
-                      const isTerminal =
-                        d.statusDelivery === 'TERKIRIM' ||
-                        d.statusDelivery === 'GAGAL_KIRIM' ||
-                        d.statusDelivery === 'DIBATALKAN';
-                      const isWaitingConfirm =
-                        d.statusDelivery === 'MENUNGGU_KONFIRMASI_ADMIN';
-                      const allowedNext = getAllowedNextStatuses(
-                        d.statusDelivery
-                      );
-
-                      const overdue = isEstimateOverdue(
-                        d.estimasiTiba,
-                        d.statusDelivery,
-                        nowWallClockIso,
-                        todayYmd
-                      );
-
-                      const emptyPengantarText =
-                        d.pelaksana === 'MOTOR_TOKO'
-                          ? 'Karyawan toko'
-                          : 'Belum ditentukan';
-
-                      return (
-                        <tr
-                          key={d.idDelivery}
-                          className="hover:bg-[#F8FAFF] transition-colors"
-                        >
-                          <td className="py-3.5 px-3 whitespace-nowrap">
-                            <Link
-                              href={`/orders/${d.idOrder}`}
-                              className="inline-flex items-center gap-1 font-mono font-bold text-[#4737FF] hover:underline"
-                              title={d.idOrder}
-                            >
-                              <span>#{d.idOrder.slice(0, 8)}</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </Link>
-                            <span className="block text-[10px] text-[#77788A] mt-0.5">
-                              {formatMetodeDelivLabel(d.metodeDeliv)}
-                            </span>
-                          </td>
-
-                          <td className="py-3.5 px-3 max-w-[200px]">
-                            <p className="text-[#171725] font-medium line-clamp-2">
-                              {d.alamatTujuan}
-                            </p>
-                          </td>
-
-                          <td className="py-3.5 px-3 whitespace-nowrap">
-                            <span className="font-bold text-[#171725]">
-                              {d.jarak} km
-                            </span>
-                            {d.sumberJarak && (
-                              <span className="block text-[10px] text-[#77788A]">
-                                {formatSumberJarakLabel(d.sumberJarak)}
-                              </span>
-                            )}
-                          </td>
-
-                          <td className="py-3.5 px-3 w-[124px] min-w-[124px] whitespace-nowrap">
-                            <span
-                              className={`inline-flex items-center justify-center w-[100px] h-7 px-2.5 rounded-lg text-[11px] font-semibold border whitespace-nowrap ${getPelaksanaBadgeClass(
-                                d.pelaksana
-                              )}`}
-                            >
-                              {formatPelaksanaLabel(d.pelaksana)}
-                            </span>
-                          </td>
-
-                          <td className="py-3.5 px-3 whitespace-nowrap">
-                            {isWaitingConfirm &&
-                            d.pelaksana === 'PIHAK_KETIGA' ? (
-                              <span className="text-[#D97706] font-bold block">
-                                Menunggu konfirmasi
-                              </span>
-                            ) : (
-                              <span className="font-extrabold text-[#4737FF]">
-                                {formatRupiah(d.ongkir)}
-                              </span>
-                            )}
-                          </td>
-
-                          <td className="py-3.5 px-3 whitespace-nowrap">
-                            <span className="font-medium text-[#171725] flex items-center gap-1">
-                              <User className="w-3 h-3 text-[#77788A] shrink-0" />
-                              <span>
-                                {d.namaPengantar?.trim()
-                                  ? d.namaPengantar
-                                  : emptyPengantarText}
-                              </span>
-                            </span>
-                            {!isTerminal && !isWaitingConfirm && (
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => openPengantarModal(d)}
-                                className="text-[11px] font-bold text-[#4737FF] hover:underline mt-1 cursor-pointer"
-                              >
-                                Ubah pengantar
-                              </button>
-                            )}
-                          </td>
-
-                          <td className="py-3.5 px-3 w-[155px] min-w-[155px] whitespace-nowrap">
-                            <span
-                              className={`inline-flex items-center justify-center w-[130px] h-7 px-2 rounded-lg text-[11px] font-semibold border whitespace-nowrap ${getStatusBadgeClass(
-                                d.statusDelivery
-                              )}`}
-                            >
-                              {formatDeliveryStatusLabel(d.statusDelivery)}
-                            </span>
-                          </td>
-
-                          <td className="py-3.5 px-3 min-w-[170px] whitespace-nowrap">
-                            {d.estimasiTiba ? (
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-bold text-[#171725] inline-flex items-center gap-1">
-                                  <Clock className="w-3 h-3 text-[#4737FF] shrink-0" />
-                                  <span>
-                                    {formatEstimasiTiba(
-                                      d.estimasiTiba,
-                                      d.metodeDeliv === 'SAMEDAY'
-                                        ? true
-                                        : undefined,
-                                      todayYmd
-                                    )}
-                                  </span>
-                                </span>
-                                {overdue && (
-                                  <span className="px-2 py-0.5 rounded-md bg-[#E5484D] text-white text-[10px] font-bold">
-                                    Terlambat
-                                  </span>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-[#77788A]">-</span>
-                            )}
-                          </td>
-
-                          <td className="py-3.5 px-2.5 w-[195px] min-w-[195px] text-right whitespace-nowrap">
-                            <div className="flex items-center justify-end gap-2 w-[174px] ml-auto">
-                              {isTerminal ? (
-                                <span className="h-8 inline-flex items-center justify-end text-xs italic text-slate-400">
-                                  Status akhir
-                                </span>
-                              ) : (
-                                <>
-                                  {isWaitingConfirm && (
-                                    <button
-                                      type="button"
-                                      disabled={isBusy}
-                                      onClick={() => openConfirmModal(d)}
-                                      className="rounded-lg h-8 px-3 text-xs font-semibold inline-flex items-center justify-center transition-colors w-[92px] bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-50 text-white cursor-pointer whitespace-nowrap"
-                                    >
-                                      Konfirmasi
-                                    </button>
-                                  )}
-
-                                  {allowedNext.map((nextSt) => {
-                                    const isCancelOrFail =
-                                      nextSt === 'DIBATALKAN' ||
-                                      nextSt === 'GAGAL_KIRIM';
-                                    const isComplete = nextSt === 'TERKIRIM';
-                                    return (
-                                      <button
-                                        key={nextSt}
-                                        type="button"
-                                        disabled={isBusy}
-                                        onClick={() =>
-                                          handleStatusButtonClick(d, nextSt)
-                                        }
-                                        className={`rounded-lg h-8 px-3 text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
-                                          isCancelOrFail
-                                            ? 'w-[74px] bg-[#E5484D]/10 hover:bg-[#E5484D]/20 text-[#E5484D] border border-[#E5484D]/30'
-                                            : isComplete
-                                              ? 'w-[92px] bg-[#159A68] hover:bg-[#118056] text-white'
-                                              : 'w-[92px] bg-[#4737FF] hover:bg-[#3529BF] text-white'
-                                        }`}
-                                      >
-                                        {getStatusActionLabel(nextSt)}
-                                      </button>
-                                    );
-                                  })}
-                                </>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {totalPages > 1 && (
-                <div className="flex items-center justify-between pt-4 mt-4 border-t border-[#E6E8F0] text-xs">
-                  <span className="text-[#77788A]">
-                    Halaman <strong className="text-[#171725]">{page + 1}</strong>{' '}
-                    dari <strong className="text-[#171725]">{totalPages}</strong>
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={page <= 0}
-                      onClick={() => setPage((p) => Math.max(0, p - 1))}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[#E6E8F0] hover:bg-[#F1F3F8] disabled:opacity-40 text-[#171725] font-semibold cursor-pointer"
-                    >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                      <span>Sebelumnya</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={page + 1 >= totalPages}
-                      onClick={() => setPage((p) => p + 1)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[#E6E8F0] hover:bg-[#F1F3F8] disabled:opacity-40 text-[#171725] font-semibold cursor-pointer"
-                    >
-                      <span>Berikutnya</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
+        {!isLoading && !isError && deliveries.length === 0 && (
+          <div className="rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0] p-8 sm:p-10 text-center my-2 space-y-3">
+            <Truck className="w-10 h-10 text-[#4737FF] mx-auto" />
+            <h3 className="font-heading text-base sm:text-lg font-extrabold text-[#171725]">
+              Tidak ada data pengiriman yang cocok
+            </h3>
+            <p className="text-sm text-[#4B5068] max-w-md mx-auto">
+              {searchQuery.trim()
+                ? `Tidak ditemukan pengiriman dengan kata kunci "${searchQuery.trim()}". Coba reset filter untuk melihat seluruh pengiriman.`
+                : activeStatusLabel
+                  ? `Belum ada pengiriman untuk filter "${activeStatusLabel}". Anda dapat mereset filter atau membuka Rencana Otomatis.`
+                  : 'Belum ada pengiriman tercatat. Pesanan yang sudah dibayar akan otomatis tampil di sini.'}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+              {hasActiveFilter && (
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-white border border-[#E6E8F0] hover:border-[#4737FF] text-sm font-bold text-[#171725] cursor-pointer"
+                >
+                  Tampilkan Semua Pengiriman
+                </button>
               )}
-            </>
-          )}
-        </section>
-
-        {/* Dialog Konfirmasi Pembatalan Pengiriman */}
-        {cancelTarget && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#101018]/60 backdrop-blur-xs p-4"
-          >
-            <div className="bg-white rounded-3xl p-6 max-w-md w-full border border-[#E6E8F0] shadow-xl space-y-4">
-              <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-[#E5484D]/10 text-[#E5484D] flex items-center justify-center shrink-0">
-                  <AlertTriangle className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-heading text-base font-extrabold text-[#171725]">
-                    Yakin membatalkan pengiriman ini? Tindakan ini tidak dapat
-                    diurungkan.
-                  </h3>
-                  <p className="text-xs text-[#77788A] mt-1">
-                    Order #{cancelTarget.idOrder.slice(0, 8)} •{' '}
-                    {cancelTarget.alamatTujuan}
-                  </p>
-                </div>
-              </div>
-
-              <div className="rounded-2xl bg-[#D97706]/10 border border-[#D97706]/30 p-3 text-xs text-[#171725]">
-                Stok dan status pesanan tidak otomatis dikembalikan.
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  disabled={busyDeliveryId === cancelTarget.idDelivery}
-                  onClick={() => setCancelTarget(null)}
-                  className="px-4 py-2.5 rounded-xl border border-[#E6E8F0] bg-white hover:bg-[#F1F3F8] text-[#171725] text-xs font-semibold cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  disabled={busyDeliveryId === cancelTarget.idDelivery}
-                  onClick={() => executeUpdateStatus(cancelTarget, 'DIBATALKAN')}
-                  className="px-4 py-2.5 rounded-xl bg-[#E5484D] hover:opacity-90 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-                >
-                  {busyDeliveryId === cancelTarget.idDelivery
-                    ? 'Membatalkan...'
-                    : 'Ya, batalkan'}
-                </button>
-              </div>
+              <Link
+                href="/admin/deliveries/rencana"
+                className="min-h-[42px] inline-flex items-center px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold"
+              >
+                Buka Rencana Otomatis
+              </Link>
             </div>
           </div>
         )}
+
+        {!isLoading && !isError && deliveries.length > 0 && (
+          <>
+            {/* Mobile Card-List (< md) */}
+            <div className="space-y-3 md:hidden">
+              {deliveries.map((d) => {
+                const isBusy = busyDeliveryId === d.idDelivery;
+                const isTerminal =
+                  d.statusDelivery === 'TERKIRIM' ||
+                  d.statusDelivery === 'GAGAL_KIRIM' ||
+                  d.statusDelivery === 'DIBATALKAN';
+                const isWaitingConfirm =
+                  d.statusDelivery === 'MENUNGGU_KONFIRMASI_ADMIN';
+                const allowedNext = getAllowedNextStatuses(d.statusDelivery);
+                const statusInfo = getDeliveryStatusInfo(d.statusDelivery);
+                const pelaksanaInfo = getPelaksanaInfo(d.pelaksana);
+                const metodeInfo = getMetodeDelivInfo(d.metodeDeliv);
+                const overdue = isEstimateOverdue(
+                  d.estimasiTiba,
+                  d.statusDelivery,
+                  nowWallClockIso,
+                  todayYmd
+                );
+                const emptyPengantarText =
+                  d.pelaksana === 'MOTOR_TOKO'
+                    ? 'Karyawan toko'
+                    : 'Belum ditentukan';
+
+                return (
+                  <article
+                    key={d.idDelivery}
+                    className="rounded-2xl border border-[#E6E8F0] bg-[#F8FAFF]/60 p-4 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <Link
+                          href={`/orders/${d.idOrder}`}
+                          className="inline-flex items-center gap-1 font-mono text-sm font-extrabold text-[#4737FF] hover:underline tabular-nums"
+                        >
+                          <span>Pesanan #{d.idOrder.slice(0, 8)}</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </Link>
+                        <p className="text-xs text-[#5F6479] mt-0.5">
+                          {metodeInfo.label}
+                        </p>
+                      </div>
+
+                      <span
+                        className={`shrink-0 px-2.5 py-0.5 rounded-full text-xs font-bold border ${statusInfo.badgeClass}`}
+                      >
+                        {statusInfo.label}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`inline-block px-2.5 py-0.5 rounded-lg border font-bold text-xs ${pelaksanaInfo.badgeClass}`}
+                      >
+                        {pelaksanaInfo.label}
+                      </span>
+                      {d.sumberJarak && (
+                        <LencanaSumberRute sumber={d.sumberJarak} />
+                      )}
+                    </div>
+
+                    <p className="text-sm text-[#171725] font-medium leading-snug flex items-start gap-1.5">
+                      <MapPin className="w-4 h-4 text-[#5F6479] shrink-0 mt-0.5" />
+                      <span>{d.alamatTujuan}</span>
+                    </p>
+
+                    <div className="grid grid-cols-2 gap-2.5 text-xs bg-white rounded-xl border border-[#E6E8F0] p-3 tabular-nums">
+                      <div>
+                        <span className="text-[#5F6479] block">Jarak</span>
+                        <span className="font-bold text-[#171725]">
+                          {d.jarak} km
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[#5F6479] block">Ongkir</span>
+                        {isWaitingConfirm && d.pelaksana === 'PIHAK_KETIGA' ? (
+                          <span className="text-[#92400E] font-bold">
+                            Belum ditetapkan
+                          </span>
+                        ) : (
+                          <span className="font-extrabold text-[#4737FF]">
+                            {formatRupiah(d.ongkir)}
+                          </span>
+                        )}
+                      </div>
+                      <div>
+                        <span className="text-[#5F6479] block">Pengantar</span>
+                        <span className="font-semibold text-[#171725] block">
+                          {d.namaPengantar?.trim() || emptyPengantarText}
+                        </span>
+                        {!isTerminal && !isWaitingConfirm && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => openPengantarModal(d)}
+                            className="text-xs font-bold text-[#4737FF] hover:underline mt-0.5 cursor-pointer disabled:opacity-50"
+                          >
+                            Ubah pengantar
+                          </button>
+                        )}
+                      </div>
+                      <div>
+                        <span className="text-[#5F6479] block">
+                          Perkiraan Tiba
+                        </span>
+                        {d.estimasiTiba ? (
+                          <div className="space-y-1">
+                            <span className="font-semibold text-[#171725] block">
+                              {formatEstimasiTiba(
+                                d.estimasiTiba,
+                                d.metodeDeliv === 'SAMEDAY' ? true : undefined,
+                                todayYmd
+                              )}
+                            </span>
+                            {overdue && (
+                              <span className="inline-block px-2 py-0.5 rounded-full bg-[#FEE2E2] text-[#B91C1C] border border-[#E5484D]/40 text-xs font-bold">
+                                Terlambat
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[#5F6479]">-</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-[#E6E8F0] flex flex-wrap items-center justify-end gap-2">
+                      {isTerminal ? (
+                        <span className="text-xs text-[#5F6479] italic">
+                          Status akhir
+                        </span>
+                      ) : (
+                        <>
+                          {isWaitingConfirm && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => openConfirmModal(d)}
+                              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                            >
+                              Konfirmasi Ongkir
+                            </button>
+                          )}
+
+                          {allowedNext.map((nextSt) => {
+                            const isDangerAction =
+                              nextSt === 'DIBATALKAN' ||
+                              nextSt === 'GAGAL_KIRIM';
+                            const isSuccessAction = nextSt === 'TERKIRIM';
+                            return (
+                              <button
+                                key={nextSt}
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handleStatusButtonClick(d, nextSt)
+                                }
+                                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                                  isDangerAction
+                                    ? 'bg-red-50 border border-red-200 text-[#B91C1C] hover:bg-red-100'
+                                    : isSuccessAction
+                                      ? 'bg-[#0F5132] hover:bg-[#0B3D26] text-white'
+                                      : 'bg-[#4737FF] hover:bg-[#3529BF] text-white'
+                                }`}
+                              >
+                                {getDeliveryNextActionLabel(nextSt)}
+                              </button>
+                            );
+                          })}
+                        </>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table (>= md) dengan lebar kolom stabil & tombol aksi seragam */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E6E8F0] text-[#77788A] uppercase tracking-wider text-[11px]">
+                    <th className="py-3.5 px-3 font-bold whitespace-nowrap">
+                      Order
+                    </th>
+                    <th className="py-3.5 px-3 font-bold">Alamat</th>
+                    <th className="py-3.5 px-3 font-bold whitespace-nowrap">
+                      Jarak
+                    </th>
+                    <th className="py-3.5 px-3 font-bold w-[124px] min-w-[124px] whitespace-nowrap">
+                      Pelaksana
+                    </th>
+                    <th className="py-3.5 px-3 font-bold whitespace-nowrap">
+                      Ongkir
+                    </th>
+                    <th className="py-3.5 px-3 font-bold whitespace-nowrap">
+                      Pengantar
+                    </th>
+                    <th className="py-3.5 px-3 font-bold w-[155px] min-w-[155px] whitespace-nowrap">
+                      Status
+                    </th>
+                    <th className="py-3.5 px-3 font-bold min-w-[170px] whitespace-nowrap">
+                      Estimasi Tiba
+                    </th>
+                    <th className="py-3.5 px-2.5 font-bold w-[195px] min-w-[195px] text-right whitespace-nowrap">
+                      Aksi Status &amp; Kurir
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E6E8F0] align-top">
+                  {deliveries.map((d) => {
+                    const isBusy = busyDeliveryId === d.idDelivery;
+                    const isTerminal =
+                      d.statusDelivery === 'TERKIRIM' ||
+                      d.statusDelivery === 'GAGAL_KIRIM' ||
+                      d.statusDelivery === 'DIBATALKAN';
+                    const isWaitingConfirm =
+                      d.statusDelivery === 'MENUNGGU_KONFIRMASI_ADMIN';
+                    const allowedNext = getAllowedNextStatuses(
+                      d.statusDelivery
+                    );
+
+                    const overdue = isEstimateOverdue(
+                      d.estimasiTiba,
+                      d.statusDelivery,
+                      nowWallClockIso,
+                      todayYmd
+                    );
+
+                    const emptyPengantarText =
+                      d.pelaksana === 'MOTOR_TOKO'
+                        ? 'Karyawan toko'
+                        : 'Belum ditentukan';
+
+                    return (
+                      <tr
+                        key={d.idDelivery}
+                        className="hover:bg-[#F8FAFF] transition-colors"
+                      >
+                        <td className="py-3.5 px-3 whitespace-nowrap">
+                          <Link
+                            href={`/orders/${d.idOrder}`}
+                            className="inline-flex items-center gap-1 font-mono font-bold text-[#4737FF] hover:underline tabular-nums"
+                            title={d.idOrder}
+                          >
+                            <span>#{d.idOrder.slice(0, 8)}</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </Link>
+                          <span className="block text-[10px] text-[#77788A] mt-0.5">
+                            {formatMetodeDelivLabel(d.metodeDeliv)}
+                          </span>
+                        </td>
+
+                        <td className="py-3.5 px-3 max-w-[200px]">
+                          <p className="text-[#171725] font-medium line-clamp-2">
+                            {d.alamatTujuan}
+                          </p>
+                        </td>
+
+                        <td className="py-3.5 px-3 whitespace-nowrap space-y-1">
+                          <span className="font-bold text-[#171725] block tabular-nums">
+                            {d.jarak} km
+                          </span>
+                          {d.sumberJarak && (
+                            <LencanaSumberRute sumber={d.sumberJarak} />
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-3 w-[124px] min-w-[124px] whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center justify-center w-[100px] h-7 px-2.5 rounded-lg text-[11px] font-semibold border whitespace-nowrap ${getPelaksanaBadgeClass(
+                              d.pelaksana
+                            )}`}
+                          >
+                            {formatPelaksanaLabel(d.pelaksana)}
+                          </span>
+                        </td>
+
+                        <td className="py-3.5 px-3 whitespace-nowrap tabular-nums">
+                          {isWaitingConfirm &&
+                          d.pelaksana === 'PIHAK_KETIGA' ? (
+                            <span className="text-[#D97706] font-bold block">
+                              Menunggu konfirmasi
+                            </span>
+                          ) : (
+                            <span className="font-extrabold text-[#4737FF]">
+                              {formatRupiah(d.ongkir)}
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-3 whitespace-nowrap">
+                          <span className="font-medium text-[#171725] flex items-center gap-1">
+                            <User className="w-3 h-3 text-[#77788A] shrink-0" />
+                            <span>
+                              {d.namaPengantar?.trim()
+                                ? d.namaPengantar
+                                : emptyPengantarText}
+                            </span>
+                          </span>
+                          {!isTerminal && !isWaitingConfirm && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              title={
+                                isBusy
+                                  ? 'Sedang memproses perubahan pesanan ini'
+                                  : undefined
+                              }
+                              onClick={() => openPengantarModal(d)}
+                              className="text-[11px] font-bold text-[#4737FF] hover:underline mt-1 cursor-pointer disabled:opacity-50"
+                            >
+                              Ubah pengantar
+                            </button>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-3 w-[155px] min-w-[155px] whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center justify-center w-[130px] h-7 px-2 rounded-lg text-[11px] font-semibold border whitespace-nowrap ${getStatusBadgeClass(
+                              d.statusDelivery
+                            )}`}
+                          >
+                            {formatDeliveryStatusLabel(d.statusDelivery)}
+                          </span>
+                        </td>
+
+                        <td className="py-3.5 px-3 min-w-[170px] whitespace-nowrap">
+                          {d.estimasiTiba ? (
+                            <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+                              <span className="font-bold text-[#171725] inline-flex items-center gap-1">
+                                <Clock className="w-3 h-3 text-[#4737FF] shrink-0" />
+                                <span>
+                                  {formatEstimasiTiba(
+                                    d.estimasiTiba,
+                                    d.metodeDeliv === 'SAMEDAY'
+                                      ? true
+                                      : undefined,
+                                    todayYmd
+                                  )}
+                                </span>
+                              </span>
+                              {overdue && (
+                                <span className="px-2 py-0.5 rounded-md bg-[#E5484D] text-white text-[10px] font-bold">
+                                  Terlambat
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[#77788A]">-</span>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-2.5 w-[195px] min-w-[195px] text-right whitespace-nowrap">
+                          <div className="flex items-center justify-end gap-2 w-[174px] ml-auto">
+                            {isTerminal ? (
+                              <span className="h-8 inline-flex items-center justify-end text-xs italic text-slate-400">
+                                Status akhir
+                              </span>
+                            ) : (
+                              <>
+                                {isWaitingConfirm && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => openConfirmModal(d)}
+                                    className="rounded-lg h-8 px-3 text-xs font-semibold inline-flex items-center justify-center transition-colors w-[92px] bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-50 text-white cursor-pointer whitespace-nowrap"
+                                  >
+                                    Konfirmasi
+                                  </button>
+                                )}
+
+                                {allowedNext.map((nextSt) => {
+                                  const isCancelOrFail =
+                                    nextSt === 'DIBATALKAN' ||
+                                    nextSt === 'GAGAL_KIRIM';
+                                  const isComplete = nextSt === 'TERKIRIM';
+                                  return (
+                                    <button
+                                      key={nextSt}
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() =>
+                                        handleStatusButtonClick(d, nextSt)
+                                      }
+                                      className={`rounded-lg h-8 px-3 text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                                        isCancelOrFail
+                                          ? 'w-[74px] bg-[#E5484D]/10 hover:bg-[#E5484D]/20 text-[#E5484D] border border-[#E5484D]/30'
+                                          : isComplete
+                                            ? 'w-[92px] bg-[#159A68] hover:bg-[#118056] text-white'
+                                            : 'w-[92px] bg-[#4737FF] hover:bg-[#3529BF] text-white'
+                                      }`}
+                                    >
+                                      {getStatusActionLabel(nextSt)}
+                                    </button>
+                                  );
+                                })}
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <TablePagination
+              currentPage={safePage + 1}
+              totalItems={totalElements}
+              pageSize={size}
+              itemLabel="pengiriman"
+              onPageChange={(nextPage) => setPage(nextPage - 1)}
+            />
+          </>
+        )}
+      </section>
+
+      {/* Dialog Konfirmasi Aksi Status Terminal / Kritis (Terkirim, Gagal Kirim, Batalkan) */}
+      <ConfirmDialog
+        open={Boolean(pendingStatusAction && confirmDialogData)}
+        title={confirmDialogData?.title ?? 'Konfirmasi perubahan status?'}
+        description={confirmDialogData?.description ?? ''}
+        note={confirmDialogData?.note}
+        confirmLabel={confirmDialogData?.confirmLabel ?? 'Ya, Lanjutkan'}
+        cancelLabel="Kembali"
+        tone={confirmDialogData?.tone ?? 'danger'}
+        isPending={
+          Boolean(pendingStatusAction) &&
+          busyDeliveryId === pendingStatusAction?.delivery.idDelivery
+        }
+        pendingLabel={confirmDialogData?.pendingLabel ?? 'Menyimpan...'}
+        onConfirm={() => {
+          if (pendingStatusAction) {
+            executeUpdateStatus(
+              pendingStatusAction.delivery,
+              pendingStatusAction.nextStatus
+            );
+          }
+        }}
+        onCancel={() => {
+          if (!busyDeliveryId) setPendingStatusAction(null);
+        }}
+      />
+
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </>
+  );
+}
+
+export default function AdminDeliveriesPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="space-y-4 animate-pulse">
+          <div className="h-9 w-56 rounded-xl bg-[#E6E8F0]" />
+          <div className="h-32 w-full rounded-2xl bg-white border border-[#E6E8F0]" />
+          <div className="h-64 w-full rounded-2xl bg-white border border-[#E6E8F0]" />
+        </div>
+      }
+    >
+      <AdminDeliveriesContent />
+    </Suspense>
   );
 }

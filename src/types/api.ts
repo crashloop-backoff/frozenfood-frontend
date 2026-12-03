@@ -48,8 +48,6 @@ export interface ProductCatalogResponse {
   deskripsiProduk: string;
   kategori: string;
   hargaEceran: number;
-  hargaBeli?: number | null;
-  keuntungan?: number | null;
   berat: number;
   volume: number;
   gambar: string | null;
@@ -69,6 +67,13 @@ export interface ProductCatalogResponse {
   activeBatches?: BatchCatalogItem[];
   createdAt?: string;
   updatedAt?: string;
+}
+
+// DTO produk khusus Admin (/api/admin/products) yang memuat hargaModal, hargaBeli, & keuntungan (tidak ada di katalog publik)
+export interface AdminProductResponse extends ProductCatalogResponse {
+  hargaBeli?: number | null;
+  hargaModal?: number | null;
+  keuntungan?: number | null;
 }
 
 export interface ExpiryAlertResponse {
@@ -93,6 +98,7 @@ export interface ProductBatchRequest {
   tanggalExp: string;
   hargaOverride?: number | null;
   diskon?: number | null;
+  hargaModal?: number | null;
 }
 
 export interface ProductBatchUpdateRequest {
@@ -101,6 +107,7 @@ export interface ProductBatchUpdateRequest {
   tanggalExp?: string;
   hargaOverride?: number | null;
   diskon?: number | null;
+  hargaModal?: number | null;
 }
 
 export interface ProductBatchResponse {
@@ -112,6 +119,7 @@ export interface ProductBatchResponse {
   tanggalExp: string;
   hargaOverride: number | null;
   diskon: number | null;
+  hargaModal?: number | null;
 }
 
 // === PELANGGAN (PROFIL & ADMIN CUSTOMER) DTO ===
@@ -125,6 +133,7 @@ export interface CustomerResponse {
   fotoProfil: string | null;
   createdAt: string | null;
   updatedAt: string | null;
+  token?: string | null;
 }
 
 export interface CustomerUpdateRequest {
@@ -140,7 +149,8 @@ export interface ProductUpsertRequest {
   deskripsiProduk?: string;
   kategori: string;
   hargaEceran: number;
-  hargaBeli: number;
+  hargaBeli?: number;
+  hargaModal?: number | null;
   berat: number;
   volume?: number;
   gambar?: string | null;
@@ -216,6 +226,7 @@ export interface DeliveryEstimateResponse {
   beratMuatanKg: number;
   volumeMuatanLiter: number;
   alasan: string[];
+  alasanMode?: string | null;
   peringatan: string[];
 }
 
@@ -224,6 +235,8 @@ export interface CreateDeliveryRequest {
   alamatTujuan: string;
   latitudeTujuan: number;
   longitudeTujuan: number;
+  slotMulai?: string;
+  slotSelesai?: string;
 }
 
 export interface DeliveryResponse {
@@ -243,6 +256,7 @@ export interface DeliveryResponse {
   alasanKeputusan: string | null;
   latitudeTujuan: number | null;
   longitudeTujuan: number | null;
+  alasanMode?: string | null;
 }
 
 export interface KoordinatTitik {
@@ -291,6 +305,195 @@ export interface RuteKurirResponse {
   peringatan: string[];
 }
 
+// === SMART DELIVERY: TRIP, RENCANA OTOMATIS, METRIK & KALIBRASI (B1-B3) ===
+export type TripStatusType =
+  | 'RENCANA'
+  | 'DISETUJUI'
+  | 'BERJALAN'
+  | 'SELESAI'
+  | 'DIBATALKAN';
+
+export type AlasanTidakTerjadwalType =
+  | 'KOORDINAT_KOSONG'
+  | 'KAPASITAS_TERLAMPAUI'
+  | 'RANTAI_DINGIN'
+  | 'SLOT_TIDAK_TERPENUHI'
+  | 'DITUNDA_BATAS_PERENCANAAN';
+
+export interface StopTrip {
+  idDelivery: string;
+  idOrder: string | null;
+  urutanStop: number | null;
+  statusDelivery: string;
+  alamatTujuan: string;
+  latitudeTujuan: number | null;
+  longitudeTujuan: number | null;
+  jarakRuasKm: number | null;
+  menitEstimasiRuas: number | null;
+  estimasiTiba: string | null;
+  aktualTiba: string | null;
+  slotMulai: string | null;
+  slotSelesai: string | null;
+  prioritas: number;
+}
+
+export type KodeAlasanTidakDigabungType =
+  | 'SLOT_BEDA_WAKTU'
+  | 'RANTAI_DINGIN'
+  | 'KAPASITAS'
+  | 'MAKS_STOP'
+  | 'TUNDA_TERLALU_LAMA';
+
+export interface AlasanTidakDigabung {
+  idTripA: string;
+  idTripB: string;
+  kode: KodeAlasanTidakDigabungType | string;
+  pesan: string;
+}
+
+export interface TripPengiriman {
+  idTrip: string;
+  nomorKurir: number;
+  status: TripStatusType;
+  berangkatPerkiraan: string | null;
+  pulangPerkiraan: string | null;
+  berangkatAktual: string | null;
+  selesaiAktual: string | null;
+  totalJarakKm: number | null;
+  totalMenit: number | null;
+  bebanKg: number | null;
+  bebanLiter: number | null;
+  sumberRute: 'RUTE_ASLI' | 'PERKIRAAN' | null;
+  kmBaselineIndividual: number | null;
+  kmBaselineUrutanMasuk: number | null;
+  garisRute?: GarisRute | null;
+  garisRuteJson?: string | null;
+  dibuatPada: string | null;
+  disetujuiOleh: string | null;
+  disetujuiPada: string | null;
+  stops: StopTrip[];
+  peringatan: string[];
+  alasanTidakDigabung?: AlasanTidakDigabung[];
+}
+
+export interface TidakTerjadwal {
+  idDelivery: string;
+  idOrder?: string | null;
+  alasan: AlasanTidakTerjadwalType | string;
+  keterangan?: string;
+}
+
+export interface RingkasanRencana {
+  jumlahTrip: number;
+  jumlahPengiriman: number;
+  kmOptimasi: number;
+  kmBaselineIndividual: number;
+  kmBaselineUrutanMasuk: number;
+  persenHemat: number;
+}
+
+export interface RencanaOtomatisResponse {
+  trips: TripPengiriman[];
+  tidakTerjadwal: TidakTerjadwal[];
+  peringatan: string[];
+  ringkasan: RingkasanRencana;
+  alasanTidakDigabung?: AlasanTidakDigabung[];
+}
+
+export interface SetujuiSemuaResponse {
+  jumlahDisetujui: number;
+  trips: TripPengiriman[];
+  peringatan: string[];
+}
+
+export interface SimulasiRantaiDinginItem {
+  batasMenit: number;
+  jumlahTrip: number;
+  totalKm: number;
+  paparanMaksMenit: number;
+  jumlahTidakTerjadwal: number;
+}
+
+export interface KalibrasiBucket {
+  bucket: 'PAGI' | 'SIANG' | 'SORE' | 'MALAM' | string;
+  faktor: number;
+  jumlahSampel: number;
+  diperbaruiPada: string | null;
+}
+
+export interface DeliverySlot {
+  slotMulai: string;
+  slotSelesai: string;
+  label: string;
+  kapasitas: number;
+  terpakai: number;
+  sisaKuota: number;
+  tersedia: boolean;
+  alasanTidakTersedia: string | null;
+}
+
+export interface DeliverySelesaiResponse {
+  idDelivery: string;
+  statusDelivery: string;
+  aktualTiba: string | null;
+  idTrip: string;
+  statusTrip: TripStatusType | string;
+  selesaiAktualTrip: string | null;
+  stops: StopTrip[];
+  peringatan: string[];
+}
+
+export interface DeliveryTrackingResponse {
+  statusDelivery: string;
+  jenisKurir: string | null;
+  slotMulai: string | null;
+  slotSelesai: string | null;
+  estimasiTiba: string | null;
+  urutanStop: number | null;
+  jumlahStopSebelumnya: number | null;
+  aktualTiba: string | null;
+  sumberRute: 'RUTE_ASLI' | 'PERKIRAAN' | string | null;
+}
+
+export interface MetrikPengiriman {
+  periode: {
+    dari: string;
+    sampai: string;
+  };
+  jumlahTrip: number;
+  jumlahPengiriman: number;
+  kmOptimasi: number;
+  kmBaselineIndividual: number;
+  kmBaselineUrutanMasuk: number;
+  persenHematVsIndividual: number | null;
+  persenHematVsUrutanMasuk: number | null;
+  menitRataRataPerPengiriman: number;
+  tepatWaktuPersen: number | null;
+  pelanggaranRantaiDinginTrip: number;
+  maeEtaMenit: number;
+  kalibrasi: {
+    bucket: string;
+    faktor: number;
+    sampel: number;
+  }[];
+  perHari: {
+    tanggal: string;
+    trip: number;
+    km: number;
+    kmBaseline: number;
+    tepatWaktuPersen: number | null;
+  }[];
+  rencana: {
+    jumlahTrip: number;
+    jumlahPengiriman: number;
+    kmOptimasi: number;
+    kmBaselineIndividual: number;
+    kmBaselineUrutanMasuk: number;
+    persenHematVsIndividual: number | null;
+    persenHematVsUrutanMasuk: number | null;
+  };
+}
+
 export interface DeliveryListResponse {
   content: DeliveryResponse[];
   page: number;
@@ -318,6 +521,7 @@ export interface PaymentResponse {
   idPayment: string;
   idOrder: string;
   gatewayRef: string;
+  midtransOrderId?: string | null;
   metodePay: string;
   jumlah: number;
   status: string;
@@ -327,10 +531,12 @@ export interface PaymentResponse {
   updatedAt: string;
 }
 
-export interface PaymentCallbackRequest {
-  gatewayRef: string;
-  status: string;
-  jumlahDikonfirmasi: number;
+export interface SnapTokenResponse {
+  idPayment: string;
+  midtransOrderId: string;
+  jumlah: number;
+  token: string;
+  redirectUrl: string | null;
 }
 
 // === LAPORAN (ADMIN) DTO ===
@@ -342,6 +548,11 @@ export interface ReportResponse {
   rataRataTransaksi: number;
   totalOmzetB2C: number;
   totalOmzetB2B: number;
+  hppTotal?: number;
+  labaKotor?: number;
+  marginPersen?: number | null;
+  jumlahItemTanpaModal?: number;
+  modalEstimasi?: boolean;
 }
 
 export interface ProdukTerlarisItem {
@@ -349,6 +560,8 @@ export interface ProdukTerlarisItem {
   namaProduk: string;
   totalUnitTerjual: number;
   totalPenjualan: number;
+  labaKotor?: number | null;
+  marginPersen?: number | null;
 }
 
 export interface LaporanPenjualanResponse {
@@ -361,4 +574,22 @@ export interface LaporanPenjualanResponse {
   unitTerjualB2C: number;
   unitTerjualB2B: number;
   produkTerlaris: ProdukTerlarisItem[];
+}
+
+export interface OmzetHarianItem {
+  tanggal: string;
+  omzetBersih: number;
+  jumlahTransaksi: number;
+  omzetB2C: number;
+  omzetB2B: number;
+  unitTerjual: number;
+  labaKotor?: number;
+}
+
+export interface OmzetHarianResponse {
+  periode: {
+    dari: string;
+    sampai: string;
+  };
+  harian: OmzetHarianItem[];
 }

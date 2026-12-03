@@ -6,13 +6,13 @@ import { AlertCircle, MapPin, Navigation } from 'lucide-react';
 import { useIsClientMounted } from './use-client-mounted';
 
 function PemilihLokasiLoading({
-  heightClassName = 'h-[420px]',
+  heightClassName = 'h-[340px] sm:h-[400px]',
 }: {
   heightClassName?: string;
 }) {
   return (
     <div
-      className={`${heightClassName} w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] animate-pulse flex items-center justify-center text-xs font-semibold text-[#77788A]`}
+      className={`${heightClassName} w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] animate-pulse flex items-center justify-center text-sm font-semibold text-[#5F6479]`}
     >
       Memuat peta pemilih lokasi...
     </div>
@@ -32,12 +32,28 @@ export interface PemilihLokasiProps {
   heightClassName?: string;
 }
 
+function getFriendlyGeoError(err?: GeolocationPositionError): string {
+  if (!err) {
+    return 'Lokasi belum bisa dideteksi otomatis. Anda tetap bisa klik langsung titik alamat pada peta di bawah.';
+  }
+  switch (err.code) {
+    case 1: // PERMISSION_DENIED
+      return 'Izin akses lokasi ditolak browser. Aktifkan izin lokasi di pengaturan browser bila ingin pakai GPS, atau langsung klik titik rumah Anda pada peta di bawah.';
+    case 2: // POSITION_UNAVAILABLE
+      return 'Sinyal lokasi perangkat belum tersedia saat ini. Silakan klik langsung titik tujuan pada peta di bawah.';
+    case 3: // TIMEOUT
+      return 'Pencarian lokasi GPS terlalu lama. Silakan coba lagi atau klik langsung titik tujuan pada peta di bawah.';
+    default:
+      return 'Lokasi belum bisa dideteksi otomatis. Silakan klik langsung titik tujuan pada peta di bawah.';
+  }
+}
+
 export function PemilihLokasi({
   latitude,
   longitude,
   onChange,
   disabled = false,
-  heightClassName = 'h-[420px]',
+  heightClassName = 'h-[340px] sm:h-[400px]',
 }: PemilihLokasiProps) {
   const isClientMounted = useIsClientMounted();
   const [isLocating, setIsLocating] = useState(false);
@@ -49,7 +65,9 @@ export function PemilihLokasi({
   const handleUseCurrentLocation = () => {
     if (disabled) return;
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGeoError('Browser Anda tidak mendukung fitur Geolocation.');
+      setGeoError(
+        'Browser ini belum mendukung deteksi lokasi otomatis. Silakan klik langsung titik tujuan pada peta di bawah.'
+      );
       return;
     }
 
@@ -62,10 +80,8 @@ export function PemilihLokasi({
         onChange(lat, lng);
         setIsLocating(false);
       },
-      () => {
-        setGeoError(
-          'Gagal mengambil lokasi GPS. Pastikan izin lokasi browser aktif atau klik langsung titik lokasi pada peta.'
-        );
+      (err) => {
+        setGeoError(getFriendlyGeoError(err));
         setIsLocating(false);
       },
       { enableHighAccuracy: true, timeout: 10000 }
@@ -74,11 +90,11 @@ export function PemilihLokasi({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <p className="text-xs font-semibold text-[#171725] flex items-center gap-1.5">
-          <MapPin className="w-3.5 h-3.5 text-[#4737FF] shrink-0" />
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <p className="text-sm font-semibold text-[#171725] flex items-start sm:items-center gap-2">
+          <MapPin className="w-4 h-4 text-[#4737FF] shrink-0 mt-0.5 sm:mt-0" />
           <span>
-            Klik pada peta atau geser pin biru untuk menentukan titik tujuan
+            Klik peta atau geser pin biru untuk menandai lokasi pengiriman
           </span>
         </p>
 
@@ -86,20 +102,27 @@ export function PemilihLokasi({
           type="button"
           onClick={handleUseCurrentLocation}
           disabled={isLocating || disabled}
-          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E7EFFF] hover:bg-[#D1CDFF] disabled:opacity-50 text-[#4737FF] text-xs font-bold transition-colors cursor-pointer self-start sm:self-auto"
+          className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#E7EFFF] hover:bg-[#D1CDFF] disabled:opacity-50 text-[#3529BF] text-sm font-bold transition-colors cursor-pointer disabled:cursor-not-allowed self-stretch sm:self-auto shrink-0"
         >
-          <Navigation className="w-3.5 h-3.5" />
-          <span>{isLocating ? 'Mengambil GPS...' : 'Gunakan lokasi saya'}</span>
+          <Navigation className="w-4 h-4 shrink-0" />
+          <span>
+            {isLocating ? 'Mencari lokasi...' : 'Gunakan lokasi saya'}
+          </span>
         </button>
       </div>
 
       {geoError && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-xl border border-[#E5484D]/30 bg-[#E5484D]/10 p-3 text-xs text-[#E5484D]"
+          className="flex items-start gap-2.5 rounded-2xl border border-[#D97706]/40 bg-[#FEF3C7]/75 p-3.5 text-sm text-[#78350F] leading-relaxed"
         >
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{geoError}</span>
+          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-[#B45309]" />
+          <div>
+            <p className="font-bold text-[#92400E]">
+              Lokasi otomatis belum aktif
+            </p>
+            <p className="mt-0.5">{geoError}</p>
+          </div>
         </div>
       )}
 
@@ -118,10 +141,10 @@ export function PemilihLokasi({
         <PemilihLokasiLoading heightClassName={heightClassName} />
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F8FAFF] border border-[#E6E8F0] px-3.5 py-2 text-xs text-[#5E5E6A]">
-        <span>Titik koordinat terpilih:</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F8FAFF] border border-[#E6E8F0] px-3.5 py-2.5 text-xs text-[#4B5068]">
+        <span>Koordinat pin saat ini</span>
         <span className="font-mono font-bold text-[#171725] tabular-nums">
-          Lat {safeLat.toFixed(6)}, Lng {safeLng.toFixed(6)}
+          {safeLat.toFixed(6)}, {safeLng.toFixed(6)}
         </span>
       </div>
     </div>

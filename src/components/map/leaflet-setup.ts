@@ -45,17 +45,17 @@ export function ensureLeafletDefaultIcons(): void {
 export function createStoreIcon(): L.DivIcon {
   return L.divIcon({
     className: 'lezzat-store-marker',
-    html: `<div style="display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:9999px;background:#101018;color:#ffffff;border:3px solid #ffffff;box-shadow:0 4px 12px rgba(16,16,24,0.35);font-weight:800;font-size:12px;letter-spacing:0.02em;">TOKO</div>`,
-    iconSize: [36, 36],
-    iconAnchor: [18, 18],
-    popupAnchor: [0, -20],
+    html: `<div style="display:flex;align-items:center;justify-content:center;width:56px;height:32px;padding:0 10px;border-radius:9999px;background:#101018;color:#ffffff;border:2.5px solid #ffffff;box-shadow:0 4px 12px rgba(16,16,24,0.35);font-weight:800;font-size:12px;letter-spacing:0.04em;line-height:1;">TOKO</div>`,
+    iconSize: [56, 32],
+    iconAnchor: [28, 16],
+    popupAnchor: [0, -18],
   });
 }
 
 export function createNumberedStopIcon(urutan: number): L.DivIcon {
   return L.divIcon({
     className: 'lezzat-stop-marker',
-    html: `<div style="display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:9999px;background:#F75C03;color:#ffffff;border:3px solid #ffffff;box-shadow:0 4px 10px rgba(247,92,3,0.38);font-weight:800;font-size:13px;">${urutan}</div>`,
+    html: `<div style="display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:9999px;background:#C2410C;color:#ffffff;border:3px solid #ffffff;box-shadow:0 4px 10px rgba(194,65,12,0.38);font-weight:800;font-size:13px;">${urutan}</div>`,
     iconSize: [32, 32],
     iconAnchor: [16, 16],
     popupAnchor: [0, -18],

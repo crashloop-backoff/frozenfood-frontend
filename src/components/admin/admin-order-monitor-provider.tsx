@@ -12,7 +12,9 @@ import React, {
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/axios';
+import { BRAND_NAME } from '@/lib/brand';
 import { formatPelaksanaLabel } from '@/lib/utils';
+import { useAuthStore } from '@/store/auth-store';
 import { DeliveryListResponse, DeliveryResponse } from '@/types/api';
 
 const DISMISSED_ORDER_STORAGE_KEY = 'froznfood_admin_dismissed_order_id';
@@ -113,6 +115,8 @@ export function AdminOrderMonitorProvider({
   children: React.ReactNode;
 }>) {
   const queryClient = useQueryClient();
+  const user = useAuthStore((state) => state.user);
+  const isAdmin = user?.tipeAkun === 'ADMIN';
 
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [audioUnlocked, setAudioUnlocked] = useState<boolean>(false);
@@ -179,6 +183,17 @@ export function AdminOrderMonitorProvider({
       window.removeEventListener('keydown', handleFirstInteraction);
     };
   }, [initAudioContext]);
+
+  useEffect(() => {
+    return () => {
+      if (audioCtxRef.current) {
+        audioCtxRef.current.close().catch(() => {
+          // Abaikan error penutupan AudioContext
+        });
+        audioCtxRef.current = null;
+      }
+    };
+  }, []);
 
   /**
    * Nada 1: Alarm Prioritas Konfirmasi Ongkir Pihak Ketiga (C6 - E6 - G6)
@@ -302,14 +317,18 @@ export function AdminOrderMonitorProvider({
           'Notification' in window &&
           Notification.permission === 'granted'
         ) {
-          new Notification(
-            hasUrgentConfirm
-              ? '⚠️ Pesanan Baru Butuh Konfirmasi Ongkir!'
-              : '📦 Pesanan Baru Masuk — Lezzat Frozen Food',
-            {
-              body: `Order #${latest.idOrder.slice(0, 8)} • ${formatPelaksanaLabel(latest.pelaksana)} (${latest.jarak} km) ke ${latest.alamatTujuan}`,
-            }
-          );
+          try {
+            new Notification(
+              hasUrgentConfirm
+                ? '⚠️ Pesanan Baru Butuh Konfirmasi Ongkir!'
+                : `📦 Pesanan Baru Masuk — ${BRAND_NAME}`,
+              {
+                body: `Order #${latest.idOrder.slice(0, 8)} • ${formatPelaksanaLabel(latest.pelaksana)} (${latest.jarak} km) ke ${latest.alamatTujuan}`,
+              }
+            );
+          } catch {
+            // Beberapa browser mobile mewajibkan ServiceWorkerRegistration.showNotification
+          }
         }
       }
     },
@@ -344,6 +363,7 @@ export function AdminOrderMonitorProvider({
       processDeliveriesRef.current(list);
       return list;
     },
+    enabled: isAdmin,
     refetchInterval: 10000,
   });
 
@@ -376,14 +396,14 @@ export function AdminOrderMonitorProvider({
 
   // Pengingat suara berulang setiap 25 detik selama masih ada pengiriman MENUNGGU_KONFIRMASI_ADMIN
   useEffect(() => {
-    if (!soundEnabled || waitingConfirmList.length === 0) return;
+    if (!isAdmin || !soundEnabled || waitingConfirmList.length === 0) return;
 
     const reminderTimer = setInterval(() => {
       playUrgentConfirmSound();
     }, 25000);
 
     return () => clearInterval(reminderTimer);
-  }, [soundEnabled, waitingConfirmList.length, playUrgentConfirmSound]);
+  }, [isAdmin, soundEnabled, waitingConfirmList.length, playUrgentConfirmSound]);
 
   const waitingPickupCount = waitingPickupList.length;
   const latestPickup = waitingPickupList[0] ?? null;

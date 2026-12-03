@@ -1,10 +1,8 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { Suspense, useMemo, useState, useSyncExternalStore } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useForm } from 'react-hook-form';
-import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
 import {
   Package,
   Plus,
@@ -13,158 +11,200 @@ import {
   Search,
   RefreshCw,
   AlertCircle,
-  CheckCircle2,
   Snowflake,
   Info,
   X,
-  AlertTriangle,
   Layers,
   Calendar,
+  BellRing,
   Tag,
 } from 'lucide-react';
 import { api } from '@/lib/axios';
+import { BRAND_NAME } from '@/lib/brand';
 import { formatRupiah, getErrorMessage, getProductStock } from '@/lib/utils';
 import {
-  ProductCatalogResponse,
-  ProductUpsertRequest,
-  ProductBatchRequest,
-  ProductBatchUpdateRequest,
-  ProductBatchResponse,
-  ExpiryAlertResponse,
-} from '@/types/api';
+  formatMarginPersen,
+  formatTanggalPendekTahun,
+  getTodayWibYmd,
+  shiftYmd,
+} from '@/lib/dashboard-report';
+import { resolveProductImageUrl } from '@/components/shop/product-card';
 import ExpiryAlertPanel, {
   splitAndDeduplicateExpiryAlerts,
+  type ExpiryAlertItem,
 } from '@/components/admin/expiry-alert-panel';
+import {
+  ProductFormDrawer,
+  formatWeightDisplay,
+} from '@/components/admin/products/product-form-drawer';
+import { BatchFormDrawer } from '@/components/admin/products/batch-form-drawer';
+import { TieringDrawer } from '@/components/admin/products/tiering-drawer';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { TablePagination } from '@/components/ui/table-pagination';
+import { ToastStack, useToast } from '@/components/ui/toast-banner';
+import type {
+  AdminProductResponse,
+  ProductCatalogResponse,
+  ProductBatchResponse,
+} from '@/types/api';
 
-const productFormSchema = z.object({
-  namaProduk: z.string().min(1, 'Nama produk wajib diisi'),
-  kategori: z.string().min(1, 'Kategori wajib diisi'),
-  deskripsiProduk: z.string().optional(),
-  hargaEceran: z.coerce
-    .number({ invalid_type_error: 'Harga eceran harus berupa angka' })
-    .gt(0, 'Harga eceran harus lebih dari 0'),
-  hargaBeli: z.coerce
-    .number({ invalid_type_error: 'Harga beli harus berupa angka' })
-    .min(0, 'Harga beli minimal 0'),
-  berat: z.coerce
-    .number({ invalid_type_error: 'Berat harus berupa angka' })
-    .gt(0, 'Berat produk harus lebih dari 0 gram'),
-  volume: z.coerce
-    .number({ invalid_type_error: 'Volume harus berupa angka' })
-    .min(0, 'Volume minimal 0')
-    .optional(),
-  gambar: z.string().optional(),
-  isActive: z.boolean().default(true),
-});
+type ProductsTab = 'katalog' | 'batch' | 'kedaluwarsa';
+type ProductStatusFilter =
+  | 'ALL'
+  | 'AVAILABLE'
+  | 'PROMO'
+  | 'OUT_OF_STOCK'
+  | 'INACTIVE'
+  | 'NO_MODAL';
 
-type ProductFormValues = z.infer<typeof productFormSchema>;
+const PRODUCTS_PAGE_SIZE = 10;
+const BATCHES_PAGE_SIZE = 10;
 
-const batchFormSchema = z.object({
-  productId: z.string().min(1, 'Produk wajib dipilih'),
-  stokAwal: z.coerce
-    .number({ invalid_type_error: 'Stok awal harus berupa angka' })
-    .min(0, 'Stok awal minimal 0 unit'),
-  stokOnline: z.coerce
-    .number({ invalid_type_error: 'Stok online harus berupa angka' })
-    .min(0, 'Stok online minimal 0 unit')
-    .optional(),
-  tanggalExp: z.string().min(1, 'Tanggal kedaluwarsa wajib diisi'),
-  hargaOverride: z.string().optional(),
-  diskon: z.string().optional(),
-});
+const noopSubscribe = () => () => {};
 
-type BatchFormValues = z.infer<typeof batchFormSchema>;
-
-function toGramInput(rawBerat: number | undefined | null): number {
-  const val = Number(rawBerat || 0);
-  if (val <= 0) return 500;
-  return val <= 50 ? Math.round(val * 1000) : Math.round(val);
+function useTodayWibYmdClient(): string | null {
+  return useSyncExternalStore(
+    noopSubscribe,
+    () => getTodayWibYmd(),
+    () => null
+  );
 }
 
-function toKgPayload(gramInput: number): number {
-  const val = Number(gramInput || 0);
-  return Number((val / 1000).toFixed(4));
+function parseTabParam(raw: string | null): ProductsTab {
+  if (raw === 'batch' || raw === 'kedaluwarsa') return raw;
+  return 'katalog';
 }
 
-function formatWeightDisplay(rawBerat: number | undefined | null): string {
-  const grams = toGramInput(rawBerat);
-  return `${grams.toLocaleString('id-ID')} g`;
+function parseProductFilterParam(raw: string | null): ProductStatusFilter {
+  const normalized = (raw || '').trim().toLowerCase();
+  if (normalized === 'no-modal' || normalized === 'no_modal') {
+    return 'NO_MODAL';
+  }
+  if (normalized === 'available') return 'AVAILABLE';
+  if (normalized === 'promo') return 'PROMO';
+  if (normalized === 'out-of-stock' || normalized === 'out_of_stock') {
+    return 'OUT_OF_STOCK';
+  }
+  if (normalized === 'inactive') return 'INACTIVE';
+  return 'ALL';
 }
 
-export default function AdminProductsPage() {
+function serializeProductFilterParam(val: ProductStatusFilter): string | null {
+  if (val === 'NO_MODAL') return 'no-modal';
+  if (val === 'AVAILABLE') return 'available';
+  if (val === 'PROMO') return 'promo';
+  if (val === 'OUT_OF_STOCK') return 'out-of-stock';
+  if (val === 'INACTIVE') return 'inactive';
+  return null;
+}
+
+function AdminProductsContent() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const queryClient = useQueryClient();
-  // State waktu client-side (diisi di useEffect agar bebas error prerender Next.js 16)
-  const [nowMs, setNowMs] = useState<number | null>(null);
-  const [minExpDate, setMinExpDate] = useState<string>('');
+  const { toasts, pushToast, dismissToast } = useToast();
 
-  useEffect(() => {
-    const now = new Date();
-    setNowMs(now.getTime());
+  const activeTab = parseTabParam(searchParams.get('tab'));
+  const productStatusFilter = parseProductFilterParam(
+    searchParams.get('filter')
+  );
 
-    const tomorrow = new Date(now.getTime());
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    setMinExpDate(tomorrow.toISOString().split('T')[0]);
-  }, []);
+  const setActiveTab = (tab: ProductsTab) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (tab === 'katalog') {
+      params.delete('tab');
+    } else {
+      params.set('tab', tab);
+      params.delete('filter');
+    }
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
 
-  // State Pencarian & Filter Katalog Produk
+  const todayWibYmd = useTodayWibYmdClient();
+  const nowMs = useMemo(
+    () => (todayWibYmd ? Date.parse(`${todayWibYmd}T00:00:00+07:00`) : null),
+    [todayWibYmd]
+  );
+  const minExpDate = useMemo(
+    () => (todayWibYmd ? shiftYmd(todayWibYmd, 1) : ''),
+    [todayWibYmd]
+  );
+
+  // Filter & Paginasi Katalog Produk
   const [searchKeyword, setSearchKeyword] = useState<string>('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] =
     useState<string>('ALL');
-  const [productStatusFilter, setProductStatusFilter] = useState<
-    'ALL' | 'AVAILABLE' | 'PROMO' | 'OUT_OF_STOCK' | 'INACTIVE'
-  >('ALL');
+  const [productPage, setProductPage] = useState<number>(1);
 
-  const [isFormOpen, setIsFormOpen] = useState<boolean>(false);
-  const [editingProduct, setEditingProduct] =
-    useState<ProductCatalogResponse | null>(null);
-  const [deleteTarget, setDeleteTarget] =
-    useState<ProductCatalogResponse | null>(null);
-  const [isDeleting, setIsDeleting] = useState<boolean>(false);
+  const setProductStatusFilter = (nextFilter: ProductStatusFilter) => {
+    const params = new URLSearchParams(searchParams.toString());
+    const serialized = serializeProductFilterParam(nextFilter);
+    if (serialized) {
+      params.set('filter', serialized);
+    } else {
+      params.delete('filter');
+    }
+    setProductPage(1);
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
 
-  // State Pencarian & Filter Batch Inventori FEFO
+  // Filter & Paginasi Batch Stok
   const [batchSearchKeyword, setBatchSearchKeyword] = useState<string>('');
   const [batchStatusFilter, setBatchStatusFilter] = useState<
     'ALL' | 'NEAR_EXPIRY' | 'PROMO' | 'AVAILABLE' | 'EMPTY'
   >('ALL');
-  const [isBatchFormOpen, setIsBatchFormOpen] = useState<boolean>(false);
-  const [editingBatch, setEditingBatch] =
-    useState<ProductBatchResponse | null>(null);
+  const [selectedBatchFilterProduct, setSelectedBatchFilterProduct] =
+    useState<string>('');
+  const [batchPage, setBatchPage] = useState<number>(1);
+
+  // State Drawers & ConfirmDialogs
+  const [isProductDrawerOpen, setIsProductDrawerOpen] =
+    useState<boolean>(false);
+  const [editingProduct, setEditingProduct] =
+    useState<AdminProductResponse | null>(null);
+  const [deleteProductTarget, setDeleteProductTarget] =
+    useState<AdminProductResponse | null>(null);
+  const [isDeletingProduct, setIsDeletingProduct] = useState<boolean>(false);
+
+  const [isBatchDrawerOpen, setIsBatchDrawerOpen] = useState<boolean>(false);
+  const [editingBatch, setEditingBatch] = useState<ProductBatchResponse | null>(
+    null
+  );
+  const [preselectedBatchProductId, setPreselectedBatchProductId] =
+    useState<string>('');
   const [deleteBatchTarget, setDeleteBatchTarget] =
     useState<ProductBatchResponse | null>(null);
   const [isDeletingBatch, setIsDeletingBatch] = useState<boolean>(false);
-  const [selectedBatchFilterProduct, setSelectedBatchFilterProduct] =
-    useState<string>('');
-
-  const [showResolvedAlerts, setShowResolvedAlerts] = useState<boolean>(false);
-  const [resolvingAlertId, setResolvingAlertId] = useState<string | null>(null);
 
   const [tieringTargetProduct, setTieringTargetProduct] =
     useState<ProductCatalogResponse | null>(null);
-  const [tierMinQty, setTierMinQty] = useState<string>('10');
-  const [tierMaxQty, setTierMaxQty] = useState<string>('49');
-  const [tierHargaUnit, setTierHargaUnit] = useState<string>('');
-  const [isSavingTier, setIsSavingTier] = useState<boolean>(false);
 
   const [actionError, setActionError] = useState<string | null>(null);
-  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
+  // 1. Katalog Produk Admin
   const {
     data: products = [],
     isLoading,
+    isFetching: isFetchingProducts,
     isError,
     error,
     refetch,
-  } = useQuery<ProductCatalogResponse[]>({
+  } = useQuery<AdminProductResponse[]>({
     queryKey: ['admin-products'],
     queryFn: async () => {
-      const res = await api.get<ProductCatalogResponse[]>('/api/products');
+      const res = await api.get<AdminProductResponse[]>('/api/admin/products');
       return res.data;
     },
   });
 
+  // 2. Batch Stok
   const {
     data: batches = [],
     isLoading: isLoadingBatches,
+    isFetching: isFetchingBatches,
     isError: isErrorBatches,
     error: errorBatches,
     refetch: refetchBatches,
@@ -182,82 +222,22 @@ export default function AdminProductsPage() {
     },
   });
 
-  const {
-    data: rawExpiryAlerts = [],
-    isLoading: isLoadingAlerts,
-    isError: isErrorAlerts,
-    error: errorAlerts,
-    refetch: refetchAlerts,
-  } = useQuery<ExpiryAlertResponse[]>({
+  // 3. Jumlah Peringatan Aktif (berbagi cache key & logika deduplikasi dengan ExpiryAlertPanel)
+  const { data: rawExpiryAlerts = [] } = useQuery<ExpiryAlertItem[]>({
     queryKey: ['admin-expiry-alerts'],
     queryFn: async () => {
-      const res = await api.get<ExpiryAlertResponse[]>(
-        '/api/inventory/alerts',
-        {
-          params: { unresolvedOnly: false },
-        }
-      );
+      const res = await api.get<ExpiryAlertItem[]>('/api/inventory/alerts', {
+        params: { unresolvedOnly: false },
+      });
       return Array.isArray(res.data) ? res.data : [];
     },
+    refetchInterval: 30000,
   });
 
-  // Pisahkan status unresolved vs resolved terlebih dahulu, lalu deduplikasi per batch
-  const {
-    activeAlerts: activeExpiryAlerts,
-    resolvedAlerts: resolvedExpiryAlerts,
-  } = useMemo(() => {
-    return splitAndDeduplicateExpiryAlerts(rawExpiryAlerts);
-  }, [rawExpiryAlerts]);
-
-  const expiryAlerts = showResolvedAlerts
-    ? resolvedExpiryAlerts
-    : activeExpiryAlerts;
-
-  const activeExpiryAlertCount = activeExpiryAlerts.length;
-
-  const {
-    register,
-    handleSubmit,
-    reset,
-    watch,
-    formState: { errors, isSubmitting },
-  } = useForm<ProductFormValues>({
-    resolver: zodResolver(productFormSchema),
-    defaultValues: {
-      namaProduk: '',
-      kategori: '',
-      deskripsiProduk: '',
-      hargaEceran: 0,
-      hargaBeli: 0,
-      berat: 500,
-      volume: 0,
-      gambar: '',
-      isActive: true,
-    },
-  });
-
-  const watchedHargaEceran = watch('hargaEceran');
-  const watchedHargaBeli = watch('hargaBeli');
-  const keuntunganForm =
-    (Number(watchedHargaEceran) || 0) - (Number(watchedHargaBeli) || 0);
-
-  const {
-    register: registerBatch,
-    handleSubmit: handleSubmitBatch,
-    reset: resetBatch,
-    formState: { errors: batchErrors, isSubmitting: isSubmittingBatch },
-  } = useForm<BatchFormValues>({
-    resolver: zodResolver(batchFormSchema),
-    defaultValues: {
-      productId: '',
-      stokAwal: 50,
-      tanggalExp: '',
-      hargaOverride: '',
-      diskon: '',
-    },
-  });
-
-  // Daftar kategori unik untuk dropdown filter produk
+  const activeAlertsCount = useMemo(
+    () => splitAndDeduplicateExpiryAlerts(rawExpiryAlerts).activeAlerts.length,
+    [rawExpiryAlerts]
+  );
   const categoryOptions = useMemo(() => {
     const set = new Set<string>();
     products.forEach((p) => {
@@ -268,7 +248,6 @@ export default function AdminProductsPage() {
     return Array.from(set).sort();
   }, [products]);
 
-  // Filter & Pencarian Katalog Produk
   const filteredProducts = useMemo(() => {
     const kw = searchKeyword.trim().toLowerCase();
 
@@ -291,6 +270,13 @@ export default function AdminProductsPage() {
       if (productStatusFilter === 'OUT_OF_STOCK' && stock > 0) return false;
       if (productStatusFilter === 'INACTIVE' && p.isActive !== false)
         return false;
+      if (
+        productStatusFilter === 'NO_MODAL' &&
+        p.hargaModal !== null &&
+        p.hargaModal !== undefined
+      ) {
+        return false;
+      }
 
       if (!kw) return true;
 
@@ -303,7 +289,6 @@ export default function AdminProductsPage() {
     });
   }, [products, searchKeyword, selectedCategoryFilter, productStatusFilter]);
 
-  // Filter & Pencarian Batch Inventori FEFO (menggunakan state nowMs dari useEffect)
   const filteredBatches = useMemo(() => {
     const kw = batchSearchKeyword.trim().toLowerCase();
 
@@ -348,325 +333,86 @@ export default function AdminProductsPage() {
           .includes(kw) ||
         String(b.tanggalExp || '')
           .toLowerCase()
-          .includes(kw)
+          .includes(kw) ||
+        formatTanggalPendekTahun(b.tanggalExp).toLowerCase().includes(kw)
       );
     });
   }, [batches, batchSearchKeyword, batchStatusFilter, nowMs]);
 
-  const handleOpenCreate = () => {
-    setActionError(null);
-    setActionSuccess(null);
-    setIsBatchFormOpen(false);
-    setEditingProduct(null);
-    reset({
-      namaProduk: '',
-      kategori: 'Frozen Food',
-      deskripsiProduk: '',
-      hargaEceran: 25000,
-      hargaBeli: 0,
-      berat: 500,
-      volume: 0,
-      gambar: '',
-      isActive: true,
-    });
-    setIsFormOpen(true);
+  const totalProductPages = Math.max(
+    1,
+    Math.ceil(filteredProducts.length / PRODUCTS_PAGE_SIZE)
+  );
+  const safeProductPage = Math.min(productPage, totalProductPages);
+  const paginatedProducts = useMemo(() => {
+    const start = (safeProductPage - 1) * PRODUCTS_PAGE_SIZE;
+    return filteredProducts.slice(start, start + PRODUCTS_PAGE_SIZE);
+  }, [filteredProducts, safeProductPage]);
+
+  const totalBatchPages = Math.max(
+    1,
+    Math.ceil(filteredBatches.length / BATCHES_PAGE_SIZE)
+  );
+  const safeBatchPage = Math.min(batchPage, totalBatchPages);
+  const paginatedBatches = useMemo(() => {
+    const start = (safeBatchPage - 1) * BATCHES_PAGE_SIZE;
+    return filteredBatches.slice(start, start + BATCHES_PAGE_SIZE);
+  }, [filteredBatches, safeBatchPage]);
+
+  const noModalProductsCount = useMemo(
+    () =>
+      products.filter(
+        (p) => p.hargaModal === null || p.hargaModal === undefined
+      ).length,
+    [products]
+  );
+
+  const inactiveProductsCount = useMemo(
+    () => products.filter((p) => p.isActive === false).length,
+    [products]
+  );
+
+  const refreshAll = () => {
+    refetch();
+    refetchBatches();
+    queryClient.invalidateQueries({ queryKey: ['admin-expiry-alerts'] });
   };
 
-  const handleOpenEdit = (product: ProductCatalogResponse) => {
+  const handleOpenCreateProduct = () => {
     setActionError(null);
-    setActionSuccess(null);
-    setIsBatchFormOpen(false);
+    setIsBatchDrawerOpen(false);
+    setTieringTargetProduct(null);
+    setEditingProduct(null);
+    setIsProductDrawerOpen(true);
+  };
+
+  const handleOpenEditProduct = (product: AdminProductResponse) => {
+    setActionError(null);
+    setIsBatchDrawerOpen(false);
+    setTieringTargetProduct(null);
     setEditingProduct(product);
-    reset({
-      namaProduk: product.namaProduk,
-      kategori: product.kategori || '',
-      deskripsiProduk: product.deskripsiProduk || '',
-      hargaEceran: product.hargaEceran,
-      hargaBeli: product.hargaBeli ?? 0,
-      berat: toGramInput(product.berat),
-      volume: product.volume ?? 0,
-      gambar: product.gambar || '',
-      isActive: product.isActive ?? true,
-    });
-    setIsFormOpen(true);
+    setIsProductDrawerOpen(true);
   };
 
-  const handleCloseForm = () => {
-    setIsFormOpen(false);
-    setEditingProduct(null);
-  };
-
-  const handleOpenBatchForm = (preselectedProductId?: string) => {
+  const handleOpenCreateBatch = (preselectedProductId?: string) => {
     setActionError(null);
-    setActionSuccess(null);
-    setIsFormOpen(false);
+    setIsProductDrawerOpen(false);
+    setTieringTargetProduct(null);
     setEditingBatch(null);
-    resetBatch({
-      productId: preselectedProductId || products[0]?.idProduk || '',
-      stokAwal: 50,
-      stokOnline: 50,
-      tanggalExp: '',
-      hargaOverride: '',
-      diskon: '',
-    });
-    setIsBatchFormOpen(true);
+    setPreselectedBatchProductId(preselectedProductId || '');
+    setIsBatchDrawerOpen(true);
   };
 
   const handleOpenEditBatch = (batch: ProductBatchResponse) => {
     setActionError(null);
-    setActionSuccess(null);
-    setIsFormOpen(false);
+    setIsProductDrawerOpen(false);
+    setTieringTargetProduct(null);
     setEditingBatch(batch);
-    resetBatch({
-      productId: batch.productId,
-      stokAwal: batch.stokAwal,
-      stokOnline: batch.stokOnline,
-      tanggalExp: batch.tanggalExp,
-      hargaOverride:
-        batch.hargaOverride !== null && batch.hargaOverride !== undefined
-          ? String(batch.hargaOverride)
-          : '',
-      diskon:
-        batch.diskon !== null && batch.diskon !== undefined
-          ? String(batch.diskon)
-          : '',
-    });
-    setIsBatchFormOpen(true);
+    setPreselectedBatchProductId(batch.productId);
+    setIsBatchDrawerOpen(true);
   };
 
-  const handleCloseBatchForm = () => {
-    setIsBatchFormOpen(false);
-    setEditingBatch(null);
-  };
-
-  const onSubmitForm = async (values: ProductFormValues) => {
-    setActionError(null);
-    setActionSuccess(null);
-
-    const payload: ProductUpsertRequest = {
-      namaProduk: values.namaProduk.trim(),
-      kategori: values.kategori.trim(),
-      deskripsiProduk: values.deskripsiProduk?.trim() || undefined,
-      hargaEceran: Number(values.hargaEceran),
-      hargaBeli: Number(values.hargaBeli) || 0,
-      berat: toKgPayload(Number(values.berat)),
-      volume:
-        values.volume !== undefined && !Number.isNaN(Number(values.volume))
-          ? Number(values.volume)
-          : 0,
-      gambar: values.gambar?.trim() ? values.gambar.trim() : null,
-      isActive: values.isActive,
-    };
-
-    try {
-      if (editingProduct) {
-        await api.put(`/api/products/${editingProduct.idProduk}`, payload);
-        setActionSuccess(
-          `Produk "${payload.namaProduk}" berhasil diperbarui.`
-        );
-      } else {
-        await api.post('/api/products', payload);
-        setActionSuccess(
-          `Produk baru "${payload.namaProduk}" berhasil ditambahkan.`
-        );
-      }
-      setIsFormOpen(false);
-      setEditingProduct(null);
-      await refetch();
-    } catch (err) {
-      setActionError(
-        getErrorMessage(err, 'Gagal menyimpan data produk ke server.')
-      );
-    }
-  };
-
-  const onSubmitBatchForm = async (values: BatchFormValues) => {
-    setActionError(null);
-    setActionSuccess(null);
-
-    const parsedOverride =
-      values.hargaOverride && values.hargaOverride.trim() !== ''
-        ? Number(values.hargaOverride)
-        : null;
-    const parsedDiskon =
-      values.diskon && values.diskon.trim() !== ''
-        ? Number(values.diskon)
-        : null;
-
-    try {
-      if (editingBatch) {
-        const updatePayload: ProductBatchUpdateRequest = {
-          stokAwal: Number(values.stokAwal),
-          stokOnline:
-            values.stokOnline !== undefined &&
-            !Number.isNaN(Number(values.stokOnline))
-              ? Number(values.stokOnline)
-              : Number(values.stokAwal),
-          tanggalExp: values.tanggalExp,
-          hargaOverride:
-            parsedOverride !== null && !Number.isNaN(parsedOverride)
-              ? parsedOverride
-              : null,
-          diskon:
-            parsedDiskon !== null && !Number.isNaN(parsedDiskon)
-              ? parsedDiskon
-              : null,
-        };
-        const res = await api.put<ProductBatchResponse>(
-          `/api/inventory/batches/${editingBatch.idProdBatch}`,
-          updatePayload
-        );
-        setActionSuccess(
-          `Batch FEFO "${res.data.idProdBatch}" untuk "${res.data.namaProduk}" berhasil diperbarui.`
-        );
-      } else {
-        if (Number(values.stokAwal) < 1) {
-          setActionError('Stok awal batch baru minimal 1 unit.');
-          return;
-        }
-        const payload: ProductBatchRequest = {
-          productId: values.productId,
-          stokAwal: Number(values.stokAwal),
-          tanggalExp: values.tanggalExp,
-          hargaOverride:
-            parsedOverride !== null && !Number.isNaN(parsedOverride)
-              ? parsedOverride
-              : null,
-          diskon:
-            parsedDiskon !== null && !Number.isNaN(parsedDiskon)
-              ? parsedDiskon
-              : null,
-        };
-        const res = await api.post<ProductBatchResponse>(
-          '/api/inventory/batches',
-          payload
-        );
-        setActionSuccess(
-          `Batch FEFO "${res.data.idProdBatch}" (${res.data.stokAwal} unit) untuk "${res.data.namaProduk}" berhasil ditambahkan.`
-        );
-      }
-      setIsBatchFormOpen(false);
-      setEditingBatch(null);
-      await Promise.all([refetch(), refetchBatches(), refetchAlerts()]);
-    } catch (err) {
-      setActionError(
-        getErrorMessage(
-          err,
-          editingBatch
-            ? 'Gagal memperbarui data batch FEFO.'
-            : 'Gagal menambahkan batch stok FEFO. Pastikan tanggal kedaluwarsa berada di masa depan.'
-        )
-      );
-    }
-  };
-
-  const handleConfirmDeleteBatch = async () => {
-    if (!deleteBatchTarget) return;
-    setActionError(null);
-    setActionSuccess(null);
-    setIsDeletingBatch(true);
-
-    try {
-      await api.delete(
-        `/api/inventory/batches/${deleteBatchTarget.idProdBatch}`
-      );
-      setActionSuccess(
-        `Batch "${deleteBatchTarget.idProdBatch}" (${deleteBatchTarget.namaProduk}) berhasil dihapus.`
-      );
-      setDeleteBatchTarget(null);
-      await Promise.all([refetch(), refetchBatches(), refetchAlerts()]);
-    } catch (err) {
-      setActionError(
-        getErrorMessage(err, 'Gagal menghapus batch stok FEFO.')
-      );
-      setDeleteBatchTarget(null);
-    } finally {
-      setIsDeletingBatch(false);
-    }
-  };
-
-  const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
-    setActionError(null);
-    setActionSuccess(null);
-    setIsDeleting(true);
-
-    try {
-      await api.delete(`/api/products/${deleteTarget.idProduk}`);
-      setActionSuccess(
-        `Produk "${deleteTarget.namaProduk}" berhasil dihapus.`
-      );
-      setDeleteTarget(null);
-      await Promise.all([refetch(), refetchBatches()]);
-    } catch (err) {
-      setActionError(
-        getErrorMessage(
-          err,
-          'Gagal menghapus produk. Produk mungkin sudah terkait dengan pesanan atau batch stok.'
-        )
-      );
-      setDeleteTarget(null);
-    } finally {
-      setIsDeleting(false);
-    }
-  };
-
-  const handleToggleShowResolvedAlerts = (checked: boolean) => {
-    setShowResolvedAlerts(checked);
-    refetchAlerts();
-  };
-
-  const handleResolveAlert = async (alertItem: ExpiryAlertResponse) => {
-    setActionError(null);
-    setActionSuccess(null);
-    setResolvingAlertId(alertItem.idAlert);
-    try {
-      await api.patch(`/api/inventory/alerts/${alertItem.idAlert}/resolve`);
-
-      // Jika terdapat alert duplikat lain untuk batch yang sama yang masih unresolved, tandai selesai juga
-      const duplicateUnresolved = rawExpiryAlerts.filter(
-        (a) =>
-          a.idProdBatch === alertItem.idProdBatch &&
-          a.idAlert !== alertItem.idAlert &&
-          !a.isResolved
-      );
-      if (duplicateUnresolved.length > 0) {
-        await Promise.all(
-          duplicateUnresolved.map((dup) =>
-            api
-              .patch(`/api/inventory/alerts/${dup.idAlert}/resolve`)
-              .catch(() => null)
-          )
-        );
-      }
-
-      queryClient.setQueryData<ExpiryAlertResponse[]>(
-        ['admin-expiry-alerts'],
-        (oldData) => {
-          if (!Array.isArray(oldData)) return oldData;
-          return oldData.map((item) =>
-            item.idAlert === alertItem.idAlert ||
-            (item.idProdBatch === alertItem.idProdBatch && !item.isResolved)
-              ? { ...item, isResolved: true }
-              : item
-          );
-        }
-      );
-
-      setActionSuccess(
-        `Peringatan kedaluwarsa untuk batch "${alertItem.idProdBatch}" telah ditandai selesai.`
-      );
-      await refetchAlerts();
-    } catch (err) {
-      setActionError(
-        getErrorMessage(err, 'Gagal menandai peringatan kedaluwarsa selesai.')
-      );
-    } finally {
-      setResolvingAlertId(null);
-    }
-  };
-
-  const handleEditBatchFromAlert = (alertItem: ExpiryAlertResponse) => {
+  const handleEditBatchFromAlert = (alertItem: ExpiryAlertItem) => {
     const matchedBatch = batches.find(
       (b) => b.idProdBatch === alertItem.idProdBatch
     );
@@ -686,226 +432,283 @@ export default function AdminProductsPage() {
     }
   };
 
-  const handleOpenTieringModal = (product: ProductCatalogResponse) => {
+  const handleConfirmDeleteProduct = async () => {
+    if (!deleteProductTarget) return;
     setActionError(null);
-    setActionSuccess(null);
-    setTieringTargetProduct(product);
-    setTierMinQty('10');
-    setTierMaxQty('49');
-    setTierHargaUnit(
-      String(Math.round((product.hargaEceran || 25000) * 0.9))
-    );
-  };
+    setIsDeletingProduct(true);
 
-  const handleAddTieringRule = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!tieringTargetProduct) return;
-    setActionError(null);
-    setActionSuccess(null);
-    setIsSavingTier(true);
     try {
-      const res = await api.post<ProductCatalogResponse>(
-        `/api/products/${tieringTargetProduct.idProduk}/tiering`,
-        {
-          minQty: Number(tierMinQty),
-          maxQty: Number(tierMaxQty),
-          hargaPerUnit: Number(tierHargaUnit),
-        }
+      await api.delete(`/api/products/${deleteProductTarget.idProduk}`);
+      pushToast(
+        'success',
+        `Produk "${deleteProductTarget.namaProduk}" berhasil dihapus.`,
+        'Produk dihapus'
       );
-      setTieringTargetProduct(res.data);
-      setActionSuccess(
-        `Aturan harga grosir (Tiering) untuk "${tieringTargetProduct.namaProduk}" berhasil ditambahkan.`
-      );
-      await refetch();
+      setDeleteProductTarget(null);
+      await Promise.all([refetch(), refetchBatches()]);
     } catch (err) {
-      setActionError(
-        getErrorMessage(err, 'Gagal menambahkan aturan Tiering Price.')
+      const msg = getErrorMessage(
+        err,
+        'Gagal menghapus produk. Produk mungkin sudah terkait dengan pesanan atau batch stok.'
       );
+      setActionError(msg);
+      pushToast('error', msg, 'Gagal menghapus produk');
+      setDeleteProductTarget(null);
     } finally {
-      setIsSavingTier(false);
+      setIsDeletingProduct(false);
     }
   };
 
-  const handleDeleteTieringRule = async (idTiering: string) => {
-    if (!tieringTargetProduct) return;
+  const handleConfirmDeleteBatch = async () => {
+    if (!deleteBatchTarget) return;
     setActionError(null);
-    setActionSuccess(null);
+    setIsDeletingBatch(true);
+
     try {
-      await api.delete(`/api/products/tiering/${idTiering}`);
-      const updatedRes = await api.get<ProductCatalogResponse>(
-        `/api/products/${tieringTargetProduct.idProduk}`
+      await api.delete(
+        `/api/inventory/batches/${deleteBatchTarget.idProdBatch}`
       );
-      setTieringTargetProduct(updatedRes.data);
-      setActionSuccess('Aturan Tiering Price berhasil dihapus.');
-      await refetch();
+      pushToast(
+        'success',
+        `Batch "${deleteBatchTarget.idProdBatch}" (${deleteBatchTarget.namaProduk}) berhasil dihapus.`,
+        'Batch dihapus'
+      );
+      setDeleteBatchTarget(null);
+      await Promise.all([
+        refetch(),
+        refetchBatches(),
+        queryClient.invalidateQueries({ queryKey: ['admin-expiry-alerts'] }),
+      ]);
     } catch (err) {
-      setActionError(
-        getErrorMessage(err, 'Gagal menghapus aturan Tiering Price.')
-      );
+      const msg = getErrorMessage(err, 'Gagal menghapus batch stok.');
+      setActionError(msg);
+      pushToast('error', msg, 'Gagal menghapus batch');
+      setDeleteBatchTarget(null);
+    } finally {
+      setIsDeletingBatch(false);
     }
   };
 
+  const trimmedProductSearch = searchKeyword.trim();
   const hasActiveProductFilter =
-    Boolean(searchKeyword.trim()) ||
+    Boolean(trimmedProductSearch) ||
     selectedCategoryFilter !== 'ALL' ||
     productStatusFilter !== 'ALL';
 
+  const trimmedBatchSearch = batchSearchKeyword.trim();
   const hasActiveBatchFilter =
-    Boolean(batchSearchKeyword.trim()) ||
+    Boolean(trimmedBatchSearch) ||
     batchStatusFilter !== 'ALL' ||
     Boolean(selectedBatchFilterProduct);
 
+  const isAnyFetching = isFetchingProducts || isFetchingBatches;
+
+  const resetProductFilters = () => {
+    setSearchKeyword('');
+    setSelectedCategoryFilter('ALL');
+    setProductStatusFilter('ALL');
+    setProductPage(1);
+  };
+
+  const resetBatchFilters = () => {
+    setBatchSearchKeyword('');
+    setBatchStatusFilter('ALL');
+    setSelectedBatchFilterProduct('');
+    setBatchPage(1);
+  };
+
   return (
-    <>
-      {/* Page Header Froznfood 2.0 SaaS */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
-          <div>
-            <p className="text-[11px] font-extrabold tracking-[0.16em] text-[#4737FF] uppercase">
-              FROZNFOOD 2.0 • INVENTORY & CATALOG
-            </p>
-            <h1 className="font-heading text-2xl sm:text-3xl font-extrabold text-[#171725] mt-1">
-              Kelola Produk & Batch Stok FEFO
-            </h1>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
-            <button
-              type="button"
-              onClick={() => {
-                refetch();
-                refetchBatches();
-                refetchAlerts();
-              }}
-              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-white border border-[#E6E8F0] hover:bg-[#F1F3F8] text-[#171725] text-xs font-semibold transition-colors cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5 text-[#5E5E6A]" />
-              <span>Muat Ulang</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleOpenBatchForm()}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-bold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
-            >
-              <Layers className="w-4 h-4" />
-              <span>+ Tambah Batch FEFO</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenCreate}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold shadow-sm shadow-[#4737FF]/25 transition-all cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Tambah Produk Baru</span>
-            </button>
-          </div>
+    <div className="space-y-6">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-extrabold tracking-[0.14em] text-[#4737FF] uppercase">
+            {BRAND_NAME} • KATALOG &amp; STOK
+          </p>
+          <h1 className="font-heading text-2xl sm:text-3xl font-extrabold text-[#171725] mt-1">
+            Produk &amp; Batch Stok
+          </h1>
         </div>
 
-        {/* Info Banner */}
-        <div className="mb-6 flex items-start gap-2.5 rounded-2xl bg-[#E7EFFF] border border-[#D1CDFF] p-3.5 text-xs text-[#171725]">
-          <Info className="w-4 h-4 text-[#4737FF] shrink-0 mt-0.5" />
-          <span>
-            <strong>Integrasi Master Produk, FEFO Deals & Expiry Alert:</strong>{' '}
-            Batch kedaluwarsa <strong>≤ 30 hari</strong> otomatis masuk{' '}
-            <strong>FEFO Flash Deal (-20%)</strong> dan batch{' '}
-            <strong>≤ 7 hari</strong> otomatis masuk{' '}
-            <strong>Clearance (-50%)</strong>. Anda tetap dapat mengatur harga
-            override / diskon tiap batch maupun aturan harga grosir (Tiering).
-          </span>
-        </div>
-
-        {/* Panel Peringatan Kedaluwarsa */}
-        <div className="mb-6">
-          <ExpiryAlertPanel
-            alerts={expiryAlerts}
-            activeCount={activeExpiryAlertCount}
-            isLoading={isLoadingAlerts}
-            isError={isErrorAlerts}
-            error={errorAlerts}
-            showResolved={showResolvedAlerts}
-            onToggleShowResolved={handleToggleShowResolvedAlerts}
-            onResolveAlert={handleResolveAlert}
-            resolvingAlertId={resolvingAlertId}
-            onEditBatch={handleEditBatchFromAlert}
-          />
-        </div>
-
-        {/* Alert Error / Sukses */}
-        {actionError && (
-          <div
-            role="alert"
-            className="mb-6 flex items-start justify-between gap-3 rounded-2xl border border-[#E5484D]/30 bg-[#E5484D]/10 p-4 text-xs text-[#E5484D]"
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={refreshAll}
+            disabled={isAnyFetching}
+            className="min-h-[40px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-[#E6E8F0] hover:bg-[#F8FAFF] disabled:opacity-60 text-[#171725] text-xs font-bold transition-colors cursor-pointer"
           >
-            <div className="flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span className="font-medium">{actionError}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setActionError(null)}
-              className="text-[#E5484D] hover:opacity-75 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
+            <RefreshCw
+              className={`w-3.5 h-3.5 text-[#4737FF] ${
+                isAnyFetching ? 'animate-spin' : ''
+              }`}
+            />
+            <span>Muat Ulang</span>
+          </button>
 
-        {actionSuccess && (
-          <div
-            role="status"
-            className="mb-6 flex items-start justify-between gap-3 rounded-2xl border border-[#159A68]/30 bg-[#159A68]/10 p-4 text-xs text-[#159A68]"
+          <button
+            type="button"
+            onClick={() => handleOpenCreateBatch()}
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
           >
-            <div className="flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-              <span className="font-semibold">{actionSuccess}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setActionSuccess(null)}
-              className="text-[#159A68] hover:opacity-75 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
+            <Layers className="w-4 h-4" />
+            <span>Tambah Batch Stok</span>
+          </button>
 
-        {/* Tabel Daftar Katalog Produk */}
-        <section className="ff-card p-6 bg-white mb-8">
-          <div className="flex flex-col space-y-4 pb-4 mb-4 border-b border-[#E6E8F0]">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <button
+            type="button"
+            onClick={handleOpenCreateProduct}
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold shadow-xs shadow-[#4737FF]/25 transition-colors cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Tambah Produk</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Info Banner Ringkas */}
+      <div className="flex items-start gap-2.5 rounded-2xl bg-[#E7EFFF] border border-[#D1CDFF] p-3.5 text-xs text-[#171725] leading-relaxed">
+        <Info className="w-4 h-4 text-[#4737FF] shrink-0 mt-0.5" />
+        <span>
+          <strong>Promo Otomatis Kedaluwarsa:</strong> Batch dengan masa simpan{' '}
+          <strong>≤ 30 hari</strong> otomatis masuk{' '}
+          <strong>Promo Hemat (-20%)</strong>, dan batch{' '}
+          <strong>≤ 7 hari</strong> otomatis masuk{' '}
+          <strong>Cuci Gudang (-50%)</strong>. Anda tetap bisa mengatur harga
+          khusus batch maupun harga grosir bertingkat.
+        </span>
+      </div>
+
+      {/* Navigasi 3 Tab Rapi */}
+      <div
+        role="tablist"
+        aria-label="Bagian halaman produk dan stok"
+        className="flex flex-wrap items-center gap-2 border-b border-[#E6E8F0] pb-3"
+      >
+        {(
+          [
+            {
+              key: 'katalog',
+              label: 'Katalog Produk',
+              count: products.length,
+              icon: Package,
+              alertBadge: false,
+            },
+            {
+              key: 'batch',
+              label: 'Batch Stok',
+              count: batches.length,
+              icon: Layers,
+              alertBadge: false,
+            },
+            {
+              key: 'kedaluwarsa',
+              label: 'Peringatan Kedaluwarsa',
+              count: activeAlertsCount,
+              icon: BellRing,
+              alertBadge: activeAlertsCount > 0,
+            },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const isSelected = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              onClick={() => setActiveTab(tab.key)}
+              className={`min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-colors cursor-pointer border ${
+                isSelected
+                  ? 'bg-[#4737FF] border-[#4737FF] text-white shadow-xs shadow-[#4737FF]/20'
+                  : 'bg-white border-[#E6E8F0] text-[#4B5068] hover:border-[#4737FF]/40 hover:text-[#171725]'
+              }`}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span>{tab.label}</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-xs font-extrabold tabular-nums ${
+                  isSelected
+                    ? 'bg-white/20 text-white'
+                    : tab.alertBadge
+                      ? 'bg-[#C2410C] text-white'
+                      : 'bg-[#F1F3F8] text-[#4B5068]'
+                }`}
+              >
+                {tab.count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Alert Error Umum (mis. gagal hapus) */}
+      {actionError && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-[#B91C1C]"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="font-medium">{actionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            aria-label="Tutup pesan error"
+            className="text-[#B91C1C] hover:opacity-75 cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* TAB 1: KATALOG PRODUK */}
+      {activeTab === 'katalog' && (
+        <section className="ff-card p-4 sm:p-6 bg-white space-y-4">
+          <div className="space-y-4 pb-4 border-b border-[#E6E8F0]">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#E7EFFF] text-[#4737FF] flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-[#E7EFFF] text-[#4737FF] flex items-center justify-center shrink-0">
                   <Package className="w-5 h-5" />
                 </div>
                 <div>
                   <h2 className="font-heading text-base font-extrabold text-[#171725]">
                     Daftar Katalog Produk
                   </h2>
-                  <p className="text-xs text-[#77788A]">
-                    Menampilkan <strong>{filteredProducts.length}</strong> dari{' '}
-                    {products.length} produk
+                  <p className="text-xs text-[#4B5068] tabular-nums">
+                    Menampilkan{' '}
+                    <strong className="text-[#171725]">
+                      {filteredProducts.length}
+                    </strong>{' '}
+                    dari {products.length} produk
                   </p>
                 </div>
               </div>
 
-              {/* Bar Pencarian & Dropdown Kategori Produk */}
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
                 <div className="relative w-full sm:w-72">
-                  <Search className="w-4 h-4 text-[#77788A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-4 h-4 text-[#5F6479] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
                     value={searchKeyword}
-                    onChange={(e) => setSearchKeyword(e.target.value)}
+                    onChange={(e) => {
+                      setSearchKeyword(e.target.value);
+                      setProductPage(1);
+                    }}
+                    aria-label="Cari produk"
                     placeholder="Cari kode (NGT-001), nama, kategori..."
-                    className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-10 pr-8 py-2 text-xs text-[#171725] focus:border-[#4737FF] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-10 pr-9 py-2 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus:outline-none"
                   />
                   {searchKeyword && (
                     <button
                       type="button"
-                      onClick={() => setSearchKeyword('')}
+                      onClick={() => {
+                        setSearchKeyword('');
+                        setProductPage(1);
+                      }}
                       aria-label="Bersihkan pencarian produk"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#77788A] hover:text-[#171725] cursor-pointer"
+                      className="w-6 h-6 rounded-full hover:bg-slate-200/70 text-[#4B5068] hover:text-[#171725] flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -914,9 +717,12 @@ export default function AdminProductsPage() {
 
                 <select
                   value={selectedCategoryFilter}
-                  onChange={(e) => setSelectedCategoryFilter(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedCategoryFilter(e.target.value);
+                    setProductPage(1);
+                  }}
                   aria-label="Filter kategori produk"
-                  className="rounded-xl border border-[#E6E8F0] px-3 py-2 text-xs text-[#171725] bg-[#F8FAFF] focus:bg-white focus:border-[#4737FF] focus:outline-none"
+                  className="h-10 rounded-xl border border-[#E6E8F0] px-3 py-2 text-base sm:text-sm text-[#171725] bg-[#F8FAFF] focus:bg-white focus:border-[#4737FF] focus:outline-none"
                 >
                   <option value="ALL">Semua Kategori</option>
                   {categoryOptions.map((cat) => (
@@ -935,11 +741,15 @@ export default function AdminProductsPage() {
                   [
                     { key: 'ALL', label: 'Semua Produk' },
                     { key: 'AVAILABLE', label: 'Stok Tersedia' },
-                    { key: 'PROMO', label: 'Sedang Promo / Tiering' },
+                    { key: 'PROMO', label: 'Promo / Harga Grosir' },
                     { key: 'OUT_OF_STOCK', label: 'Stok Habis (0)' },
                     {
+                      key: 'NO_MODAL',
+                      label: `Belum Ada Modal (${noModalProductsCount})`,
+                    },
+                    {
                       key: 'INACTIVE',
-                      label: `Nonaktif (${products.filter((p) => p.isActive === false).length})`,
+                      label: `Nonaktif (${inactiveProductsCount})`,
                     },
                   ] as const
                 ).map((item) => {
@@ -948,11 +758,12 @@ export default function AdminProductsPage() {
                     <button
                       key={item.key}
                       type="button"
+                      aria-pressed={isActive}
                       onClick={() => setProductStatusFilter(item.key)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                      className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer border tabular-nums ${
                         isActive
-                          ? 'bg-[#4737FF] text-white'
-                          : 'bg-[#F8FAFF] border border-[#E6E8F0] text-[#5E5E6A] hover:border-[#4737FF]'
+                          ? 'bg-[#4737FF] border-[#4737FF] text-white'
+                          : 'bg-[#F8FAFF] border-[#E6E8F0] text-[#4B5068] hover:border-[#4737FF]/50 hover:text-[#171725]'
                       }`}
                     >
                       {item.label}
@@ -964,273 +775,527 @@ export default function AdminProductsPage() {
               {hasActiveProductFilter && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSearchKeyword('');
-                    setSelectedCategoryFilter('ALL');
-                    setProductStatusFilter('ALL');
-                  }}
+                  onClick={resetProductFilters}
                   className="text-xs font-bold text-[#4737FF] hover:underline cursor-pointer"
                 >
-                  Reset Filter Produk
+                  Reset Filter
                 </button>
               )}
             </div>
           </div>
 
           {isLoading && (
-            <div className="space-y-3 animate-pulse py-4">
+            <div className="space-y-3 animate-pulse py-2">
               {[1, 2, 3, 4].map((n) => (
-                <div key={n} className="h-14 rounded-2xl bg-[#F1F3F8]" />
+                <div key={n} className="h-16 rounded-2xl bg-[#F1F3F8]" />
               ))}
             </div>
           )}
 
           {!isLoading && isError && (
-            <div className="rounded-2xl bg-[#E5484D]/10 border border-[#E5484D]/30 p-8 text-center my-4">
-              <AlertCircle className="w-8 h-8 text-[#E5484D] mx-auto mb-2" />
-              <p className="text-sm font-bold text-[#171725] mb-1">
-                Gagal Memuat Produk
-              </p>
-              <p className="text-xs text-[#5E5E6A] mb-4">
-                {getErrorMessage(error, 'Tidak dapat mengambil data produk.')}
-              </p>
+            <div
+              role="alert"
+              className="rounded-2xl bg-red-50 border border-red-200 p-8 text-center space-y-3"
+            >
+              <AlertCircle className="w-8 h-8 text-[#B91C1C] mx-auto" />
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-[#171725]">
+                  Gagal Memuat Katalog Produk
+                </p>
+                <p className="text-sm text-[#4B5068]">
+                  {getErrorMessage(error, 'Tidak dapat mengambil data produk.')}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => refetch()}
-                className="px-4 py-2 rounded-xl bg-[#4737FF] text-white text-xs font-bold cursor-pointer"
+                className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold cursor-pointer"
               >
-                Coba Lagi
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Coba Lagi</span>
               </button>
             </div>
           )}
 
           {!isLoading && !isError && filteredProducts.length === 0 && (
-            <div className="rounded-2xl bg-[#F8FAFF] p-10 text-center my-2">
-              <Snowflake className="w-10 h-10 text-[#ACA5FF] mx-auto mb-2" />
-              <p className="text-sm font-bold text-[#171725] mb-1">
-                Produk tidak ditemukan
-              </p>
-              <p className="text-xs text-[#77788A]">
-                Belum ada produk atau tidak ada yang cocok dengan filter
-                pencarian.
-              </p>
+            <div className="rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0] p-8 text-center space-y-3">
+              <Snowflake className="w-9 h-9 text-[#4737FF] mx-auto" />
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-[#171725]">
+                  {products.length === 0
+                    ? 'Belum Ada Produk di Katalog'
+                    : 'Produk Tidak Ditemukan'}
+                </p>
+                <p className="text-sm text-[#4B5068]">
+                  {products.length === 0
+                    ? 'Tambahkan produk pertama untuk mulai menjual di katalog toko.'
+                    : trimmedProductSearch
+                      ? `Tidak ada produk yang cocok dengan kata kunci "${trimmedProductSearch}".`
+                      : 'Tidak ada produk yang sesuai dengan kategori atau status yang dipilih.'}
+                </p>
+              </div>
+              {products.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={handleOpenCreateProduct}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Tambah Produk Pertama</span>
+                </button>
+              ) : (
+                hasActiveProductFilter && (
+                  <button
+                    type="button"
+                    onClick={resetProductFilters}
+                    className="min-h-[40px] inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold cursor-pointer"
+                  >
+                    Reset Filter
+                  </button>
+                )
+              )}
             </div>
           )}
 
           {!isLoading && !isError && filteredProducts.length > 0 && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="border-b border-[#E6E8F0] text-[#77788A] uppercase tracking-wider text-[11px]">
-                    <th className="py-3.5 px-4 font-bold">Produk</th>
-                    <th className="py-3.5 px-4 font-bold">Kategori</th>
-                    <th className="py-3.5 px-4 font-bold">Harga Eceran</th>
-                    <th className="py-3.5 px-4 font-bold">Harga Beli</th>
-                    <th className="py-3.5 px-4 font-bold">Keuntungan</th>
-                    <th className="py-3.5 px-4 font-bold">Berat & Volume</th>
-                    <th className="py-3.5 px-4 font-bold">Stok Online</th>
-                    <th className="py-3.5 px-4 font-bold">Status</th>
-                    <th className="py-3.5 px-4 font-bold text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E6E8F0]">
-                  {filteredProducts.map((product) => {
-                    const stock = getProductStock(product);
-                    const isActive = product.isActive ?? true;
-                    const nilaiKeuntungan =
-                      product.keuntungan !== undefined &&
-                      product.keuntungan !== null
-                        ? product.keuntungan
-                        : (product.hargaEceran || 0) - (product.hargaBeli || 0);
+            <>
+              {/* Mobile Card-List Produk (< md) */}
+              <div className="space-y-3 md:hidden">
+                {paginatedProducts.map((product) => {
+                  const stock = getProductStock(product);
+                  const isActive = product.isActive ?? true;
+                  const imgSrc = resolveProductImageUrl(product.gambar);
+                  const hasModal =
+                    product.hargaModal !== null &&
+                    product.hargaModal !== undefined;
+                  const nilaiKeuntungan = hasModal
+                    ? (product.hargaEceran || 0) -
+                      (product.hargaModal as number)
+                    : null;
+                  const marginPct =
+                    nilaiKeuntungan !== null && (product.hargaEceran || 0) > 0
+                      ? (nilaiKeuntungan / (product.hargaEceran || 1)) * 100
+                      : null;
 
-                    return (
-                      <tr
-                        key={product.idProduk}
-                        className="hover:bg-[#F8FAFF] transition-colors"
-                      >
-                        <td className="py-3.5 px-4">
-                          <div className="flex items-center gap-3">
-                            <div className="w-11 h-11 rounded-xl bg-[#E7EFFF] overflow-hidden shrink-0 flex items-center justify-center text-[#4737FF]">
-                              {product.gambar ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={product.gambar}
-                                  alt={product.namaProduk}
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                <Snowflake className="w-4 h-4 opacity-60" />
-                              )}
-                            </div>
-                            <div>
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#F1F3F8] text-[#5E5E6A]">
-                                  {product.idProduk}
-                                </span>
-                                <p className="font-bold text-[#171725]">
-                                  {product.namaProduk}
-                                </p>
-                              </div>
-                              {product.deskripsiProduk && (
-                                <p className="text-[11px] text-[#77788A] line-clamp-1 max-w-xs mt-0.5">
-                                  {product.deskripsiProduk}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-                        </td>
-
-                        <td className="py-3.5 px-4">
-                          <span className="px-2.5 py-1 rounded-lg bg-[#E7EFFF] text-[#4737FF] text-[11px] font-bold">
-                            {product.kategori}
-                          </span>
-                        </td>
-
-                        <td className="py-3.5 px-4">
-                          <div className="font-extrabold text-[#4737FF]">
-                            {formatRupiah(product.hargaEceran)}
-                          </div>
-                          {product.isClearance && product.hargaClearance && (
-                            <div className="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#F75C03]/15 text-[#D93800] text-[10px] font-extrabold">
-                              <span>
-                                Deal: {formatRupiah(product.hargaClearance)} (-
-                                {product.diskonPersen}%)
-                              </span>
-                            </div>
+                  return (
+                    <article
+                      key={product.idProduk}
+                      className="rounded-2xl border border-[#E6E8F0] bg-[#F8FAFF]/60 p-4 space-y-3"
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="w-12 h-12 rounded-xl bg-[#E7EFFF] overflow-hidden shrink-0 flex items-center justify-center text-[#4737FF] border border-[#E6E8F0]">
+                          {imgSrc ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={imgSrc}
+                              alt={product.namaProduk}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <Snowflake className="w-5 h-5" />
                           )}
-                          {product.tieringPrices &&
-                            product.tieringPrices.length > 0 && (
-                              <div className="mt-0.5 text-[10px] font-bold text-[#159A68]">
-                                {product.tieringPrices.length} Aturan Grosir
-                                (Tiering)
-                              </div>
-                            )}
-                        </td>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-white border border-[#E6E8F0] text-[#4B5068]">
+                              {product.idProduk}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-[#E7EFFF] text-[#4737FF] text-xs font-bold">
+                              {product.kategori}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+                                isActive
+                                  ? 'bg-[#ECFDF5] text-[#0F5132]'
+                                  : 'bg-slate-200 text-[#4B5068]'
+                              }`}
+                            >
+                              {isActive ? 'Aktif' : 'Nonaktif'}
+                            </span>
+                          </div>
+                          <h3 className="text-sm font-bold text-[#171725] mt-1 break-words">
+                            {product.namaProduk}
+                          </h3>
+                        </div>
+                      </div>
 
-                        <td className="py-3.5 px-4 font-semibold text-[#171725]">
-                          {formatRupiah(product.hargaBeli || 0)}
-                        </td>
-
-                        <td
-                          className={`py-3.5 px-4 ${
-                            nilaiKeuntungan < 0
-                              ? 'text-red-600 font-semibold'
-                              : 'text-emerald-600 font-semibold'
-                          }`}
-                        >
-                          {formatRupiah(nilaiKeuntungan)}
-                        </td>
-
-                        <td className="py-3.5 px-4 text-[#5E5E6A] font-medium">
-                          {formatWeightDisplay(product.berat)}
-                          {product.volume ? ` • ${product.volume} ml` : ''}
-                        </td>
-
-                        <td className="py-3.5 px-4">
+                      <div className="grid grid-cols-2 gap-2.5 text-xs bg-white rounded-xl border border-[#E6E8F0] p-3 tabular-nums">
+                        <div>
+                          <span className="text-[#5F6479] block">
+                            Harga Eceran
+                          </span>
+                          <span className="text-sm font-extrabold text-[#4737FF]">
+                            {formatRupiah(product.hargaEceran)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[#5F6479] block">
+                            Stok Online
+                          </span>
                           <span
-                            className={`font-bold ${
-                              stock > 0 ? 'text-[#159A68]' : 'text-[#E5484D]'
+                            className={`text-sm font-extrabold ${
+                              stock > 0 ? 'text-[#0F5132]' : 'text-[#B91C1C]'
                             }`}
                           >
                             {stock} unit
                           </span>
-                        </td>
-
-                        <td className="py-3.5 px-4">
-                          <span
-                            className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase ${
-                              isActive
-                                ? 'bg-[#159A68]/15 text-[#159A68]'
-                                : 'bg-[#F1F3F8] text-[#77788A]'
-                            }`}
-                          >
-                            {isActive ? 'Aktif' : 'Nonaktif'}
+                        </div>
+                        <div>
+                          <span className="text-[#5F6479] block">
+                            Harga Modal
                           </span>
-                        </td>
+                          {hasModal ? (
+                            <span className="font-bold text-[#171725]">
+                              {formatRupiah(product.hargaModal as number)}
+                            </span>
+                          ) : (
+                            <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[#92400E] font-semibold">
+                              Belum diisi
+                            </span>
+                          )}
+                        </div>
+                        <div>
+                          <span className="text-[#5F6479] block">
+                            Margin Perkiraan
+                          </span>
+                          {nilaiKeuntungan !== null ? (
+                            <span
+                              className={`font-bold ${
+                                nilaiKeuntungan < 0
+                                  ? 'text-[#B91C1C]'
+                                  : marginPct !== null && marginPct < 10
+                                    ? 'text-[#92400E]'
+                                    : 'text-[#0F5132]'
+                              }`}
+                            >
+                              {formatRupiah(nilaiKeuntungan)} (
+                              {formatMarginPersen(marginPct)})
+                            </span>
+                          ) : (
+                            <span className="text-[#5F6479]">-</span>
+                          )}
+                        </div>
+                      </div>
 
-                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenTieringModal(product)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#4737FF]/30 bg-[#E7EFFF] hover:bg-[#D1CDFF] text-[#4737FF] text-[11px] font-bold cursor-pointer"
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#4B5068]">
+                        <span>
+                          {formatWeightDisplay(product.berat)}
+                          {product.volume ? ` • ${product.volume} ml` : ''}
+                        </span>
+                        {product.tieringPrices &&
+                          product.tieringPrices.length > 0 && (
+                            <span className="font-bold text-[#0F5132] tabular-nums">
+                              {product.tieringPrices.length} Aturan Grosir
+                            </span>
+                          )}
+                      </div>
+
+                      <div className="pt-2 border-t border-[#E6E8F0] grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setTieringTargetProduct(product)}
+                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#4737FF]/30 bg-[#E7EFFF] hover:bg-[#D1CDFF] text-[#4737FF] text-xs font-bold cursor-pointer"
+                        >
+                          <Tag className="w-3.5 h-3.5" />
+                          <span>Grosir</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenCreateBatch(product.idProduk)}
+                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#F75C03]/35 bg-[#FFEDD5] hover:bg-[#FED7AA] text-[#C2410C] text-xs font-bold cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Batch</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditProduct(product)}
+                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E6E8F0] bg-white hover:border-[#4737FF] text-[#171725] text-xs font-bold cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteProductTarget(product)}
+                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-[#B91C1C] text-xs font-bold cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Hapus</span>
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table Produk (>= md) */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-[#E6E8F0] text-[#4B5068] uppercase tracking-wider text-xs">
+                      <th className="py-3 px-3 font-bold">Produk</th>
+                      <th className="py-3 px-3 font-bold">Kategori</th>
+                      <th className="py-3 px-3 font-bold">Harga Eceran</th>
+                      <th className="py-3 px-3 font-bold">Harga Modal</th>
+                      <th className="py-3 px-3 font-bold">Margin</th>
+                      <th className="py-3 px-3 font-bold">Berat</th>
+                      <th className="py-3 px-3 font-bold">Stok</th>
+                      <th className="py-3 px-3 font-bold">Status</th>
+                      <th className="py-3 px-3 font-bold text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E6E8F0] text-sm">
+                    {paginatedProducts.map((product) => {
+                      const stock = getProductStock(product);
+                      const isActive = product.isActive ?? true;
+                      const imgSrc = resolveProductImageUrl(product.gambar);
+                      const hasModal =
+                        product.hargaModal !== null &&
+                        product.hargaModal !== undefined;
+                      const nilaiKeuntungan = hasModal
+                        ? (product.hargaEceran || 0) -
+                          (product.hargaModal as number)
+                        : null;
+                      const marginPct =
+                        nilaiKeuntungan !== null &&
+                        (product.hargaEceran || 0) > 0
+                          ? (nilaiKeuntungan / (product.hargaEceran || 1)) * 100
+                          : null;
+
+                      return (
+                        <tr
+                          key={product.idProduk}
+                          className="hover:bg-[#F8FAFF] transition-colors"
+                        >
+                          <td className="py-3.5 px-3">
+                            <div className="flex items-center gap-3">
+                              <div className="w-11 h-11 rounded-xl bg-[#E7EFFF] overflow-hidden shrink-0 flex items-center justify-center text-[#4737FF] border border-[#E6E8F0]">
+                                {imgSrc ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={imgSrc}
+                                    alt={product.namaProduk}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <Snowflake className="w-4 h-4" />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-[#F1F3F8] text-[#4B5068]">
+                                    {product.idProduk}
+                                  </span>
+                                  <p className="font-bold text-[#171725]">
+                                    {product.namaProduk}
+                                  </p>
+                                </div>
+                                {product.deskripsiProduk && (
+                                  <p className="text-xs text-[#5F6479] line-clamp-1 max-w-xs mt-0.5">
+                                    {product.deskripsiProduk}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+
+                          <td className="py-3.5 px-3 whitespace-nowrap">
+                            <span className="px-2.5 py-1 rounded-lg bg-[#E7EFFF] text-[#4737FF] text-xs font-bold">
+                              {product.kategori}
+                            </span>
+                          </td>
+
+                          <td className="py-3.5 px-3 whitespace-nowrap tabular-nums">
+                            <div className="font-extrabold text-[#4737FF]">
+                              {formatRupiah(product.hargaEceran)}
+                            </div>
+                            {product.isClearance && product.hargaClearance && (
+                              <div className="mt-1 inline-flex items-center px-2 py-0.5 rounded bg-[#FFEDD5] text-[#C2410C] text-xs font-bold">
+                                Promo: {formatRupiah(product.hargaClearance)} (-
+                                {product.diskonPersen}%)
+                              </div>
+                            )}
+                            {product.tieringPrices &&
+                              product.tieringPrices.length > 0 && (
+                                <div className="mt-0.5 text-xs font-bold text-[#0F5132]">
+                                  {product.tieringPrices.length} Aturan Grosir
+                                </div>
+                              )}
+                          </td>
+
+                          <td className="py-3.5 px-3 whitespace-nowrap font-semibold text-[#171725] tabular-nums">
+                            {hasModal ? (
+                              formatRupiah(product.hargaModal as number)
+                            ) : (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[#92400E] text-xs font-semibold">
+                                Belum diisi
+                              </span>
+                            )}
+                          </td>
+
+                          <td className="py-3.5 px-3 whitespace-nowrap tabular-nums">
+                            {nilaiKeuntungan !== null ? (
+                              <div className="space-y-0.5">
+                                <div
+                                  className={
+                                    nilaiKeuntungan < 0
+                                      ? 'text-[#B91C1C] font-bold'
+                                      : marginPct !== null && marginPct < 10
+                                        ? 'text-[#92400E] font-bold'
+                                        : 'text-[#0F5132] font-bold'
+                                  }
+                                >
+                                  {formatRupiah(nilaiKeuntungan)}
+                                </div>
+                                <div
+                                  className={`text-xs font-semibold ${
+                                    marginPct !== null && marginPct < 0
+                                      ? 'text-[#B91C1C]'
+                                      : marginPct !== null && marginPct < 10
+                                        ? 'text-[#92400E]'
+                                        : 'text-[#4B5068]'
+                                  }`}
+                                >
+                                  {formatMarginPersen(marginPct)}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-[#5F6479]">-</span>
+                            )}
+                          </td>
+
+                          <td className="py-3.5 px-3 whitespace-nowrap text-xs text-[#4B5068] font-medium tabular-nums">
+                            {formatWeightDisplay(product.berat)}
+                            {product.volume ? ` • ${product.volume} ml` : ''}
+                          </td>
+
+                          <td className="py-3.5 px-3 whitespace-nowrap tabular-nums">
+                            <span
+                              className={`font-bold ${
+                                stock > 0 ? 'text-[#0F5132]' : 'text-[#B91C1C]'
+                              }`}
                             >
-                              <Tag className="w-3 h-3" />
-                              <span>Tiering</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleOpenBatchForm(product.idProduk)
-                              }
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#F75C03]/30 bg-[#F75C03]/10 hover:bg-[#F75C03]/20 text-[#F75C03] text-[11px] font-bold cursor-pointer"
+                              {stock} unit
+                            </span>
+                          </td>
+
+                          <td className="py-3.5 px-3 whitespace-nowrap">
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                                isActive
+                                  ? 'bg-[#ECFDF5] text-[#0F5132]'
+                                  : 'bg-[#F1F3F8] text-[#4B5068]'
+                              }`}
                             >
-                              <Plus className="w-3 h-3" />
-                              <span>Batch</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEdit(product)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[#E6E8F0] bg-white hover:border-[#4737FF] text-[#171725] text-[11px] font-semibold cursor-pointer"
-                            >
-                              <Pencil className="w-3 h-3" />
-                              <span>Edit</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(product)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[#E5484D]/30 bg-[#E5484D]/10 hover:bg-[#E5484D]/20 text-[#E5484D] text-[11px] font-semibold cursor-pointer"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                              <span>Hapus</span>
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                              {isActive ? 'Aktif' : 'Nonaktif'}
+                            </span>
+                          </td>
+
+                          <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setTieringTargetProduct(product)}
+                                className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[#4737FF]/30 bg-[#E7EFFF] hover:bg-[#D1CDFF] text-[#4737FF] text-xs font-bold cursor-pointer"
+                              >
+                                <Tag className="w-3.5 h-3.5" />
+                                <span>Grosir</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleOpenCreateBatch(product.idProduk)
+                                }
+                                className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[#F75C03]/35 bg-[#FFEDD5] hover:bg-[#FED7AA] text-[#C2410C] text-xs font-bold cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>Batch</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditProduct(product)}
+                                className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[#E6E8F0] bg-white hover:border-[#4737FF] text-[#171725] text-xs font-bold cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteProductTarget(product)}
+                                className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-[#B91C1C] text-xs font-bold cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Hapus</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <TablePagination
+                currentPage={safeProductPage}
+                totalItems={filteredProducts.length}
+                pageSize={PRODUCTS_PAGE_SIZE}
+                itemLabel="produk"
+                onPageChange={setProductPage}
+              />
+            </>
           )}
         </section>
+      )}
 
-        {/* Tabel Daftar Batch Inventori FEFO */}
-        <section className="ff-card p-6 bg-white">
-          <div className="flex flex-col space-y-4 pb-4 mb-4 border-b border-[#E6E8F0]">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* TAB 2: BATCH STOK */}
+      {activeTab === 'batch' && (
+        <section className="ff-card p-4 sm:p-6 bg-white space-y-4">
+          <div className="space-y-4 pb-4 border-b border-[#E6E8F0]">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#F75C03]/15 text-[#F75C03] flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-[#FFEDD5] text-[#C2410C] flex items-center justify-center shrink-0">
                   <Layers className="w-5 h-5" />
                 </div>
                 <div>
                   <h2 className="font-heading text-base font-extrabold text-[#171725]">
-                    Daftar Batch Inventori FEFO (First Expired, First Out)
+                    Daftar Batch Stok Gudang
                   </h2>
-                  <p className="text-xs text-[#77788A]">
-                    Menampilkan <strong>{filteredBatches.length}</strong> dari{' '}
-                    {batches.length} batch FEFO
+                  <p className="text-xs text-[#4B5068] tabular-nums">
+                    Stok dengan tanggal kedaluwarsa terdekat selalu diprioritaskan
+                    keluar lebih dulu •{' '}
+                    <strong className="text-[#171725]">
+                      {filteredBatches.length}
+                    </strong>{' '}
+                    dari {batches.length} batch
                   </p>
                 </div>
               </div>
 
-              {/* Bar Pencarian Batch FEFO & Filter Produk */}
-              <div className="flex flex-wrap items-center gap-2.5">
-                <div className="relative w-full sm:w-72">
-                  <Search className="w-4 h-4 text-[#77788A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-4 h-4 text-[#5F6479] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
                     value={batchSearchKeyword}
-                    onChange={(e) => setBatchSearchKeyword(e.target.value)}
-                    placeholder="Cari kode batch, produk, tgl exp..."
-                    className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-10 pr-8 py-2 text-xs text-[#171725] focus:border-[#4737FF] focus:outline-none"
+                    onChange={(e) => {
+                      setBatchSearchKeyword(e.target.value);
+                      setBatchPage(1);
+                    }}
+                    aria-label="Cari batch stok"
+                    placeholder="Cari kode batch, produk, tanggal..."
+                    className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-10 pr-9 py-2 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus:outline-none"
                   />
                   {batchSearchKeyword && (
                     <button
                       type="button"
-                      onClick={() => setBatchSearchKeyword('')}
+                      onClick={() => {
+                        setBatchSearchKeyword('');
+                        setBatchPage(1);
+                      }}
                       aria-label="Bersihkan pencarian batch"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#77788A] hover:text-[#171725] cursor-pointer"
+                      className="w-6 h-6 rounded-full hover:bg-slate-200/70 text-[#4B5068] hover:text-[#171725] flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -1239,11 +1304,12 @@ export default function AdminProductsPage() {
 
                 <select
                   value={selectedBatchFilterProduct}
-                  onChange={(e) =>
-                    setSelectedBatchFilterProduct(e.target.value)
-                  }
+                  onChange={(e) => {
+                    setSelectedBatchFilterProduct(e.target.value);
+                    setBatchPage(1);
+                  }}
                   aria-label="Filter batch berdasarkan produk"
-                  className="rounded-xl border border-[#E6E8F0] px-3.5 py-2 text-xs text-[#171725] bg-[#F8FAFF] focus:bg-white focus:border-[#4737FF] focus:outline-none"
+                  className="h-10 rounded-xl border border-[#E6E8F0] px-3 py-2 text-base sm:text-sm text-[#171725] bg-[#F8FAFF] focus:bg-white focus:border-[#4737FF] focus:outline-none"
                 >
                   <option value="">Semua Produk ({batches.length} batch)</option>
                   {products.map((p) => (
@@ -1255,14 +1321,14 @@ export default function AdminProductsPage() {
               </div>
             </div>
 
-            {/* Filter Pil Status Batch FEFO */}
+            {/* Filter Pil Status Batch */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
                 {(
                   [
                     { key: 'ALL', label: 'Semua Batch' },
-                    { key: 'NEAR_EXPIRY', label: 'Prioritas FEFO (≤ 30 Hari)' },
-                    { key: 'PROMO', label: 'Sedang Diskon / Override' },
+                    { key: 'NEAR_EXPIRY', label: 'Mendekati Exp (≤ 30 Hari)' },
+                    { key: 'PROMO', label: 'Diskon / Harga Khusus' },
                     { key: 'AVAILABLE', label: 'Stok Aktif (> 0)' },
                     { key: 'EMPTY', label: 'Habis / Kedaluwarsa' },
                   ] as const
@@ -1272,11 +1338,15 @@ export default function AdminProductsPage() {
                     <button
                       key={tab.key}
                       type="button"
-                      onClick={() => setBatchStatusFilter(tab.key)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                      aria-pressed={isActive}
+                      onClick={() => {
+                        setBatchStatusFilter(tab.key);
+                        setBatchPage(1);
+                      }}
+                      className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer border ${
                         isActive
-                          ? 'bg-[#F75C03] text-white'
-                          : 'bg-[#F8FAFF] border border-[#E6E8F0] text-[#5E5E6A] hover:border-[#F75C03]'
+                          ? 'bg-[#C2410C] border-[#C2410C] text-white'
+                          : 'bg-[#F8FAFF] border-[#E6E8F0] text-[#4B5068] hover:border-[#C2410C]/50 hover:text-[#171725]'
                       }`}
                     >
                       {tab.label}
@@ -1288,12 +1358,8 @@ export default function AdminProductsPage() {
               {hasActiveBatchFilter && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setBatchSearchKeyword('');
-                    setBatchStatusFilter('ALL');
-                    setSelectedBatchFilterProduct('');
-                  }}
-                  className="text-xs font-bold text-[#F75C03] hover:underline cursor-pointer"
+                  onClick={resetBatchFilters}
+                  className="text-xs font-bold text-[#C2410C] hover:underline cursor-pointer"
                 >
                   Reset Filter Batch
                 </button>
@@ -1302,55 +1368,83 @@ export default function AdminProductsPage() {
           </div>
 
           {isLoadingBatches && (
-            <div className="space-y-3 animate-pulse py-4">
+            <div className="space-y-3 animate-pulse py-2">
               {[1, 2, 3].map((n) => (
-                <div key={n} className="h-12 rounded-2xl bg-[#F1F3F8]" />
+                <div key={n} className="h-14 rounded-2xl bg-[#F1F3F8]" />
               ))}
             </div>
           )}
 
           {!isLoadingBatches && isErrorBatches && (
-            <div className="rounded-2xl bg-[#E5484D]/10 border border-[#E5484D]/30 p-6 text-center my-2">
-              <p className="text-xs font-bold text-[#E5484D] mb-1">
-                Gagal memuat data batch FEFO
-              </p>
-              <p className="text-xs text-[#5E5E6A]">
-                {getErrorMessage(
-                  errorBatches,
-                  'Tidak dapat mengambil daftar batch dari server.'
-                )}
-              </p>
+            <div
+              role="alert"
+              className="rounded-2xl bg-red-50 border border-red-200 p-6 text-center space-y-3"
+            >
+              <AlertCircle className="w-8 h-8 text-[#B91C1C] mx-auto" />
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-[#171725]">
+                  Gagal Memuat Data Batch Stok
+                </p>
+                <p className="text-sm text-[#4B5068]">
+                  {getErrorMessage(
+                    errorBatches,
+                    'Tidak dapat mengambil daftar batch dari server.'
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => refetchBatches()}
+                className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Coba Lagi</span>
+              </button>
             </div>
           )}
 
           {!isLoadingBatches &&
             !isErrorBatches &&
             filteredBatches.length === 0 && (
-              <div className="rounded-2xl bg-[#F8FAFF] p-8 text-center my-2">
-                <Calendar className="w-8 h-8 text-[#ACA5FF] mx-auto mb-2" />
-                <p className="text-sm font-bold text-[#171725] mb-1">
-                  {batches.length === 0
-                    ? 'Belum Ada Batch Stok FEFO'
-                    : 'Batch FEFO Tidak Ditemukan'}
-                </p>
-                <p className="text-xs text-[#77788A] mb-4">
-                  {batches.length === 0
-                    ? 'Tambahkan batch stok baru agar produk memiliki stok online dan dapat dipesan oleh pelanggan.'
-                    : `Tidak ada batch yang cocok dengan pencarian "${batchSearchKeyword}".`}
-                </p>
-                {batches.length === 0 && (
+              <div className="rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0] p-8 text-center space-y-3">
+                <Calendar className="w-8 h-8 text-[#4737FF] mx-auto" />
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-[#171725]">
+                    {batches.length === 0
+                      ? 'Belum Ada Batch Stok'
+                      : 'Batch Stok Tidak Ditemukan'}
+                  </p>
+                  <p className="text-sm text-[#4B5068]">
+                    {batches.length === 0
+                      ? 'Tambahkan batch stok baru agar produk memiliki stok online dan dapat dipesan pelanggan.'
+                      : trimmedBatchSearch
+                        ? `Tidak ada batch yang cocok dengan kata kunci "${trimmedBatchSearch}".`
+                        : 'Tidak ada batch yang sesuai dengan filter status atau produk yang dipilih.'}
+                  </p>
+                </div>
+                {batches.length === 0 ? (
                   <button
                     type="button"
                     onClick={() =>
-                      handleOpenBatchForm(
+                      handleOpenCreateBatch(
                         selectedBatchFilterProduct || undefined
                       )
                     }
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F75C03] text-white text-xs font-bold hover:bg-[#D94800] cursor-pointer"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-bold cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Tambah Batch Pertama</span>
                   </button>
+                ) : (
+                  hasActiveBatchFilter && (
+                    <button
+                      type="button"
+                      onClick={resetBatchFilters}
+                      className="min-h-[40px] inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold cursor-pointer"
+                    >
+                      Reset Filter Batch
+                    </button>
+                  )
                 )}
               </div>
             )}
@@ -1358,846 +1452,410 @@ export default function AdminProductsPage() {
           {!isLoadingBatches &&
             !isErrorBatches &&
             filteredBatches.length > 0 && (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="border-b border-[#E6E8F0] text-[#77788A] uppercase tracking-wider text-[11px]">
-                      <th className="py-3.5 px-4 font-bold">Kode Batch</th>
-                      <th className="py-3.5 px-4 font-bold">Produk</th>
-                      <th className="py-3.5 px-4 font-bold">Stok Awal</th>
-                      <th className="py-3.5 px-4 font-bold">
-                        Sisa Stok Online
-                      </th>
-                      <th className="py-3.5 px-4 font-bold">
-                        Tanggal Kedaluwarsa
-                      </th>
-                      <th className="py-3.5 px-4 font-bold">
-                        Harga Khusus / Diskon
-                      </th>
-                      <th className="py-3.5 px-4 font-bold text-right">
-                        Aksi Batch
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E6E8F0]">
-                    {filteredBatches.map((b) => {
-                      const expMs = Date.parse(b.tanggalExp);
-                      const diffDays =
-                        nowMs !== null && !Number.isNaN(expMs)
-                          ? Math.ceil((expMs - nowMs) / (1000 * 60 * 60 * 24))
-                          : null;
-                      const isExpired = diffDays !== null && diffDays < 0;
-                      const isNearExpiry =
-                        diffDays !== null && diffDays >= 0 && diffDays <= 30;
+              <>
+                {/* Mobile Card-List Batch (< md) */}
+                <div className="space-y-3 md:hidden">
+                  {paginatedBatches.map((b) => {
+                    const expMs = Date.parse(b.tanggalExp);
+                    const diffDays =
+                      nowMs !== null && !Number.isNaN(expMs)
+                        ? Math.ceil((expMs - nowMs) / (1000 * 60 * 60 * 24))
+                        : null;
+                    const isExpired = diffDays !== null && diffDays < 0;
+                    const isNearExpiry =
+                      diffDays !== null && diffDays >= 0 && diffDays <= 30;
+                    const expFormatted = formatTanggalPendekTahun(b.tanggalExp);
 
-                      return (
-                        <tr
-                          key={b.idProdBatch}
-                          className="hover:bg-[#F8FAFF] transition-colors"
-                        >
-                          <td className="py-3.5 px-4 font-mono font-bold text-[#171725]">
-                            {b.idProdBatch}
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <span className="font-bold text-[#171725]">
+                    return (
+                      <article
+                        key={b.idProdBatch}
+                        className="rounded-2xl border border-[#E6E8F0] bg-[#F8FAFF]/60 p-4 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-mono text-xs font-bold text-[#171725] bg-white border border-[#E6E8F0] px-2 py-0.5 rounded">
+                              {b.idProdBatch}
+                            </span>
+                            <h3 className="text-sm font-bold text-[#171725] mt-1 break-words">
                               {b.namaProduk}
-                            </span>
-                            <span className="ml-1.5 font-mono text-[10px] text-[#77788A]">
-                              ({b.productId})
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-4 text-[#5E5E6A]">
-                            {b.stokAwal} unit
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <span
-                              className={`font-bold ${
-                                b.stokOnline > 0
-                                  ? 'text-[#159A68]'
-                                  : 'text-[#E5484D]'
-                              }`}
-                            >
-                              {b.stokOnline} unit
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <div className="flex items-center gap-2">
-                              <span className="font-semibold text-[#171725]">
-                                {b.tanggalExp}
+                            </h3>
+                            <p className="font-mono text-xs text-[#5F6479]">
+                              {b.productId}
+                            </p>
+                          </div>
+
+                          {diffDays !== null &&
+                            (isExpired ? (
+                              <span className="shrink-0 px-2.5 py-0.5 rounded-full bg-red-50 border border-red-200 text-[#B91C1C] text-xs font-bold">
+                                Kedaluwarsa
                               </span>
-                              {diffDays !== null &&
-                                (isExpired ? (
-                                  <span className="px-2 py-0.5 rounded-full bg-[#E5484D]/15 text-[#E5484D] text-[10px] font-extrabold">
-                                    Kedaluwarsa
-                                  </span>
-                                ) : isNearExpiry ? (
-                                  <span className="px-2 py-0.5 rounded-full bg-[#D97706]/15 text-[#D97706] text-[10px] font-extrabold">
-                                    Prioritas FEFO ({diffDays} hr)
-                                  </span>
-                                ) : (
-                                  <span className="px-2 py-0.5 rounded-full bg-[#159A68]/15 text-[#159A68] text-[10px] font-extrabold">
-                                    Aman ({diffDays} hr)
-                                  </span>
-                                ))}
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-4 text-[#5E5E6A]">
-                            {b.hargaOverride ? (
-                              <span className="font-bold text-[#4737FF]">
-                                {formatRupiah(b.hargaOverride)}
+                            ) : isNearExpiry ? (
+                              <span className="shrink-0 px-2.5 py-0.5 rounded-full bg-[#FEF3C7] border border-[#F59E0B]/40 text-[#92400E] text-xs font-bold tabular-nums">
+                                Sisa {diffDays} hr
                               </span>
                             ) : (
-                              <span className="text-[#77788A]">
-                                Harga Normal
+                              <span className="shrink-0 px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#0F5132] text-xs font-bold tabular-nums">
+                                Aman ({diffDays} hr)
                               </span>
-                            )}
+                            ))}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5 text-xs bg-white rounded-xl border border-[#E6E8F0] p-3 tabular-nums">
+                          <div>
+                            <span className="text-[#5F6479] block">
+                              Stok Online / Awal
+                            </span>
+                            <span
+                              className={`text-sm font-extrabold ${
+                                b.stokOnline > 0
+                                  ? 'text-[#0F5132]'
+                                  : 'text-[#B91C1C]'
+                              }`}
+                            >
+                              {b.stokOnline}
+                            </span>
+                            <span className="text-[#5F6479]">
+                              {' '}
+                              / {b.stokAwal} unit
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[#5F6479] block">
+                              Kedaluwarsa
+                            </span>
+                            <span className="font-bold text-[#171725]">
+                              {expFormatted}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[#5F6479] block">
+                              Harga / Diskon
+                            </span>
+                            <span className="font-bold text-[#171725]">
+                              {b.hargaOverride
+                                ? formatRupiah(b.hargaOverride)
+                                : 'Harga Normal'}
+                            </span>
                             {b.diskon ? (
-                              <span className="ml-2 px-2 py-0.5 rounded-full bg-[#F75C03]/15 text-[#F75C03] text-[10px] font-extrabold">
-                                Diskon {b.diskon}%
+                              <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-[#FFEDD5] text-[#C2410C] font-bold">
+                                -{b.diskon}%
                               </span>
                             ) : null}
-                          </td>
-                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditBatch(b)}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[#E6E8F0] bg-white hover:border-[#4737FF] text-[#171725] text-[11px] font-semibold cursor-pointer"
+                          </div>
+                          <div>
+                            <span className="text-[#5F6479] block">
+                              Modal Batch
+                            </span>
+                            <span className="font-bold text-[#171725]">
+                              {b.hargaModal !== null &&
+                              b.hargaModal !== undefined
+                                ? formatRupiah(b.hargaModal)
+                                : 'Ikut produk'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="pt-2 border-t border-[#E6E8F0] grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditBatch(b)}
+                            className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E6E8F0] bg-white hover:border-[#4737FF] text-[#171725] text-xs font-bold cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteBatchTarget(b)}
+                            className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-[#B91C1C] text-xs font-bold cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Hapus</span>
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Table Batch (>= md) */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-[#E6E8F0] text-[#4B5068] uppercase tracking-wider text-xs">
+                        <th className="py-3 px-3 font-bold">Kode Batch</th>
+                        <th className="py-3 px-3 font-bold">Produk</th>
+                        <th className="py-3 px-3 font-bold">Stok Awal</th>
+                        <th className="py-3 px-3 font-bold">Sisa Stok</th>
+                        <th className="py-3 px-3 font-bold">Kedaluwarsa</th>
+                        <th className="py-3 px-3 font-bold">
+                          Harga Khusus / Diskon
+                        </th>
+                        <th className="py-3 px-3 font-bold">Modal Batch</th>
+                        <th className="py-3 px-3 font-bold text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E6E8F0] text-sm">
+                      {paginatedBatches.map((b) => {
+                        const expMs = Date.parse(b.tanggalExp);
+                        const diffDays =
+                          nowMs !== null && !Number.isNaN(expMs)
+                            ? Math.ceil((expMs - nowMs) / (1000 * 60 * 60 * 24))
+                            : null;
+                        const isExpired = diffDays !== null && diffDays < 0;
+                        const isNearExpiry =
+                          diffDays !== null && diffDays >= 0 && diffDays <= 30;
+                        const expFormatted = formatTanggalPendekTahun(
+                          b.tanggalExp
+                        );
+
+                        return (
+                          <tr
+                            key={b.idProdBatch}
+                            className="hover:bg-[#F8FAFF] transition-colors"
+                          >
+                            <td className="py-3.5 px-3 font-mono text-xs font-bold text-[#171725] whitespace-nowrap">
+                              {b.idProdBatch}
+                            </td>
+                            <td className="py-3.5 px-3">
+                              <span className="font-bold text-[#171725]">
+                                {b.namaProduk}
+                              </span>
+                              <span className="ml-1.5 font-mono text-xs text-[#5F6479]">
+                                ({b.productId})
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-3 text-[#4B5068] whitespace-nowrap tabular-nums">
+                              {b.stokAwal} unit
+                            </td>
+                            <td className="py-3.5 px-3 whitespace-nowrap tabular-nums">
+                              <span
+                                className={`font-bold ${
+                                  b.stokOnline > 0
+                                    ? 'text-[#0F5132]'
+                                    : 'text-[#B91C1C]'
+                                }`}
                               >
-                                <Pencil className="w-3 h-3" />
-                                <span>Edit</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeleteBatchTarget(b)}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[#E5484D]/30 bg-[#E5484D]/10 hover:bg-[#E5484D]/20 text-[#E5484D] text-[11px] font-semibold cursor-pointer"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                <span>Hapus</span>
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                                {b.stokOnline} unit
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-3 whitespace-nowrap tabular-nums">
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold text-[#171725]">
+                                  {expFormatted}
+                                </span>
+                                {diffDays !== null &&
+                                  (isExpired ? (
+                                    <span className="px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-[#B91C1C] text-xs font-bold">
+                                      Kedaluwarsa
+                                    </span>
+                                  ) : isNearExpiry ? (
+                                    <span className="px-2 py-0.5 rounded-full bg-[#FEF3C7] border border-[#F59E0B]/40 text-[#92400E] text-xs font-bold">
+                                      Prioritas ({diffDays} hr)
+                                    </span>
+                                  ) : (
+                                    <span className="px-2 py-0.5 rounded-full bg-[#ECFDF5] text-[#0F5132] text-xs font-bold">
+                                      Aman ({diffDays} hr)
+                                    </span>
+                                  ))}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-3 whitespace-nowrap tabular-nums">
+                              {b.hargaOverride ? (
+                                <span className="font-bold text-[#4737FF]">
+                                  {formatRupiah(b.hargaOverride)}
+                                </span>
+                              ) : (
+                                <span className="text-xs text-[#5F6479]">
+                                  Harga Normal
+                                </span>
+                              )}
+                              {b.diskon ? (
+                                <span className="ml-2 px-2 py-0.5 rounded-full bg-[#FFEDD5] text-[#C2410C] text-xs font-bold">
+                                  Diskon {b.diskon}%
+                                </span>
+                              ) : null}
+                            </td>
+                            <td className="py-3.5 px-3 whitespace-nowrap tabular-nums">
+                              {b.hargaModal !== null &&
+                              b.hargaModal !== undefined ? (
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-bold text-[#171725]">
+                                    {formatRupiah(b.hargaModal)}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded bg-[#E7EFFF] text-[#4737FF] text-xs font-bold">
+                                    Khusus
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-xs text-[#5F6479]">
+                                  Ikut produk
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditBatch(b)}
+                                  className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[#E6E8F0] bg-white hover:border-[#4737FF] text-[#171725] text-xs font-bold cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                  <span>Edit</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteBatchTarget(b)}
+                                  className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-[#B91C1C] text-xs font-bold cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Hapus</span>
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <TablePagination
+                  currentPage={safeBatchPage}
+                  totalItems={filteredBatches.length}
+                  pageSize={BATCHES_PAGE_SIZE}
+                  itemLabel="batch"
+                  onPageChange={setBatchPage}
+                />
+              </>
             )}
         </section>
+      )}
 
-        {/* Slide-over Drawer (Panel Kanan) Tambah / Edit Produk */}
-        <div
-          role="dialog"
-          aria-modal={isFormOpen}
-          aria-hidden={!isFormOpen}
-          onClick={handleCloseForm}
-          className={`fixed inset-0 z-50 bg-slate-900/30 flex justify-end transition-opacity duration-300 ease-in-out ${
-            isFormOpen
-              ? 'opacity-100 pointer-events-auto'
-              : 'opacity-0 pointer-events-none'
-          }`}
-        >
-          <form
-            onSubmit={handleSubmit(onSubmitForm)}
-            noValidate
-            onClick={(e) => e.stopPropagation()}
-            className={`bg-white w-full max-w-xl h-full shadow-2xl flex flex-col justify-between overflow-hidden transform transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
-              isFormOpen ? 'translate-x-0' : 'translate-x-full'
-            }`}
-          >
-            {/* Sticky Header Drawer */}
-            <div className="p-6 border-b border-slate-100 flex items-start justify-between">
-              <div>
-                <h2 className="font-heading text-base font-extrabold text-[#171725]">
-                  {editingProduct
-                    ? `Edit Produk: ${editingProduct.namaProduk}`
-                    : 'Tambah Produk Baru'}
-                </h2>
-                <p className="text-xs text-[#77788A] mt-0.5">
-                  Lengkapi spesifikasi produk frozen food sesuai kontrak DTO
-                  backend
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleCloseForm}
-                aria-label="Tutup drawer produk"
-                className="cursor-pointer p-2 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors duration-150 shrink-0"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+      {/* TAB 3: PERINGATAN KEDALUWARSA (Komponen Tunggal Tanpa Duplikasi) */}
+      {activeTab === 'kedaluwarsa' && (
+        <ExpiryAlertPanel
+          mode="card"
+          onEditBatch={handleEditBatchFromAlert}
+          onResolved={(alertItem) =>
+            pushToast(
+              'success',
+              `Peringatan kedaluwarsa untuk batch "${alertItem.idProdBatch}" telah ditandai selesai.`,
+              'Peringatan selesai'
+            )
+          }
+        />
+      )}
 
-            {/* Scrollable Body Drawer */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-                <div className="flex flex-col">
-                  <label className="block text-xs font-semibold text-[#171725] mb-1.5">
-                    Nama Produk *
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Contoh: Nugget Ayam Crispy 500g"
-                    {...register('namaProduk')}
-                    className={`h-11 w-full rounded-xl border px-3.5 py-2.5 text-sm text-[#171725] focus:outline-none ${
-                      errors.namaProduk
-                        ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
-                        : 'border-[#E6E8F0] focus:border-[#4737FF]'
-                    }`}
-                  />
-                  {errors.namaProduk && (
-                    <p className="text-xs text-red-500 mt-1.5">
-                      {errors.namaProduk.message}
-                    </p>
-                  )}
-                </div>
+      {/* Slide-over Drawers */}
+      <ProductFormDrawer
+        open={isProductDrawerOpen}
+        editingProduct={editingProduct}
+        onClose={() => {
+          setIsProductDrawerOpen(false);
+          setEditingProduct(null);
+        }}
+        onSaved={async (msg) => {
+          setIsProductDrawerOpen(false);
+          setEditingProduct(null);
+          pushToast('success', msg, 'Produk tersimpan');
+          await refetch();
+        }}
+      />
 
-                <div className="flex flex-col">
-                  <label className="block text-xs font-semibold text-[#171725] mb-1.5">
-                    Kategori *
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Contoh: Olahan Ayam, Dimsum, Sosis..."
-                    {...register('kategori')}
-                    className={`h-11 w-full rounded-xl border px-3.5 py-2.5 text-sm text-[#171725] focus:outline-none ${
-                      errors.kategori
-                        ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
-                        : 'border-[#E6E8F0] focus:border-[#4737FF]'
-                    }`}
-                  />
-                  {errors.kategori && (
-                    <p className="text-xs text-red-500 mt-1.5">
-                      {errors.kategori.message}
-                    </p>
-                  )}
-                </div>
-              </div>
+      <BatchFormDrawer
+        open={isBatchDrawerOpen}
+        editingBatch={editingBatch}
+        preselectedProductId={preselectedBatchProductId}
+        products={products}
+        minExpDate={minExpDate}
+        onClose={() => {
+          setIsBatchDrawerOpen(false);
+          setEditingBatch(null);
+        }}
+        onSaved={async (msg) => {
+          setIsBatchDrawerOpen(false);
+          setEditingBatch(null);
+          pushToast('success', msg, 'Batch stok tersimpan');
+          await Promise.all([
+            refetch(),
+            refetchBatches(),
+            queryClient.invalidateQueries({ queryKey: ['admin-expiry-alerts'] }),
+          ]);
+        }}
+      />
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-start">
-                <div className="flex flex-col">
-                  <label className="min-h-[36px] flex items-end pb-1 text-xs font-semibold text-[#171725] mb-1">
-                    Harga Eceran (Rp, &gt; 0) *
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    {...register('hargaEceran')}
-                    className={`h-11 w-full rounded-xl border px-3.5 py-2.5 text-sm text-[#171725] focus:outline-none ${
-                      errors.hargaEceran
-                        ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
-                        : 'border-[#E6E8F0] focus:border-[#4737FF]'
-                    }`}
-                  />
-                  {errors.hargaEceran && (
-                    <p className="text-xs text-red-500 mt-1.5">
-                      {errors.hargaEceran.message}
-                    </p>
-                  )}
-                </div>
+      <TieringDrawer
+        product={tieringTargetProduct}
+        onClose={() => setTieringTargetProduct(null)}
+        onProductUpdated={async (updated) => {
+          setTieringTargetProduct(updated);
+          await refetch();
+        }}
+        onNotify={(variant, message, title) => pushToast(variant, message, title)}
+      />
 
-                <div className="flex flex-col">
-                  <label className="min-h-[36px] flex items-end pb-1 text-xs font-semibold text-[#171725] mb-1">
-                    Harga Beli (Rp, &ge; 0) *
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="any"
-                    {...register('hargaBeli')}
-                    className={`h-11 w-full rounded-xl border px-3.5 py-2.5 text-sm text-[#171725] focus:outline-none ${
-                      errors.hargaBeli
-                        ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
-                        : 'border-[#E6E8F0] focus:border-[#4737FF]'
-                    }`}
-                  />
-                  {errors.hargaBeli && (
-                    <p className="text-xs text-red-500 mt-1.5">
-                      {errors.hargaBeli.message}
-                    </p>
-                  )}
-                </div>
+      {/* ConfirmDialog Hapus Produk */}
+      <ConfirmDialog
+        open={Boolean(deleteProductTarget)}
+        title={
+          deleteProductTarget
+            ? `Hapus produk "${deleteProductTarget.namaProduk}"?`
+            : 'Hapus produk?'
+        }
+        description="Produk ini akan dihapus secara permanen dari katalog toko dan tidak dapat dikembalikan."
+        confirmLabel="Ya, Hapus Produk"
+        cancelLabel="Batal"
+        tone="danger"
+        isPending={isDeletingProduct}
+        pendingLabel="Menghapus..."
+        onConfirm={handleConfirmDeleteProduct}
+        onCancel={() => {
+          if (!isDeletingProduct) setDeleteProductTarget(null);
+        }}
+      />
 
-                <div className="flex flex-col">
-                  <label className="min-h-[36px] flex items-end pb-1 text-xs font-semibold text-[#171725] mb-1">
-                    Keuntungan (Rp)
-                  </label>
-                  <input
-                    type="text"
-                    readOnly
-                    disabled
-                    value={formatRupiah(keuntunganForm)}
-                    className={`h-11 w-full rounded-xl border border-[#E6E8F0] px-3.5 py-2.5 text-sm bg-[#F1F3F8] font-semibold focus:outline-none ${
-                      keuntunganForm < 0 ? 'text-red-600' : 'text-emerald-600'
-                    }`}
-                  />
-                </div>
-              </div>
+      {/* ConfirmDialog Hapus Batch */}
+      <ConfirmDialog
+        open={Boolean(deleteBatchTarget)}
+        title={
+          deleteBatchTarget
+            ? `Hapus batch "${deleteBatchTarget.idProdBatch}"?`
+            : 'Hapus batch?'
+        }
+        description={
+          deleteBatchTarget
+            ? `Produk: ${deleteBatchTarget.namaProduk} (sisa stok online: ${deleteBatchTarget.stokOnline} unit). Batch ini akan dihapus dari stok aktif gudang.`
+            : ''
+        }
+        confirmLabel="Ya, Hapus Batch"
+        cancelLabel="Batal"
+        tone="danger"
+        isPending={isDeletingBatch}
+        pendingLabel="Menghapus..."
+        onConfirm={handleConfirmDeleteBatch}
+        onCancel={() => {
+          if (!isDeletingBatch) setDeleteBatchTarget(null);
+        }}
+      />
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-                <div className="flex flex-col">
-                  <label className="block text-xs font-semibold text-[#171725] mb-1.5">
-                    Berat (gram, &gt; 0) *
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    placeholder="Contoh: 500 (untuk 500g)"
-                    {...register('berat')}
-                    className={`h-11 w-full rounded-xl border px-3.5 py-2.5 text-sm text-[#171725] focus:outline-none ${
-                      errors.berat
-                        ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
-                        : 'border-[#E6E8F0] focus:border-[#4737FF]'
-                    }`}
-                  />
-                  {errors.berat && (
-                    <p className="text-xs text-red-500 mt-1.5">
-                      {errors.berat.message}
-                    </p>
-                  )}
-                </div>
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
+    </div>
+  );
+}
 
-                <div className="flex flex-col">
-                  <label className="block text-xs font-semibold text-[#171725] mb-1.5">
-                    Volume (ml/cm³, &ge; 0)
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    {...register('volume')}
-                    className={`h-11 w-full rounded-xl border px-3.5 py-2.5 text-sm text-[#171725] focus:outline-none ${
-                      errors.volume
-                        ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
-                        : 'border-[#E6E8F0] focus:border-[#4737FF]'
-                    }`}
-                  />
-                  {errors.volume && (
-                    <p className="text-xs text-red-500 mt-1.5">
-                      {errors.volume.message}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-                <div className="flex flex-col">
-                  <label className="block text-xs font-semibold text-[#171725] mb-1.5">
-                    URL Gambar Produk (Opsional)
-                  </label>
-                  <input
-                    type="url"
-                    placeholder="https://images.unsplash.com/..."
-                    {...register('gambar')}
-                    className="h-11 w-full rounded-xl border border-[#E6E8F0] px-3.5 py-2.5 text-sm text-[#171725] focus:border-[#4737FF] focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex flex-col sm:pt-[22px]">
-                  <label className="h-11 inline-flex items-center gap-2.5 text-xs font-semibold text-[#171725] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      {...register('isActive')}
-                      className="w-4 h-4 rounded accent-[#4737FF]"
-                    />
-                    <span>Produk Aktif (Ditampilkan di Katalog)</span>
-                  </label>
-                </div>
-              </div>
-
-              <div className="flex flex-col">
-                <label className="block text-xs font-semibold text-[#171725] mb-1.5">
-                  Deskripsi Produk (Opsional)
-                </label>
-                <textarea
-                  rows={3}
-                  placeholder="Deskripsi singkat komposisi atau saran penyajian..."
-                  {...register('deskripsiProduk')}
-                  className="w-full rounded-xl border border-[#E6E8F0] px-3.5 py-2.5 text-sm text-[#171725] focus:border-[#4737FF] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Sticky Footer Drawer */}
-            <div className="p-6 border-t border-slate-100 bg-slate-50/50 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleCloseForm}
-                className="px-4 py-2.5 rounded-xl text-xs font-semibold cursor-pointer border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 hover:border-slate-300 active:scale-[0.98] transition-all duration-150"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-colors duration-150"
-              >
-                {isSubmitting
-                  ? 'Menyimpan...'
-                  : editingProduct
-                    ? 'Simpan Perubahan'
-                    : 'Tambah Produk'}
-              </button>
-            </div>
-          </form>
+export default function AdminProductsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="space-y-4 animate-pulse">
+          <div className="h-9 w-60 rounded-xl bg-[#E6E8F0]" />
+          <div className="h-12 w-full rounded-2xl bg-white border border-[#E6E8F0]" />
+          <div className="h-72 w-full rounded-2xl bg-white border border-[#E6E8F0]" />
         </div>
-
-        {/* Slide-over Drawer (Panel Kanan) Tambah / Edit Batch FEFO */}
-        <div
-          role="dialog"
-          aria-modal={isBatchFormOpen}
-          aria-hidden={!isBatchFormOpen}
-          onClick={handleCloseBatchForm}
-          className={`fixed inset-0 z-50 bg-slate-900/30 flex justify-end transition-opacity duration-300 ease-in-out ${
-            isBatchFormOpen
-              ? 'opacity-100 pointer-events-auto'
-              : 'opacity-0 pointer-events-none'
-          }`}
-        >
-          <form
-            onSubmit={handleSubmitBatch(onSubmitBatchForm)}
-            noValidate
-            onClick={(e) => e.stopPropagation()}
-            className={`bg-white w-full max-w-xl h-full shadow-2xl flex flex-col justify-between overflow-hidden transform transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
-              isBatchFormOpen ? 'translate-x-0' : 'translate-x-full'
-            }`}
-          >
-            {/* Sticky Header Drawer */}
-            <div className="p-6 border-b border-slate-100 flex items-start justify-between">
-              <div>
-                <h2 className="font-heading text-base font-extrabold text-[#171725]">
-                  {editingBatch
-                    ? `Edit Batch FEFO: ${editingBatch.idProdBatch}`
-                    : 'Tambah Stok Batch FEFO Baru'}
-                </h2>
-                <p className="text-xs text-[#77788A] mt-0.5">
-                  {editingBatch ? (
-                    <>
-                      Perbarui stok fisik awal, sisa stok online, tanggal
-                      kedaluwarsa, harga override, atau diskon batch (
-                      <code>
-                        PUT /api/inventory/batches/{editingBatch.idProdBatch}
-                      </code>
-                      )
-                    </>
-                  ) : (
-                    <>
-                      Stok online produk dihitung otomatis dari akumulasi batch
-                      aktif yang belum kedaluwarsa (
-                      <code>POST /api/inventory/batches</code>)
-                    </>
-                  )}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleCloseBatchForm}
-                aria-label="Tutup drawer batch"
-                className="cursor-pointer p-2 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors duration-150 shrink-0"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Scrollable Body Drawer */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-5">
-              <div className="flex flex-col">
-                <label className="block text-xs font-semibold text-[#171725] mb-1.5">
-                  Pilih Produk *
-                </label>
-                <select
-                  {...registerBatch('productId')}
-                  disabled={Boolean(editingBatch)}
-                  className={`h-11 w-full rounded-xl border px-3.5 py-2.5 text-sm text-[#171725] bg-white disabled:bg-[#F1F3F8] disabled:text-[#77788A] focus:outline-none ${
-                    batchErrors.productId
-                      ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
-                      : 'border-[#E6E8F0] focus:border-[#4737FF]'
-                  }`}
-                >
-                  <option value="">-- Pilih Produk --</option>
-                  {products.map((p) => (
-                    <option key={p.idProduk} value={p.idProduk}>
-                      [{p.idProduk}] {p.namaProduk}
-                    </option>
-                  ))}
-                </select>
-                {batchErrors.productId && (
-                  <p className="text-xs text-red-500 mt-1.5">
-                    {batchErrors.productId.message}
-                  </p>
-                )}
-              </div>
-
-              <div
-                className={`grid grid-cols-1 ${
-                  editingBatch ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
-                } gap-4 items-start`}
-              >
-                <div className="flex flex-col">
-                  <label className="min-h-[36px] flex items-end pb-1 text-xs font-semibold text-[#171725] mb-1">
-                    {editingBatch
-                      ? 'Stok Awal (Unit) *'
-                      : 'Jumlah Stok Masuk (Unit, ≥ 1) *'}
-                  </label>
-                  <input
-                    type="number"
-                    min={editingBatch ? 0 : 1}
-                    {...registerBatch('stokAwal')}
-                    className={`h-11 w-full rounded-xl border px-3.5 py-2.5 text-sm text-[#171725] focus:outline-none ${
-                      batchErrors.stokAwal
-                        ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
-                        : 'border-[#E6E8F0] focus:border-[#4737FF]'
-                    }`}
-                  />
-                  {batchErrors.stokAwal && (
-                    <p className="text-xs text-red-500 mt-1.5">
-                      {batchErrors.stokAwal.message}
-                    </p>
-                  )}
-                </div>
-
-                {editingBatch && (
-                  <div className="flex flex-col">
-                    <label className="min-h-[36px] flex items-end pb-1 text-xs font-semibold text-[#171725] mb-1">
-                      Sisa Stok Online (Unit) *
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      {...registerBatch('stokOnline')}
-                      className={`h-11 w-full rounded-xl border px-3.5 py-2.5 text-sm text-[#171725] focus:outline-none ${
-                        batchErrors.stokOnline
-                          ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
-                          : 'border-[#E6E8F0] focus:border-[#4737FF]'
-                      }`}
-                    />
-                    {batchErrors.stokOnline && (
-                      <p className="text-xs text-red-500 mt-1.5">
-                        {batchErrors.stokOnline.message}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                <div className="flex flex-col">
-                  <label className="min-h-[36px] flex items-end pb-1 text-xs font-semibold text-[#171725] mb-1">
-                    Tanggal Kedaluwarsa *
-                  </label>
-                  <input
-                    type="date"
-                    min={editingBatch ? undefined : minExpDate || undefined}
-                    {...registerBatch('tanggalExp')}
-                    className={`h-11 w-full rounded-xl border px-3.5 py-2.5 text-sm text-[#171725] focus:outline-none ${
-                      batchErrors.tanggalExp
-                        ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
-                        : 'border-[#E6E8F0] focus:border-[#4737FF]'
-                    }`}
-                  />
-                  {batchErrors.tanggalExp && (
-                    <p className="text-xs text-red-500 mt-1.5">
-                      {batchErrors.tanggalExp.message}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-                <div className="flex flex-col">
-                  <label className="min-h-[36px] flex items-end pb-1 text-xs font-semibold text-[#171725] mb-1">
-                    Harga Override Khusus Batch Ini (Rp, Opsional)
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    placeholder="Kosongkan jika menggunakan harga eceran produk"
-                    {...registerBatch('hargaOverride')}
-                    className="h-11 w-full rounded-xl border border-[#E6E8F0] px-3.5 py-2.5 text-sm text-[#171725] focus:border-[#4737FF] focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex flex-col">
-                  <label className="min-h-[36px] flex items-end pb-1 text-xs font-semibold text-[#171725] mb-1">
-                    Diskon Clearance Batch (%, Opsional)
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    min={0}
-                    max={100}
-                    placeholder="Contoh: 15 (untuk diskon 15%)"
-                    {...registerBatch('diskon')}
-                    className="h-11 w-full rounded-xl border border-[#E6E8F0] px-3.5 py-2.5 text-sm text-[#171725] focus:border-[#4737FF] focus:outline-none"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Sticky Footer Drawer */}
-            <div className="p-6 border-t border-slate-100 bg-slate-50/50 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleCloseBatchForm}
-                className="px-4 py-2.5 rounded-xl text-xs font-semibold cursor-pointer border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 hover:border-slate-300 active:scale-[0.98] transition-all duration-150"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                disabled={isSubmittingBatch}
-                className="px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-colors duration-150"
-              >
-                {isSubmittingBatch
-                  ? 'Menyimpan Batch...'
-                  : editingBatch
-                    ? 'Simpan Perubahan Batch'
-                    : 'Simpan Batch Stok FEFO'}
-              </button>
-            </div>
-          </form>
-        </div>
-
-        {/* Modal Konfirmasi Hapus Batch */}
-        {deleteBatchTarget && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#101018]/60 backdrop-blur-xs p-4"
-          >
-            <div className="bg-white rounded-3xl p-6 max-w-md w-full border border-[#E6E8F0] shadow-xl space-y-4">
-              <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-[#E5484D]/10 text-[#E5484D] flex items-center justify-center shrink-0">
-                  <AlertTriangle className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-heading text-base font-extrabold text-[#171725]">
-                    Hapus batch &ldquo;{deleteBatchTarget.idProdBatch}&rdquo;?
-                  </h3>
-                  <p className="text-xs text-[#77788A] mt-1">
-                    Produk: <strong>{deleteBatchTarget.namaProduk}</strong> (Sisa
-                    stok online: {deleteBatchTarget.stokOnline} unit). Batch ini
-                    akan dihapus dari inventori aktif FEFO.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  disabled={isDeletingBatch}
-                  onClick={() => setDeleteBatchTarget(null)}
-                  className="px-4 py-2.5 rounded-xl text-xs font-semibold cursor-pointer border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 hover:border-slate-300 active:scale-[0.98] transition-all duration-150"
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  disabled={isDeletingBatch}
-                  onClick={handleConfirmDeleteBatch}
-                  className="px-4 py-2.5 rounded-xl bg-[#E5484D] hover:opacity-90 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-                >
-                  {isDeletingBatch ? 'Menghapus...' : 'Ya, hapus batch'}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Modal Konfirmasi Hapus Produk */}
-        {deleteTarget && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#101018]/60 backdrop-blur-xs p-4"
-          >
-            <div className="bg-white rounded-3xl p-6 max-w-md w-full border border-[#E6E8F0] shadow-xl space-y-4">
-              <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-[#E5484D]/10 text-[#E5484D] flex items-center justify-center shrink-0">
-                  <AlertTriangle className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-heading text-base font-extrabold text-[#171725]">
-                    Hapus produk &ldquo;{deleteTarget.namaProduk}&rdquo;?
-                  </h3>
-                  <p className="text-xs text-[#77788A] mt-1">
-                    Tindakan ini akan memanggil{' '}
-                    <code>DELETE /api/products/&#123;id&#125;</code> secara
-                    permanen.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  disabled={isDeleting}
-                  onClick={() => setDeleteTarget(null)}
-                  className="px-4 py-2.5 rounded-xl text-xs font-semibold cursor-pointer border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 hover:border-slate-300 active:scale-[0.98] transition-all duration-150"
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  disabled={isDeleting}
-                  onClick={handleConfirmDelete}
-                  className="px-4 py-2.5 rounded-xl bg-[#E5484D] hover:opacity-90 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-                >
-                  {isDeleting ? 'Menghapus...' : 'Ya, hapus produk'}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Slide-over Drawer (Panel Kanan) Kelola Harga Grosir Bertingkat (TieringPrice) */}
-        <div
-          role="dialog"
-          aria-modal={Boolean(tieringTargetProduct)}
-          aria-hidden={!tieringTargetProduct}
-          onClick={() => setTieringTargetProduct(null)}
-          className={`fixed inset-0 z-50 bg-slate-900/30 flex justify-end transition-opacity duration-300 ease-in-out ${
-            tieringTargetProduct
-              ? 'opacity-100 pointer-events-auto'
-              : 'opacity-0 pointer-events-none'
-          }`}
-        >
-          <form
-            onSubmit={handleAddTieringRule}
-            onClick={(e) => e.stopPropagation()}
-            className={`bg-white w-full max-w-xl h-full shadow-2xl flex flex-col justify-between overflow-hidden transform transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
-              tieringTargetProduct ? 'translate-x-0' : 'translate-x-full'
-            }`}
-          >
-            {/* Sticky Header Drawer */}
-            <div className="p-6 border-b border-slate-100 flex items-start justify-between">
-              <div>
-                <h3 className="font-heading text-base font-extrabold text-[#171725]">
-                  Kelola Harga Grosir (Tiering):{' '}
-                  {tieringTargetProduct?.namaProduk || ''}
-                </h3>
-                <p className="text-xs text-[#77788A] mt-0.5">
-                  Harga Eceran Normal:{' '}
-                  <strong>
-                    {formatRupiah(tieringTargetProduct?.hargaEceran || 0)}
-                  </strong>{' '}
-                  • Berlaku otomatis di Keranjang, Checkout &amp; Nota PDF
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setTieringTargetProduct(null)}
-                aria-label="Tutup drawer tiering"
-                className="cursor-pointer p-2 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors duration-150 shrink-0"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Scrollable Body Drawer */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-5">
-              <div className="space-y-2">
-                <p className="text-xs font-bold text-[#171725]">
-                  Daftar Aturan Tiering Aktif:
-                </p>
-                {!tieringTargetProduct?.tieringPrices ||
-                tieringTargetProduct.tieringPrices.length === 0 ? (
-                  <p className="text-xs text-[#77788A] bg-[#F8FAFF] rounded-xl p-3 border border-[#E6E8F0]">
-                    Belum ada aturan harga grosir untuk produk ini.
-                  </p>
-                ) : (
-                  <div className="space-y-1.5">
-                    {tieringTargetProduct.tieringPrices.map((tier) => (
-                      <div
-                        key={tier.idTiering}
-                        className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#F8FAFF] border border-[#E6E8F0] text-xs"
-                      >
-                        <div>
-                          <span className="font-bold text-[#171725]">
-                            Pembelian {tier.minQty} – {tier.maxQty} unit
-                          </span>
-                          <span className="ml-2 font-extrabold text-[#4737FF]">
-                            → {formatRupiah(tier.hargaPerUnit)} / unit
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteTieringRule(tier.idTiering)}
-                          className="text-[#E5484D] hover:underline font-bold cursor-pointer"
-                        >
-                          Hapus
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="pt-4 border-t border-slate-100 space-y-3">
-                <p className="text-xs font-bold text-[#171725]">
-                  Tambah Rentang Kuantitas Baru:
-                </p>
-                <div className="grid grid-cols-3 gap-3 items-start">
-                  <div className="flex flex-col">
-                    <label className="min-h-[36px] flex items-end pb-1 text-[11px] font-semibold text-[#5E5E6A] mb-1">
-                      Min. Qty *
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      required
-                      value={tierMinQty}
-                      onChange={(e) => setTierMinQty(e.target.value)}
-                      className="h-11 w-full rounded-xl border border-[#E6E8F0] px-3 py-2 text-xs text-[#171725] focus:border-[#4737FF] focus:outline-none"
-                    />
-                  </div>
-                  <div className="flex flex-col">
-                    <label className="min-h-[36px] flex items-end pb-1 text-[11px] font-semibold text-[#5E5E6A] mb-1">
-                      Maks. Qty *
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      required
-                      value={tierMaxQty}
-                      onChange={(e) => setTierMaxQty(e.target.value)}
-                      className="h-11 w-full rounded-xl border border-[#E6E8F0] px-3 py-2 text-xs text-[#171725] focus:border-[#4737FF] focus:outline-none"
-                    />
-                  </div>
-                  <div className="flex flex-col">
-                    <label className="min-h-[36px] flex items-end pb-1 text-[11px] font-semibold text-[#5E5E6A] mb-1">
-                      Harga / Unit (Rp) *
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      required
-                      value={tierHargaUnit}
-                      onChange={(e) => setTierHargaUnit(e.target.value)}
-                      className="h-11 w-full rounded-xl border border-[#E6E8F0] px-3 py-2 text-xs text-[#171725] focus:border-[#4737FF] focus:outline-none"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Sticky Footer Drawer */}
-            <div className="p-6 border-t border-slate-100 bg-slate-50/50 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setTieringTargetProduct(null)}
-                className="px-4 py-2.5 rounded-xl text-xs font-semibold cursor-pointer border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 hover:border-slate-300 active:scale-[0.98] transition-all duration-150"
-              >
-                Tutup
-              </button>
-              <button
-                type="submit"
-                disabled={isSavingTier}
-                className="px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-colors duration-150"
-              >
-                {isSavingTier ? 'Menyimpan...' : '+ Tambah Aturan Tiering'}
-              </button>
-            </div>
-          </form>
-        </div>
-    </>
+      }
+    >
+      <AdminProductsContent />
+    </Suspense>
   );
 }

@@ -21,6 +21,7 @@ import {
 } from '@/lib/utils';
 import { DeliveryResponse } from '@/types/api';
 import { useAdminQuickConfirm } from '@/components/admin/admin-workspace-shell';
+import { useAdminOrderAlertContext } from '@/components/admin/admin-order-alert-context';
 import { useAdminOrderMonitor } from '@/components/admin/admin-order-monitor-provider';
 
 export interface AdminNewOrderBannerProps {
@@ -33,6 +34,7 @@ function AdminNewOrderBannerInner({
   const pathname = usePathname();
   const router = useRouter();
   const quickConfirmContext = useAdminQuickConfirm();
+  const { quickConfirmHandler } = useAdminOrderAlertContext();
   const {
     bannerOrder,
     showTopBanner,
@@ -54,10 +56,21 @@ function AdminNewOrderBannerInner({
       if (quickConfirmContext?.invoke(delivery)) {
         return;
       }
+      if (quickConfirmHandler) {
+        quickConfirmHandler(delivery);
+        return;
+      }
       void invalidateDeliveries();
       router.push('/admin/deliveries');
     },
-    [dismissBanner, onQuickConfirm, quickConfirmContext, invalidateDeliveries, router]
+    [
+      dismissBanner,
+      onQuickConfirm,
+      quickConfirmContext,
+      quickConfirmHandler,
+      invalidateDeliveries,
+      router,
+    ]
   );
 
   const handleOpenDeliveries = useCallback(() => {
@@ -112,7 +125,9 @@ function AdminNewOrderBannerInner({
 
       <div className="flex items-center gap-2 shrink-0">
         {bannerOrder.statusDelivery === 'MENUNGGU_KONFIRMASI_ADMIN' &&
-        (isOnDeliveriesPage || Boolean(onQuickConfirm)) ? (
+        (isOnDeliveriesPage ||
+          Boolean(onQuickConfirm) ||
+          Boolean(quickConfirmHandler)) ? (
           <button
             type="button"
             onClick={() => handleQuickConfirm(bannerOrder)}
@@ -170,6 +185,7 @@ function AdminOrderMonitorCardInner({
   const pathname = usePathname();
   const router = useRouter();
   const quickConfirmContext = useAdminQuickConfirm();
+  const { quickConfirmHandler } = useAdminOrderAlertContext();
   const {
     waitingConfirmList,
     waitingPickupList,
@@ -192,9 +208,13 @@ function AdminOrderMonitorCardInner({
       if (quickConfirmContext?.invoke(delivery)) {
         return;
       }
+      if (quickConfirmHandler) {
+        quickConfirmHandler(delivery);
+        return;
+      }
       router.push('/admin/deliveries');
     },
-    [onQuickConfirm, quickConfirmContext, router]
+    [onQuickConfirm, quickConfirmContext, quickConfirmHandler, router]
   );
 
   const hasUrgentConfirm = waitingConfirmList.length > 0;
@@ -258,7 +278,7 @@ function AdminOrderMonitorCardInner({
 
             <p className="text-[13px] text-slate-500 leading-relaxed mt-0.5">
               {hasUrgentConfirm
-                ? 'Pelanggan tidak dapat melanjutkan pembayaran Midtrans sebelum Admin menetapkan biaya ongkir & nama ekspedisi.'
+                ? 'Pelanggan tidak dapat melanjutkan pembayaran online sebelum Admin menetapkan biaya ongkir & nama ekspedisi.'
                 : 'Sistem memantau pesanan baru otomatis setiap 10 detik lengkap dengan notifikasi suara.'}
             </p>
           </div>
@@ -349,7 +369,9 @@ function AdminOrderMonitorCardInner({
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  {isOnDeliveriesPage || Boolean(onQuickConfirm) ? (
+                  {isOnDeliveriesPage ||
+                  Boolean(onQuickConfirm) ||
+                  Boolean(quickConfirmHandler) ? (
                     <button
                       type="button"
                       onClick={() => handleQuickConfirm(item)}
