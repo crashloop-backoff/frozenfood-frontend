@@ -99,16 +99,6 @@ const SLIDES = [
   },
 ];
 
-const MARQUEE_ITEMS = [
-  'Jaminan rantai dingin -18°C terjaga sampai tujuan',
-  'Gratis ongkir radius ≤ 5 km dengan kurir motor toko',
-  'Stok segar dengan tanggal kedaluwarsa terpantau',
-  'Tersedia harga grosir khusus mitra usaha & reseller',
-  'Pesan sebelum 15.00 WIB dikirim hari ini',
-  'Pembayaran praktis via QRIS & Virtual Account',
-  'Nota PDF resmi otomatis di setiap pesanan',
-];
-
 export default function HeroCarousel({
   featuredProducts = [],
 }: HeroCarouselProps) {
@@ -133,7 +123,6 @@ export default function HeroCarousel({
 
   const isAutoSlidePaused =
     isUserPaused || isHoverPaused || prefersReducedMotion;
-  const isMarqueePaused = isUserPaused || prefersReducedMotion;
 
   useEffect(() => {
     if (isAutoSlidePaused) return;
@@ -186,8 +175,8 @@ export default function HeroCarousel({
                   className="w-full shrink-0 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center"
                 >
                   <div className="lg:col-span-7 space-y-3">
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-xs font-semibold text-white">
-                      <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#1E1B4B]/55 border border-white/20 text-xs font-semibold text-white">
+                      <Sparkles className="w-3.5 h-3.5 text-orange-300 shrink-0" />
                       <span>{slide.badge}</span>
                     </div>
 
@@ -209,20 +198,20 @@ export default function HeroCarousel({
                       {slide.ctaHref.startsWith('#') ? (
                         <a
                           href={slide.ctaHref}
-                          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-bold shadow-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                         >
-                          <Flame className="w-4 h-4 shrink-0" />
+                          <Flame className="w-4 h-4 text-white shrink-0" />
                           <span>{slide.ctaText}</span>
-                          <ArrowRight className="w-4 h-4 shrink-0" />
+                          <ArrowRight className="w-4 h-4 text-white shrink-0" />
                         </a>
                       ) : (
                         <Link
                           href={slide.ctaHref}
-                          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-bold shadow-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                         >
-                          <Flame className="w-4 h-4 shrink-0" />
+                          <Flame className="w-4 h-4 text-white shrink-0" />
                           <span>{slide.ctaText}</span>
-                          <ArrowRight className="w-4 h-4 shrink-0" />
+                          <ArrowRight className="w-4 h-4 text-white shrink-0" />
                         </Link>
                       )}
 
@@ -234,16 +223,16 @@ export default function HeroCarousel({
                       </Link>
                     </div>
 
-                    <div className="pt-1 flex flex-wrap items-center gap-2 text-xs text-white/95">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/12">
+                    <div className="pt-1 flex flex-wrap items-center gap-2 text-xs text-white">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#1E1B4B]/55 border border-white/20">
                         <ShieldCheck className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
                         <span>Halal &amp; Higienis</span>
                       </span>
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/12">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#1E1B4B]/55 border border-white/20">
                         <Truck className="w-3.5 h-3.5 text-white shrink-0" />
                         <span>{slide.highlight}</span>
                       </span>
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/12">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#1E1B4B]/55 border border-white/20">
                         <Layers className="w-3.5 h-3.5 text-white shrink-0" />
                         <span>{slide.subHighlight}</span>
                       </span>
@@ -274,7 +263,7 @@ export default function HeroCarousel({
                               {displayTitle}
                             </p>
                           </div>
-                          <span className="px-2.5 py-1 rounded-lg bg-[#C2410C] text-white text-xs font-bold shrink-0 tabular-nums">
+                          <span className="px-2.5 py-1 rounded-lg bg-[#1E1B6E] text-white text-xs font-bold shadow-sm shrink-0 tabular-nums">
                             {displayPrice}
                           </span>
                         </div>
@@ -313,7 +302,7 @@ export default function HeroCarousel({
                   className={`h-2 rounded-full transition-all ${
                     activeIndex === idx
                       ? 'w-7 bg-[#F75C03]'
-                      : 'w-2 bg-white/45 hover:bg-white/75'
+                      : 'w-2 bg-white/35 hover:bg-white/60'
                   }`}
                 />
               </button>
@@ -364,26 +353,6 @@ export default function HeroCarousel({
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
-        </div>
-      </div>
-
-      {/* Satu pengumuman tenang tanpa teks ALL CAPS */}
-      <div className="bg-slate-50 text-[#4B5068] py-2.5 border-t border-[#E6E8F0] overflow-hidden">
-        <div
-          className="ff-marquee-track"
-          data-paused={isMarqueePaused ? 'true' : undefined}
-        >
-          {[...MARQUEE_ITEMS, ...MARQUEE_ITEMS].map((item, idx) => (
-            <div
-              key={idx}
-              className="inline-flex items-center gap-2 px-5 text-xs font-medium text-[#4B5068] whitespace-nowrap"
-            >
-              <span>{item}</span>
-              <span aria-hidden="true" className="text-[#4737FF] font-bold ml-3">
-                •
-              </span>
-            </div>
-          ))}
         </div>
       </div>
     </section>

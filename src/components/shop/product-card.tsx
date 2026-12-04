@@ -12,7 +12,6 @@ import {
   MessageCircleQuestion,
 } from 'lucide-react';
 import { api } from '@/lib/axios';
-import { BRAND_NAME } from '@/lib/brand';
 import { ProductCatalogResponse } from '@/types/api';
 import {
   formatRupiah,
@@ -253,6 +252,7 @@ export default function ProductCard({
     (state) => state.openChatWithProduct
   );
   const [added, setAdded] = useState(false);
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
 
   const explicitStock = hasExplicitStock(product);
   const stock = getProductStock(product);
@@ -280,6 +280,7 @@ export default function ProductCard({
       : null;
 
   const imageUrl = resolveProductImageUrl(product.gambar);
+  const showImage = Boolean(imageUrl) && failedImageUrl !== imageUrl;
   const expInfo = formatProductExpDate(
     nearestExpDate,
     product.sisaHariExpired ?? firstBatchSisaHari ?? (isClearance ? 7 : null)
@@ -315,29 +316,28 @@ export default function ProductCard({
 
   return (
     <article
-      className={`relative @container group rounded-2xl border bg-white shadow-xs hover:shadow-md motion-safe:hover:-translate-y-0.5 transition-all duration-200 motion-reduce:transition-none motion-reduce:transform-none flex flex-col overflow-hidden focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#4737FF] ${
-        isClearance && !isOutOfStock
-          ? 'border-[#F75C03]/60 hover:border-[#F75C03]'
-          : 'border-[#E6E8F0] hover:border-slate-300'
-      } ${isOutOfStock ? 'opacity-70' : ''}`}
+      className={`relative @container group rounded-2xl border border-slate-200/80 hover:border-indigo-200 bg-white shadow-xs hover:shadow-md motion-safe:hover:-translate-y-0.5 transition-all duration-200 motion-reduce:transition-none motion-reduce:transform-none flex flex-col overflow-hidden focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#4737FF] ${
+        isOutOfStock ? 'opacity-70' : ''
+      }`}
     >
       {/* Foto Produk + Overlay Badge (Minimal 12px & Berat 700) */}
       <div className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden shrink-0">
-        {imageUrl ? (
+        {showImage && imageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={imageUrl}
             alt={product.namaProduk}
             loading="lazy"
+            onError={() => setFailedImageUrl(imageUrl)}
             className={`w-full h-full object-cover motion-safe:group-hover:scale-105 transition-transform duration-300 motion-reduce:transition-none ${
-              isOutOfStock ? 'grayscale-[35%]' : ''
+              isOutOfStock ? 'grayscale-[45%] opacity-75' : ''
             }`}
           />
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center text-[#4737FF]/45 bg-slate-50 p-3 text-center">
-            <Snowflake className="w-9 h-9 mb-1.5" />
-            <span className="text-xs font-medium text-[#5F6479]">
-              {BRAND_NAME}
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-slate-100 via-indigo-50/60 to-slate-100 px-4 text-center">
+            <Snowflake className="h-7 w-7 text-indigo-300" />
+            <span className="text-[11px] font-medium text-slate-400 line-clamp-1">
+              {product.kategori || 'Foto produk segera hadir'}
             </span>
           </div>
         )}
@@ -349,16 +349,16 @@ export default function ProductCard({
               Habis
             </span>
           ) : isClearance ? (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-[#C2410C] text-white text-xs font-bold shadow-xs tabular-nums">
-              <Flame className="w-3.5 h-3.5 fill-white shrink-0" />
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-[#F75C03] text-white text-xs font-bold shadow-sm tabular-nums">
+              <Flame className="w-3.5 h-3.5 fill-white text-white shrink-0" />
               <span>Promo -{discountPercent}%</span>
             </span>
           ) : discountPercent > 0 ? (
-            <span className="px-2.5 py-0.5 rounded-lg bg-[#C2410C] text-white text-xs font-bold shadow-2xs tabular-nums">
+            <span className="px-2.5 py-0.5 rounded-lg bg-[#F75C03] text-white text-xs font-bold shadow-sm tabular-nums">
               Promo -{discountPercent}%
             </span>
           ) : isLowStock ? (
-            <span className="px-2.5 py-0.5 rounded-lg bg-[#C2410C] text-white text-xs font-bold shadow-2xs">
+            <span className="px-2.5 py-0.5 rounded-lg bg-[#F75C03] text-white text-xs font-bold shadow-sm">
               Stok terbatas
             </span>
           ) : null}
@@ -376,7 +376,7 @@ export default function ProductCard({
         <div className="space-y-2 w-full">
           {/* 1. Baris Meta: Chip Kategori (kiri) & Tanggal Exp (kanan, Intl.DateTimeFormat 'id-ID') */}
           <div className="w-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1 min-h-[24px]">
-            <span className="inline-block px-2 py-0.5 rounded-md bg-[#4737FF]/10 text-[#4737FF] text-xs font-semibold truncate max-w-full">
+            <span className="inline-block px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200/70 text-[#3730A3] text-xs font-semibold truncate max-w-full">
               {product.kategori || 'Frozen Food'}
             </span>
 
@@ -413,7 +413,7 @@ export default function ProductCard({
             {isOutOfStock ? (
               <span className="font-semibold text-[#5F6479]">Stok habis</span>
             ) : isClearance ? (
-              <span className="font-semibold text-[#C2410C]">
+              <span className="font-medium text-[#D94E00]">
                 {stokClearance > 0
                   ? `Sisa ${stokClearance} promo`
                   : `Stok: ${stock} unit`}
@@ -421,7 +421,7 @@ export default function ProductCard({
             ) : (
               <span
                 className={`font-semibold ${
-                  isLowStock ? 'text-[#C2410C]' : 'text-[#0F5132]'
+                  isLowStock ? 'text-[#D94E00]' : 'text-[#0F5132]'
                 }`}
               >
                 Stok: {stock} unit
@@ -429,7 +429,7 @@ export default function ProductCard({
             )}
 
             {(isB2B || hasTiering) && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#4737FF]/10 text-[#4737FF] font-semibold">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200/70 text-[#3730A3] font-semibold">
                 <Layers className="w-3 h-3 shrink-0" />
                 <span>Grosir B2B</span>
               </span>
@@ -442,10 +442,10 @@ export default function ProductCard({
           <div className="w-full flex flex-col gap-1">
             {originalPrice && discountPercent > 0 ? (
               <div className="w-full flex flex-wrap items-center gap-2 min-h-[22px]">
-                <span className="text-[13px] leading-tight text-[#5F6479] line-through font-medium tabular-nums">
+                <span className="text-[13px] leading-tight text-[#64748B] line-through font-medium tabular-nums">
                   {formatRupiah(originalPrice)}
                 </span>
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#FFEDD5] text-[#C2410C] text-xs font-bold leading-none tabular-nums">
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-orange-50 text-[#D94E00] border border-orange-200/80 text-xs font-semibold leading-none tabular-nums">
                   -{discountPercent}%
                 </span>
               </div>
@@ -455,13 +455,15 @@ export default function ProductCard({
 
             <div className="w-full flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span
-                className={`text-[20px] @[240px]:text-[21px] font-bold tabular-nums leading-tight ${
-                  isClearance ? 'text-[#171725]' : 'text-[#4737FF]'
+                className={`text-[20px] @[240px]:text-[21px] tabular-nums leading-tight ${
+                  isOutOfStock
+                    ? 'text-slate-400 font-bold'
+                    : 'text-slate-900 font-extrabold tracking-tight'
                 }`}
               >
                 {formatRupiah(effectivePrice)}
               </span>
-              <span className="text-xs font-medium text-[#5F6479]">
+              <span className="text-xs font-medium text-[#64748B]">
                 Harga satuan
               </span>
             </div>
@@ -478,12 +480,12 @@ export default function ProductCard({
                   ? `${product.namaProduk} habis`
                   : `Tambah ${product.namaProduk} ke keranjang`
               }
-              className={`flex-1 min-w-0 h-10 @[220px]:h-11 px-2 @[220px]:px-3 rounded-xl text-xs @[210px]:text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
+              className={`flex-1 min-w-0 h-10 @[220px]:h-11 px-2 @[220px]:px-3 rounded-xl text-xs @[210px]:text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
                 isOutOfStock
                   ? 'bg-slate-100 text-[#5F6479] cursor-not-allowed'
                   : added
-                    ? 'bg-[#0F5132] text-white'
-                    : 'bg-[#C2410C] hover:bg-[#9A3412] text-white shadow-2xs'
+                    ? 'bg-[#0F5132] border border-transparent text-white'
+                    : 'bg-[#4737FF] hover:bg-[#3529BF] text-white shadow-sm shadow-[#4737FF]/25 active:scale-[0.98]'
               }`}
             >
               {added ? (
@@ -504,7 +506,7 @@ export default function ProductCard({
               onClick={handleAskProduct}
               title={`Tanya admin tentang ${product.namaProduk}`}
               aria-label="Tanya admin tentang produk ini"
-              className="h-10 w-10 @[220px]:h-11 @[220px]:w-11 @[280px]:w-auto @[280px]:px-3.5 rounded-xl border border-[#4737FF]/40 bg-white hover:bg-[#4737FF] text-[#4737FF] hover:text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+              className="h-10 w-10 @[220px]:h-11 @[220px]:w-11 @[280px]:w-auto @[280px]:px-3.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:border-indigo-300 hover:text-indigo-700 hover:bg-indigo-50/40 text-sm font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
             >
               <MessageCircleQuestion className="w-4 h-4 shrink-0" />
               <span className="hidden @[280px]:inline">Tanya</span>

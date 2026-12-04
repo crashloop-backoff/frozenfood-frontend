@@ -99,7 +99,7 @@ export function ConfirmDialog({
         </div>
 
         {note && (
-          <div className="rounded-2xl bg-[#FEF3C7]/70 border border-[#D97706]/30 p-3.5 text-xs font-medium text-[#78350F] leading-relaxed">
+          <div className="rounded-2xl bg-orange-50/80 border border-orange-200 p-3.5 text-xs font-medium text-[#9A3412] leading-relaxed">
             {note}
           </div>
         )}

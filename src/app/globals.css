@@ -370,27 +370,7 @@ body {
 }
 
 .ff-hero-gradient {
-  background: linear-gradient(135deg, #4737ff 0%, #3529bf 60%, #2b2199 100%);
-}
-
-@keyframes ffMarquee {
-  0% {
-    transform: translateX(0%);
-  }
-  100% {
-    transform: translateX(-50%);
-  }
-}
-
-.ff-marquee-track {
-  display: flex;
-  width: max-content;
-  animation: ffMarquee 32s linear infinite;
-}
-
-.ff-marquee-track:hover,
-.ff-marquee-track[data-paused='true'] {
-  animation-play-state: paused;
+  background: linear-gradient(115deg, #4737ff 0%, #372bd6 55%, #2b2496 100%);
 }
 
 /* Storefront Chat Widget Positioning, Sizing & Mode Transitions */
@@ -501,8 +481,7 @@ body {
   .ff-card-interactive,
   .ff-chat-panel,
   .ff-chat-expanded,
-  .ff-chat-launcher,
-  .ff-marquee-track {
+  .ff-chat-launcher {
     transition: none !important;
     animation: none !important;
     transform: none !important;
@@ -511,6 +490,195 @@ body {
   .lezzat-admin-sidebar,
   .lezzat-admin-backdrop {
     transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* =========================================================
+   FEFO DEALS: Electric Indigo + Amber Yellow
+   ========================================================= */
+
+.deals-section {
+  --band: 22px;
+  position: relative;
+  background: linear-gradient(115deg, #1e1b4b 0%, #3127b5 55%, #4737ff 100%);
+}
+
+@media (min-width: 640px) {
+  .deals-section {
+    --band: 30px;
+  }
+}
+
+.deals-section::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      circle at 0% 0%,
+      rgba(224, 231, 255, 0.12),
+      transparent 45%
+    ),
+    radial-gradient(
+      circle at 100% 100%,
+      rgba(247, 92, 3, 0.12),
+      transparent 45%
+    );
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ---------- Dekorasi latar elegan (Bagian B) ---------- */
+@keyframes deals-bg-float {
+  0%,
+  100% {
+    transform: translateY(-10px);
+  }
+  50% {
+    transform: translateY(10px);
+  }
+}
+
+.deals-bg-float {
+  animation: deals-bg-float var(--float-dur, 7s) ease-in-out infinite;
+  animation-delay: var(--float-delay, 0s);
+  will-change: transform;
+}
+
+@keyframes deals-starburst-wobble {
+  0%,
+  100% {
+    transform: translateY(-50%) rotate(6deg);
+  }
+  50% {
+    transform: translateY(-50%) rotate(10deg);
+  }
+}
+
+.deals-starburst {
+  clip-path: polygon(
+    50% 0%,
+    61% 14%,
+    75% 7%,
+    78% 23%,
+    93% 25%,
+    86% 39%,
+    100% 50%,
+    86% 61%,
+    93% 75%,
+    78% 77%,
+    75% 93%,
+    61% 86%,
+    50% 100%,
+    39% 86%,
+    25% 93%,
+    22% 77%,
+    7% 75%,
+    14% 61%,
+    0% 50%,
+    14% 39%,
+    7% 25%,
+    22% 23%,
+    25% 7%,
+    39% 14%
+  );
+  animation: deals-starburst-wobble 3.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes deals-sparkle-twinkle {
+  0%,
+  100% {
+    opacity: var(--sparkle-min, 0.3);
+    transform: translateY(0px) scale(0.95);
+  }
+  50% {
+    opacity: var(--sparkle-max, 0.55);
+    transform: translateY(-5px) scale(1.08);
+  }
+}
+
+.deals-sparkle {
+  animation: deals-sparkle-twinkle var(--sparkle-dur, 11s) ease-in-out infinite;
+  animation-delay: var(--sparkle-delay, 0s);
+}
+
+/* ---------- Badge "Promo Hemat" & ikon Flame kedip halus (Bagian C) ---------- */
+.deals-badge-pulse {
+  animation: deals-badge-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes deals-badge-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(247, 92, 3, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(247, 92, 3, 0.45);
+  }
+}
+
+@keyframes deals-flame-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.15);
+  }
+}
+
+.deals-flame-pulse {
+  animation: deals-flame-pulse 1.6s ease-in-out infinite;
+  transform-origin: center;
+}
+
+/* ---------- Shine di tombol "+ Ambil Promo" ---------- */
+.deals-shine {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.deals-shine::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -60%;
+  width: 40%;
+  background: linear-gradient(
+    100deg,
+    transparent,
+    rgba(255, 255, 255, 0.55),
+    transparent
+  );
+  transform: skewX(-20deg);
+  animation: deals-shine 4.5s ease-in-out infinite;
+  pointer-events: none;
+  z-index: -1;
+}
+
+@keyframes deals-shine {
+  0%,
+  65% {
+    left: -60%;
+  }
+  100% {
+    left: 130%;
+  }
+}
+
+/* ---------- Hormati prefers-reduced-motion (Bagian B & C saja; .deals-frame SVG tetap jalan) ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .deals-bg-float,
+  .deals-starburst,
+  .deals-sparkle,
+  .deals-badge-pulse,
+  .deals-flame-pulse,
+  .deals-telemetry-ping,
+  .deals-shine::after {
     animation: none !important;
   }
 }

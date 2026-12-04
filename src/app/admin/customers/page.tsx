@@ -364,7 +364,7 @@ export default function AdminCustomersPage() {
             <button
               type="button"
               onClick={() => refetch()}
-              className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold cursor-pointer"
+              className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Coba Lagi</span>
@@ -393,7 +393,7 @@ export default function AdminCustomersPage() {
               <button
                 type="button"
                 onClick={resetFilters}
-                className="min-h-[40px] inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold cursor-pointer"
+                className="min-h-[40px] inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
               >
                 Reset Filter
               </button>

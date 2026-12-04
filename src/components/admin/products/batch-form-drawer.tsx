@@ -543,7 +543,7 @@ export function BatchFormDrawer({
           <button
             type="submit"
             disabled={isSubmitting}
-            className="min-h-[42px] px-5 py-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-colors"
+            className="min-h-[42px] px-5 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-50 text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] cursor-pointer transition-all"
           >
             {isSubmitting
               ? 'Menyimpan Batch...'

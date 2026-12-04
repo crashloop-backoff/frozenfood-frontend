@@ -309,7 +309,7 @@ export default function ExpiryAlertPanel({
             ? 'bg-slate-50 border-[#E6E8F0] opacity-75'
             : isClearance
               ? 'bg-[#FFF7ED] border-[#FED7AA]'
-              : 'bg-[#FFFBEB] border-[#FDE68A]'
+              : 'bg-orange-50/80 border-orange-200'
         }`}
       >
         <div className="flex items-start gap-3 min-w-0">
@@ -319,7 +319,7 @@ export default function ExpiryAlertPanel({
                 ? 'bg-slate-200 text-[#4B5068]'
                 : isClearance
                   ? 'bg-[#C2410C] text-white'
-                  : 'bg-[#FEF3C7] text-[#92400E] border border-[#F59E0B]/40'
+                  : 'bg-orange-50 text-[#C2410C] border border-orange-200'
             }`}
           >
             {isClearance ? (
@@ -335,7 +335,7 @@ export default function ExpiryAlertPanel({
                 className={`px-2.5 py-0.5 rounded-md text-xs font-bold ${
                   isClearance
                     ? 'bg-[#C2410C] text-white'
-                    : 'bg-[#FEF3C7] text-[#92400E] border border-[#F59E0B]/40'
+                    : 'bg-orange-50 text-[#C2410C] border border-orange-200'
                 }`}
               >
                 {isClearance ? 'Cuci Gudang H-7 (-50%)' : 'Promo H-30 (-20%)'}
@@ -572,7 +572,7 @@ export default function ExpiryAlertPanel({
                   <Link
                     href="/admin/products?tab=kedaluwarsa"
                     onClick={() => setDrawerOpen(false)}
-                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold transition-colors"
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all"
                   >
                     <span>Buka di Produk</span>
                     <ArrowRight className="w-3.5 h-3.5" />

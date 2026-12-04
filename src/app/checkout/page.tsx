@@ -1144,9 +1144,9 @@ export default function CheckoutPage() {
         {isAdminAccount ? (
           <div
             role="status"
-            className="ff-card bg-white p-8 text-center max-w-lg mx-auto my-8 space-y-4 border border-[#F59E0B]/40"
+            className="ff-card bg-white p-8 text-center max-w-lg mx-auto my-8 space-y-4 border border-orange-200"
           >
-            <div className="w-12 h-12 rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309] flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 rounded-2xl bg-orange-50 border border-orange-200 text-[#F75C03] flex items-center justify-center mx-auto">
               <AlertTriangle className="w-6 h-6" />
             </div>
             <div className="space-y-1.5">
@@ -1163,7 +1163,7 @@ export default function CheckoutPage() {
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
               <Link
                 href="/admin/dashboard"
-                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold shadow-sm shadow-[#4737FF]/25 transition-all"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150"
               >
                 <span>Buka Panel Admin</span>
                 <ArrowRight className="w-4 h-4" />
@@ -1191,7 +1191,7 @@ export default function CheckoutPage() {
             </div>
             <Link
               href="/"
-              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-sm font-bold shadow-sm shadow-[#C2410C]/25 transition-all"
+              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150"
             >
               <span>Mulai Belanja</span>
               <ArrowRight className="w-4 h-4" />
@@ -1344,10 +1344,10 @@ export default function CheckoutPage() {
                           <p
                             id="alamatTujuan-geocode-hint"
                             role="status"
-                            className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-[#92400E] leading-relaxed"
+                            className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-[#C2410C] leading-relaxed"
                           >
                             <Info
-                              className="w-3.5 h-3.5 text-[#D97706] shrink-0 mt-0.5"
+                              className="w-3.5 h-3.5 text-[#F75C03] shrink-0 mt-0.5"
                               aria-hidden="true"
                             />
                             <span>
@@ -1486,7 +1486,7 @@ export default function CheckoutPage() {
                                 </span>
                               </p>
                               {geocodeStatus === 'error' && (
-                                <p className="text-xs font-medium text-[#92400E] leading-relaxed">
+                                <p className="text-xs font-medium text-[#C2410C] leading-relaxed">
                                   {alamatTrimmed.length > 0
                                     ? 'Alamat otomatis untuk titik baru belum tersedia. Pastikan isi kolom "Alamat lengkap tujuan" di atas sudah sesuai dengan titik pin terbaru.'
                                     : 'Alamat otomatis belum tersedia, silakan ketik alamat secara manual di atas.'}
@@ -1496,7 +1496,7 @@ export default function CheckoutPage() {
                           ) : isOutOfRange ? (
                             <div
                               role="alert"
-                              className="rounded-2xl border border-[#D97706]/45 bg-[#FFF7ED] p-4 space-y-2.5"
+                              className="rounded-2xl border border-orange-200 bg-[#FFF7ED] p-4 space-y-2.5"
                             >
                               <div className="flex items-start gap-2.5">
                                 <AlertTriangle className="w-5 h-5 text-[#C2410C] shrink-0 mt-0.5" />
@@ -1590,7 +1590,7 @@ export default function CheckoutPage() {
                           type="button"
                           disabled={isEstimating}
                           onClick={handleAdvanceFromStep1}
-                          className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-60 text-white text-sm font-extrabold shadow-sm shadow-[#4737FF]/25 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                          className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-60 text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer disabled:cursor-not-allowed"
                         >
                           <span>Lanjut ke Pengiriman</span>
                           <ArrowRight className="w-4 h-4" />
@@ -1713,7 +1713,7 @@ export default function CheckoutPage() {
 
                         {estimate.peringatan &&
                           estimate.peringatan.length > 0 && (
-                            <div className="rounded-xl bg-[#FEF3C7]/75 border border-[#D97706]/30 px-3.5 py-2.5 text-sm text-[#78350F] space-y-1">
+                            <div className="rounded-xl bg-orange-50/80 border border-orange-200 px-3.5 py-2.5 text-sm text-[#9A3412] space-y-1">
                               {estimate.peringatan.map((warn, idx) => (
                                 <p key={idx} className="leading-snug">
                                   • {warn}
@@ -1933,7 +1933,7 @@ export default function CheckoutPage() {
                         <button
                           type="button"
                           onClick={handleAdvanceFromStep2}
-                          className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-extrabold shadow-sm shadow-[#4737FF]/25 transition-colors cursor-pointer"
+                          className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer"
                         >
                           <span>Lanjut ke Pembayaran</span>
                           <ArrowRight className="w-4 h-4" />
@@ -2095,7 +2095,7 @@ export default function CheckoutPage() {
                         <button
                           type="button"
                           onClick={handleAdvanceFromStep3}
-                          className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-extrabold shadow-sm shadow-[#4737FF]/25 transition-colors cursor-pointer"
+                          className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer"
                         >
                           <span>Tinjau Ringkasan</span>
                           <ArrowRight className="w-4 h-4" />
@@ -2229,7 +2229,7 @@ export default function CheckoutPage() {
                         disabled={
                           isSubmitting || isEstimating || Boolean(infoNotice)
                         }
-                        className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] disabled:bg-[#F1F3F8] disabled:text-[#5F6479] text-white font-extrabold py-3 px-5 text-sm shadow-md shadow-[#C2410C]/25 transition-all cursor-pointer disabled:cursor-not-allowed"
+                        className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:bg-[#F1F3F8] disabled:text-[#5F6479] text-white font-semibold py-3 px-5 text-sm shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer disabled:cursor-not-allowed"
                       >
                         <Truck className="w-4 h-4 shrink-0" />
                         <span>
@@ -2241,7 +2241,7 @@ export default function CheckoutPage() {
                         </span>
                       </button>
                       {missingReason && !infoNotice && (
-                        <p className="text-xs font-semibold text-[#92400E]">
+                        <p className="text-xs font-semibold text-[#C2410C]">
                           {missingReason}
                         </p>
                       )}

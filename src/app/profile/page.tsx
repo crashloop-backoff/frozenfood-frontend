@@ -364,7 +364,7 @@ export default function CustomerProfilePage() {
               </p>
               <Link
                 href="/login"
-                className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold shadow-sm shadow-[#4737FF]/25 transition-all"
+                className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150"
               >
                 <LogIn className="w-4 h-4" />
                 <span>Masuk ke Akun</span>
@@ -519,7 +519,7 @@ export default function CustomerProfilePage() {
                         type="button"
                         disabled={isUploadingPhoto}
                         onClick={() => fileInputRef.current?.click()}
-                        className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs"
+                        className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-50 text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
                       >
                         <Camera className="w-4 h-4" />
                         <span>
@@ -672,7 +672,7 @@ export default function CustomerProfilePage() {
                         <button
                           type="submit"
                           disabled={isSubmitting}
-                          className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-50 text-white text-sm font-bold shadow-sm shadow-[#4737FF]/25 transition-all cursor-pointer"
+                          className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-50 text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer"
                         >
                           <Save className="w-4 h-4" />
                           <span>
@@ -774,7 +774,7 @@ export default function CustomerProfilePage() {
                       setShowPhotoModal(false);
                       fileInputRef.current?.click();
                     }}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold cursor-pointer"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 cursor-pointer"
                   >
                     <Camera className="w-3.5 h-3.5" />
                     <span>Ganti Foto</span>

@@ -53,10 +53,10 @@ export default function IncompleteProfileBanner({
   return (
     <div
       role="alert"
-      className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D97706]/30 bg-[#FFFBEB] px-4 py-3.5 text-sm text-[#171725]"
+      className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-orange-200 bg-orange-50/80 px-4 py-3.5 text-sm text-[#171725]"
     >
       <div className="flex items-start gap-2.5">
-        <AlertTriangle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+        <AlertTriangle className="w-4 h-4 text-[#F75C03] shrink-0 mt-0.5" />
         <div>
           <p className="font-bold text-[#171725]">
             Lengkapi Alamat &amp; Nomor Telepon Anda
@@ -71,7 +71,7 @@ export default function IncompleteProfileBanner({
 
       <Link
         href="/profile"
-        className="inline-flex items-center gap-1.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white font-bold px-3.5 py-2.5 text-xs transition-colors shrink-0"
+        className="inline-flex items-center gap-1.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white font-semibold px-3.5 py-2.5 text-xs shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 shrink-0"
       >
         <span>Lengkapi Profil</span>
         <ArrowRight className="w-3.5 h-3.5" />

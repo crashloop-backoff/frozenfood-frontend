@@ -487,7 +487,7 @@ export default function AdminOrderAlert({
                   <span className="px-2 py-0.5 rounded bg-[#C2410C] text-xs font-bold">
                     Pesanan baru masuk
                   </span>
-                  <span className="font-mono text-xs font-bold text-amber-300">
+                  <span className="font-mono text-xs font-bold text-orange-300">
                     Pesanan #{newOrderToast.idOrder.slice(0, 8)}
                   </span>
                 </div>
@@ -502,7 +502,7 @@ export default function AdminOrderAlert({
               <Link
                 href="/admin/deliveries"
                 onClick={() => setNewOrderToast(null)}
-                className="px-3.5 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold"
+                className="px-3.5 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all"
               >
                 Buka Pengiriman
               </Link>
@@ -534,7 +534,7 @@ export default function AdminOrderAlert({
                 <span className="px-2 py-0.5 rounded bg-[#C2410C] text-xs font-extrabold uppercase">
                   PESANAN BARU MASUK!
                 </span>
-                <span className="font-mono text-xs font-bold text-amber-300">
+                <span className="font-mono text-xs font-bold text-orange-300">
                   Pesanan #{newOrderToast.idOrder.slice(0, 8)}
                 </span>
               </div>
@@ -555,7 +555,7 @@ export default function AdminOrderAlert({
                   onQuickConfirm(newOrderToast);
                   setNewOrderToast(null);
                 }}
-                className="px-3.5 py-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-extrabold cursor-pointer"
+                className="px-3.5 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
               >
                 Isi Ongkir Sekarang
               </button>
@@ -563,7 +563,7 @@ export default function AdminOrderAlert({
               <Link
                 href="/admin/deliveries"
                 onClick={() => setNewOrderToast(null)}
-                className="px-3.5 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-extrabold"
+                className="px-3.5 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all"
               >
                 Buka Pengiriman
               </Link>

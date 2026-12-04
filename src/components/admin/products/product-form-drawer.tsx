@@ -385,7 +385,7 @@ export function ProductFormDrawer({
                 : marginPerkiraanForm !== null && marginPerkiraanForm < 0
                   ? 'bg-red-50 border-red-200 text-[#B91C1C]'
                   : marginPerkiraanForm !== null && marginPerkiraanForm < 10
-                    ? 'bg-amber-50 border-amber-200 text-[#92400E]'
+                    ? 'bg-orange-50 border-orange-200 text-[#9A3412]'
                     : 'bg-[#ECFDF5] border-[#159A68]/30 text-[#0F5132]'
             }`}
           >
@@ -552,7 +552,7 @@ export function ProductFormDrawer({
           <button
             type="submit"
             disabled={isSubmitting}
-            className="min-h-[42px] px-5 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-colors"
+            className="min-h-[42px] px-5 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-50 text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 cursor-pointer transition-all"
           >
             {isSubmitting
               ? 'Menyimpan...'

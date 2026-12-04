@@ -163,7 +163,7 @@ export default function RegisterPage() {
 
         <div className="my-auto max-w-lg space-y-5">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/15 border border-white/20 text-xs font-semibold text-white">
-            <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" />
+            <ShieldCheck className="w-4 h-4 text-orange-300 shrink-0" />
             <span>Gabung bersama {BRAND_NAME}</span>
           </div>
 
@@ -462,7 +462,7 @@ export default function RegisterPage() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-60 text-white font-bold py-3 px-5 text-sm transition-all cursor-pointer shadow-md shadow-[#4737FF]/20"
+              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-60 text-white font-semibold py-3 px-5 text-sm shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer"
             >
               <span>
                 {isSubmitting ? 'Mendaftarkan Akun...' : 'Daftar Sekarang'}
