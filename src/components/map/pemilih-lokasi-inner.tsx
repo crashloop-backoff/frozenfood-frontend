@@ -14,6 +14,7 @@ import {
   OSM_ATTRIBUTION,
   OSM_TILE_URL,
   ensureLeafletDefaultIcons,
+  isLeafletMapAlive,
 } from './leaflet-setup';
 import { TombolTampilanAwal } from './tombol-tampilan-awal';
 import { PenjagaScrollZoom } from './penjaga-scroll-zoom';
@@ -59,6 +60,7 @@ function MapCenterSync({
   const map = useMap();
 
   useEffect(() => {
+    if (!isLeafletMapAlive(map)) return;
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
     const currentCenter = map.getCenter();
     const movedEnough =

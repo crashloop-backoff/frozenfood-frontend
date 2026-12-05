@@ -255,13 +255,20 @@ export default function ChatWidget({
       } catch {
         // Abaikan
       }
-      if (mode === 'expanded') {
+      if (mode === 'expanded' || (isOnCheckoutRoute && mode === 'floating')) {
         setMode('minimized');
       }
     } else if (embeddedExpanded && mode !== 'expanded') {
       setMode('expanded');
     }
-  }, [pathname, isOnChatRoute, embeddedExpanded, mode, setMode]);
+  }, [
+    pathname,
+    isOnChatRoute,
+    isOnCheckoutRoute,
+    embeddedExpanded,
+    mode,
+    setMode,
+  ]);
 
   // Kunci scroll body saat berada di halaman /chat agar halaman lain tidak pernah ikut ter-scroll
   useEffect(() => {
@@ -743,11 +750,10 @@ export default function ChatWidget({
 
   return (
     <>
-      {/* MODE 1: "minimized" — Launcher Pill di Pojok Kanan Bawah */}
-      {!embeddedExpanded && mode === 'minimized' && (
+      {/* MODE 1: "minimized" — Launcher Pill di Pojok Kanan Bawah (disembunyikan khusus di /checkout agar tidak menutupi tombol bayar) */}
+      {!embeddedExpanded && mode === 'minimized' && !isOnCheckoutRoute && (
         <button
           type="button"
-          data-checkout={isOnCheckoutRoute ? 'true' : undefined}
           data-product-detail={isOnProductDetailRoute ? 'true' : undefined}
           onClick={() => {
             openChat();

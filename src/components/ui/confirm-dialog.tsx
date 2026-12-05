@@ -1,7 +1,10 @@
 'use client';
 
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { useClientMounted } from '@/hooks/use-client-mounted';
+import { useBodyScrollLock } from '@/hooks/use-body-scroll-lock';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -34,6 +37,9 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const isClientMounted = useClientMounted();
+  useBodyScrollLock(open);
+
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -45,7 +51,7 @@ export function ConfirmDialog({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [open, isPending, onCancel]);
 
-  if (!open) return null;
+  if (!open || !isClientMounted) return null;
 
   const isDanger = tone === 'danger';
   const isSuccess = tone === 'success';
@@ -55,18 +61,22 @@ export function ConfirmDialog({
       ? 'bg-[#0F5132] hover:bg-[#0B3D26] text-white'
       : 'bg-[#4737FF] hover:bg-[#3529BF] text-white';
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#101018]/60 backdrop-blur-xs p-4"
-      onClick={() => {
-        if (!isPending) onCancel();
-      }}
+      className="fixed inset-0 z-[1000] !m-0 h-dvh w-screen overflow-hidden flex items-center justify-center p-4"
     >
       <div
-        className="bg-white rounded-2xl p-6 max-w-md w-full border border-[#E6E8F0] shadow-xl space-y-4"
+        aria-hidden="true"
+        onClick={() => {
+          if (!isPending) onCancel();
+        }}
+        className="fixed inset-0 bg-slate-950/40 backdrop-blur-[2px] transition-opacity"
+      />
+      <div
+        className="relative z-10 bg-white rounded-2xl p-6 max-w-md w-full border border-[#E6E8F0] shadow-xl space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-3">
@@ -123,6 +133,7 @@ export function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

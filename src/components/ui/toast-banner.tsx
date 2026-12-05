@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
+import { useClientMounted } from '@/hooks/use-client-mounted';
 
 export type ToastVariant = 'success' | 'error' | 'info';
 
@@ -58,12 +60,14 @@ interface ToastStackProps {
 }
 
 export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
-  if (toasts.length === 0) return null;
+  const isClientMounted = useClientMounted();
 
-  return (
+  if (toasts.length === 0 || !isClientMounted) return null;
+
+  return createPortal(
     <div
       aria-live="polite"
-      className="fixed bottom-4 right-4 left-4 sm:left-auto z-[70] flex flex-col gap-2.5 sm:w-full sm:max-w-sm pointer-events-none"
+      className="fixed bottom-4 right-4 left-4 sm:left-auto z-[1020] !m-0 flex flex-col gap-2.5 sm:w-full sm:max-w-sm pointer-events-none"
     >
       {toasts.map((toast) => {
         const isError = toast.variant === 'error';
@@ -119,6 +123,7 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
           </div>
         );
       })}
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -6,13 +6,11 @@ import { usePathname, useRouter } from 'next/navigation';
 import { LogIn, ShieldAlert, Store } from 'lucide-react';
 import { useAuthStore } from '@/store/auth-store';
 import { BRAND_NAME } from '@/lib/brand';
-import AdminSidebar from '@/components/admin/admin-sidebar';
-import AdminOrderAlert from '@/components/admin/admin-order-alert';
+import AdminWorkspaceShell from '@/components/admin/admin-workspace-shell';
+import { AdminOrderMonitorProvider } from '@/components/admin/admin-order-monitor-provider';
+import { AdminNewOrderBanner } from '@/components/admin/admin-order-alert';
 import { DeliveriesSubnav } from '@/components/admin/deliveries-subnav';
-import {
-  AdminOrderAlertProvider,
-  useAdminOrderAlertContext,
-} from '@/components/admin/admin-order-alert-context';
+import { AdminOrderAlertProvider } from '@/components/admin/admin-order-alert-context';
 
 const emptySubscribe = () => () => {};
 
@@ -20,7 +18,6 @@ function AdminShellContent({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
-  const { quickConfirmHandler } = useAdminOrderAlertContext();
 
   const mounted = useSyncExternalStore(
     emptySubscribe,
@@ -31,11 +28,6 @@ function AdminShellContent({ children }: { children: React.ReactNode }) {
   const isDeliveriesRoute =
     pathname === '/admin/deliveries' ||
     pathname?.startsWith('/admin/deliveries/');
-  const isDeliveriesHome =
-    pathname === '/admin/deliveries' || pathname === '/admin/deliveries/';
-  const isKurirMode =
-    pathname === '/admin/deliveries/kurir' ||
-    pathname?.startsWith('/admin/deliveries/kurir/');
 
   useEffect(() => {
     if (mounted && !user) {
@@ -110,62 +102,46 @@ function AdminShellContent({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="lezzat-shell">
-      <AdminSidebar />
+    <AdminWorkspaceShell>
+      {/* Sub-navigasi modul Pengiriman selalu di posisi atas yang konsisten untuk semua 5 halaman pengiriman */}
+      {mounted && isDeliveriesRoute && <DeliveriesSubnav />}
 
-      <main className="lezzat-main">
-        {/* Sub-navigasi modul Pengiriman selalu di posisi atas yang konsisten untuk semua 5 halaman pengiriman */}
-        {mounted && isDeliveriesRoute && <DeliveriesSubnav />}
+      {/* Banner gelap global PESANAN BARU MASUK! (otomatis hilang saat klik Buka Pengiriman / Tutup) */}
+      {mounted && <AdminNewOrderBanner />}
 
-        {/* Pantauan pesanan persisten tunggal lintas halaman admin (hanya aktif setelah terautentikasi ADMIN) */}
-        {mounted && (
-          <div
-            className={
-              !isDeliveriesHome && !isKurirMode
-                ? 'flex items-center justify-end mb-3'
-                : undefined
-            }
-          >
-            <AdminOrderAlert
-              variant={isDeliveriesHome ? 'banner' : 'compact'}
-              hideCompactTrigger={isKurirMode}
-              onQuickConfirm={quickConfirmHandler ?? undefined}
-            />
+      {/* Kerangka pemuatan selama SSR / sebelum hidrasi selesai */}
+      {!mounted && (
+        <div
+          aria-busy="true"
+          aria-label="Memuat panel admin"
+          className="space-y-4 animate-pulse"
+        >
+          <div className="h-9 w-56 rounded-xl bg-[#E6E8F0]" />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="h-28 rounded-2xl bg-white border border-[#E6E8F0]" />
+            <div className="h-28 rounded-2xl bg-white border border-[#E6E8F0]" />
+            <div className="h-28 rounded-2xl bg-white border border-[#E6E8F0]" />
           </div>
-        )}
+          <div className="h-64 rounded-2xl bg-white border border-[#E6E8F0]" />
+        </div>
+      )}
 
-        {/* Kerangka pemuatan selama SSR / sebelum hidrasi selesai */}
-        {!mounted && (
-          <div
-            aria-busy="true"
-            aria-label="Memuat panel admin"
-            className="space-y-4 animate-pulse"
-          >
-            <div className="h-9 w-56 rounded-xl bg-[#E6E8F0]" />
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="h-28 rounded-2xl bg-white border border-[#E6E8F0]" />
-              <div className="h-28 rounded-2xl bg-white border border-[#E6E8F0]" />
-              <div className="h-28 rounded-2xl bg-white border border-[#E6E8F0]" />
-            </div>
-            <div className="h-64 rounded-2xl bg-white border border-[#E6E8F0]" />
-          </div>
-        )}
-
-        {/* Tetap render {children} saat SSR agar validasi Instant Navigation Next.js 16 tidak men-drop segmen anak */}
-        <div className={!mounted ? 'hidden' : undefined}>{children}</div>
-      </main>
-    </div>
+      {/* Tetap render {children} saat SSR agar validasi Instant Navigation Next.js 16 tidak men-drop segmen anak */}
+      <div className={!mounted ? 'hidden' : undefined}>{children}</div>
+    </AdminWorkspaceShell>
   );
 }
 
 export default function AdminLayout({
   children,
-}: {
+}: Readonly<{
   children: React.ReactNode;
-}) {
+}>) {
   return (
-    <AdminOrderAlertProvider>
-      <AdminShellContent>{children}</AdminShellContent>
-    </AdminOrderAlertProvider>
+    <AdminOrderMonitorProvider>
+      <AdminOrderAlertProvider>
+        <AdminShellContent>{children}</AdminShellContent>
+      </AdminOrderAlertProvider>
+    </AdminOrderMonitorProvider>
   );
 }

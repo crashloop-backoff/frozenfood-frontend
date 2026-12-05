@@ -20,6 +20,7 @@ import {
   createNumberedStopIcon,
   createStoreIcon,
   ensureLeafletDefaultIcons,
+  isLeafletMapAlive,
 } from './leaflet-setup';
 import {
   DEFAULT_FIT_OPTIONS,
@@ -48,6 +49,7 @@ function FitBoundsHelper({
   const map = useMap();
 
   useEffect(() => {
+    if (!isLeafletMapAlive(map)) return;
     if (bounds && bounds.isValid()) {
       map.fitBounds(bounds, { ...DEFAULT_FIT_OPTIONS, animate: false });
       return;

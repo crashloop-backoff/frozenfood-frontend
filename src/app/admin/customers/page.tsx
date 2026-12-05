@@ -572,7 +572,6 @@ export default function AdminCustomersPage() {
                 </tbody>
               </table>
             </div>
-
             <TablePagination
               currentPage={safeCustomerPage}
               totalItems={filteredCustomers.length}

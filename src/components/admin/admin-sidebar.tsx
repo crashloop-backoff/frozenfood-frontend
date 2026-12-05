@@ -21,17 +21,24 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '@/store/auth-store';
 import { useAdminUnreadChatCount } from '@/store/chat-store';
+import { useAdminOrderMonitor } from '@/components/admin/admin-order-monitor-provider';
 import { BRAND_ADMIN_EMAIL_FALLBACK, BRAND_NAME } from '@/lib/brand';
 import { performCleanLogout } from '@/lib/session';
 
 const DRAWER_ID = 'admin-sidebar-drawer';
+
+interface AdminNavBadge {
+  count: number;
+  ariaLabel: string;
+  className: string;
+}
 
 interface AdminNavLeafItem {
   type: 'link';
   href: string;
   label: string;
   icon: LucideIcon;
-  unreadBadge?: number;
+  badge?: AdminNavBadge;
 }
 
 interface AdminNavSubItem {
@@ -46,6 +53,7 @@ interface AdminNavGroupItem {
   label: string;
   icon: LucideIcon;
   basePath: string;
+  badge?: AdminNavBadge;
   children: AdminNavSubItem[];
 }
 
@@ -68,6 +76,7 @@ function AdminSidebarInner() {
   const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
   const unreadChatCount = useAdminUnreadChatCount(user?.tipeAkun === 'ADMIN');
+  const { waitingPickupCount } = useAdminOrderMonitor();
 
   // Simpan pathname saat drawer dibuka agar perpindahan route otomatis menutup drawer tanpa efek tambahan.
   const [openPath, setOpenPath] = useState<string | null>(null);
@@ -76,7 +85,9 @@ function AdminSidebarInner() {
   // Keadaan buka-tutup grup menu disimpan di state komponen saja dan di-reset saat pathname berubah
   // agar grup otomatis terbuka lagi saat masuk ke halaman pengiriman, sambil tetap bisa di-toggle manual.
   const [prevPathname, setPrevPathname] = useState<string>(pathname);
-  const [groupOverrides, setGroupOverrides] = useState<Record<string, boolean>>({});
+  const [groupOverrides, setGroupOverrides] = useState<Record<string, boolean>>(
+    {}
+  );
   if (prevPathname !== pathname) {
     setPrevPathname(pathname);
     setGroupOverrides({});
@@ -189,6 +200,15 @@ function AdminSidebarInner() {
       label: 'Pengiriman',
       icon: Truck,
       basePath: '/admin/deliveries',
+      badge:
+        waitingPickupCount > 0
+          ? {
+              count: waitingPickupCount,
+              ariaLabel: `${waitingPickupCount} pesanan menunggu pickup`,
+              className:
+                'bg-orange-500 text-white text-[11px] font-bold px-2 py-0.5 rounded-full tabular-nums inline-flex items-center justify-center leading-none shrink-0',
+            }
+          : undefined,
       children: [
         {
           href: '/admin/deliveries',
@@ -230,7 +250,15 @@ function AdminSidebarInner() {
       href: '/admin/chats',
       label: 'Chat Pelanggan',
       icon: MessageSquare,
-      unreadBadge: unreadChatCount > 0 ? unreadChatCount : undefined,
+      badge:
+        unreadChatCount > 0
+          ? {
+              count: unreadChatCount,
+              ariaLabel: `${unreadChatCount} pesan belum dibaca`,
+              className:
+                'min-w-[20px] h-5 px-1.5 rounded-full bg-[#C2410C] text-white text-xs font-extrabold inline-flex items-center justify-center leading-none shrink-0 tabular-nums',
+            }
+          : undefined,
     },
   ];
 
@@ -271,6 +299,19 @@ function AdminSidebarInner() {
         </Link>
 
         <div className="flex items-center gap-2 shrink-0">
+          {waitingPickupCount > 0 && (
+            <Link
+              href="/admin/deliveries"
+              aria-label={`Pengiriman (${waitingPickupCount} pesanan menunggu pickup)`}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-orange-500 text-white text-xs font-bold tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              <Truck className="w-3.5 h-3.5" />
+              <span>
+                {waitingPickupCount > 99 ? '99+' : waitingPickupCount}
+              </span>
+            </Link>
+          )}
+
           {unreadChatCount > 0 && (
             <Link
               href="/admin/chats"
@@ -381,6 +422,11 @@ function AdminSidebarInner() {
                     isSubItemActive(pathname, child)
                   );
                   const submenuId = `admin-nav-group-${item.id}`;
+                  const groupBadge = item.badge;
+                  const groupBadgeText =
+                    groupBadge && groupBadge.count > 99
+                      ? '99+'
+                      : groupBadge?.count;
 
                   return (
                     <div key={item.id}>
@@ -396,15 +442,28 @@ function AdminSidebarInner() {
                         }`}
                       >
                         <span className="flex items-center gap-3 min-w-0">
-                          <Icon className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                          <Icon
+                            className="w-[18px] h-[18px] shrink-0"
+                            aria-hidden="true"
+                          />
                           <span className="truncate">{item.label}</span>
                         </span>
-                        <ChevronDown
-                          aria-hidden="true"
-                          className={`w-4 h-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none ${
-                            open ? 'rotate-180' : ''
-                          } ${hasActiveChild ? 'text-[#ACA5FF]' : 'text-slate-300'}`}
-                        />
+                        <span className="flex items-center gap-2 shrink-0">
+                          {groupBadge && groupBadge.count > 0 && (
+                            <span
+                              aria-label={groupBadge.ariaLabel}
+                              className={groupBadge.className}
+                            >
+                              {groupBadgeText}
+                            </span>
+                          )}
+                          <ChevronDown
+                            aria-hidden="true"
+                            className={`w-4 h-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none ${
+                              open ? 'rotate-180' : ''
+                            } ${hasActiveChild ? 'text-[#ACA5FF]' : 'text-slate-300'}`}
+                          />
+                        </span>
                       </button>
 
                       <div
@@ -418,7 +477,10 @@ function AdminSidebarInner() {
                       >
                         {open &&
                           item.children.map((child) => {
-                            const childActive = isSubItemActive(pathname, child);
+                            const childActive = isSubItemActive(
+                              pathname,
+                              child
+                            );
                             return (
                               <Link
                                 key={child.href}
@@ -442,9 +504,9 @@ function AdminSidebarInner() {
 
                 const Icon = item.icon;
                 const isActive = pathname.startsWith(item.href);
-                const badgeVal = item.unreadBadge;
+                const badge = item.badge;
                 const badgeText =
-                  badgeVal && badgeVal > 99 ? '99+' : badgeVal;
+                  badge && badge.count > 99 ? '99+' : badge?.count;
 
                 return (
                   <Link
@@ -459,14 +521,17 @@ function AdminSidebarInner() {
                     }`}
                   >
                     <span className="flex items-center gap-3 min-w-0">
-                      <Icon className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                      <Icon
+                        className="w-[18px] h-[18px] shrink-0"
+                        aria-hidden="true"
+                      />
                       <span className="truncate">{item.label}</span>
                     </span>
 
-                    {badgeVal && badgeVal > 0 && (
+                    {badge && badge.count > 0 && (
                       <span
-                        aria-label={`${badgeVal} pesan belum dibaca`}
-                        className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#C2410C] text-white text-xs font-extrabold inline-flex items-center justify-center leading-none shrink-0 tabular-nums"
+                        aria-label={badge.ariaLabel}
+                        className={badge.className}
                       >
                         {badgeText}
                       </span>

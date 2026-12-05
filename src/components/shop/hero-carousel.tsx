@@ -76,8 +76,8 @@ const SLIDES = [
     desc: 'Perhitungan ongkir otomatis dan transparan hingga radius 50 km. Dikemas rapat dalam cooler box berinsulasi agar kualitas beku tetap terjaga.',
     highlight: 'Kirim Hari Ini',
     subHighlight: 'Operasional 09.00 – 21.00 WIB',
-    ctaText: 'Checkout Sekarang',
-    ctaHref: '/checkout',
+    ctaText: 'Lihat Keranjang',
+    ctaHref: '/cart',
     secondaryText: 'Lacak Pengiriman',
     secondaryHref: '/orders',
     fallbackImg:

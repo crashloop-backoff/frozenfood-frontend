@@ -30,6 +30,7 @@ import {
 } from '@/lib/dashboard-report';
 import { resolveProductImageUrl } from '@/components/shop/product-card';
 import ExpiryAlertPanel, {
+  splitAndDeduplicateExpiryAlerts,
   type ExpiryAlertItem,
 } from '@/components/admin/expiry-alert-panel';
 import {
@@ -221,28 +222,22 @@ function AdminProductsContent() {
     },
   });
 
-  // 3. Jumlah Peringatan Aktif (berbagi cache key dengan ExpiryAlertPanel)
-  const { data: activeAlertsList = [] } = useQuery<ExpiryAlertItem[]>({
-    queryKey: ['admin-expiry-alerts', false],
+  // 3. Jumlah Peringatan Aktif (berbagi cache key & logika deduplikasi dengan ExpiryAlertPanel)
+  const { data: rawExpiryAlerts = [] } = useQuery<ExpiryAlertItem[]>({
+    queryKey: ['admin-expiry-alerts'],
     queryFn: async () => {
       const res = await api.get<ExpiryAlertItem[]>('/api/inventory/alerts', {
-        params: { unresolvedOnly: true },
+        params: { unresolvedOnly: false },
       });
       return Array.isArray(res.data) ? res.data : [];
     },
     refetchInterval: 30000,
   });
 
-  const activeAlertsCount = useMemo(() => {
-    const uniqueBatchKeys = new Set<string>();
-    activeAlertsList.forEach((a) => {
-      if (!a || a.isResolved) return;
-      const key = String(a.idProdBatch || a.idAlert || '').trim();
-      if (key) uniqueBatchKeys.add(key);
-    });
-    return uniqueBatchKeys.size;
-  }, [activeAlertsList]);
-
+  const activeAlertsCount = useMemo(
+    () => splitAndDeduplicateExpiryAlerts(rawExpiryAlerts).activeAlerts.length,
+    [rawExpiryAlerts]
+  );
   const categoryOptions = useMemo(() => {
     const set = new Set<string>();
     products.forEach((p) => {
@@ -523,8 +518,9 @@ function AdminProductsContent() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Page Header */}
+    <>
+      <div className="space-y-6">
+        {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-extrabold tracking-[0.14em] text-[#4737FF] uppercase">
@@ -1751,8 +1747,9 @@ function AdminProductsContent() {
           }
         />
       )}
+      </div>
 
-      {/* Slide-over Drawers */}
+      {/* Slide-over Drawers & Dialogs (dirender di luar container space-y-6 via React Portal) */}
       <ProductFormDrawer
         open={isProductDrawerOpen}
         editingProduct={editingProduct}
@@ -1845,7 +1842,7 @@ function AdminProductsContent() {
       />
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
-    </div>
+    </>
   );
 }
 

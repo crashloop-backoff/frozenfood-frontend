@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   AlertCircle,
   CheckCircle2,
@@ -349,13 +350,21 @@ export function CheckoutSummary(props: CheckoutSummaryProps) {
         aria-label="Ringkasan pesanan"
         className="hidden xl:block xl:sticky xl:top-6 ff-card bg-white p-6 space-y-5"
       >
-        <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E6E8F0]">
-          <h2 className="font-heading text-lg font-extrabold text-[#171725]">
-            Ringkasan Pesanan
-          </h2>
-          <span className="px-2.5 py-0.5 rounded-full bg-[#E7EFFF] text-[#3529BF] text-xs font-bold tabular-nums">
-            {totalItemQty} produk
-          </span>
+        <div className="flex items-start justify-between gap-2 pb-3 border-b border-[#E6E8F0]">
+          <div className="space-y-1 min-w-0">
+            <h2 className="font-heading text-lg font-extrabold text-[#171725] leading-tight">
+              Ringkasan Pesanan
+            </h2>
+            <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#E7EFFF] text-[#3529BF] text-xs font-bold tabular-nums">
+              {totalItemQty} produk
+            </span>
+          </div>
+          <Link
+            href="/cart"
+            className="text-xs font-bold text-[#4737FF] hover:text-[#3529BF] hover:underline shrink-0 pt-1 transition-colors"
+          >
+            Ubah Keranjang
+          </Link>
         </div>
 
         <SummaryItemsAndPrices {...props} />
@@ -384,20 +393,29 @@ export function CheckoutSummary(props: CheckoutSummaryProps) {
             className="max-h-[68vh] overflow-y-auto px-4 pt-4 pb-3 border-b border-[#E6E8F0] space-y-4"
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4 text-[#4737FF]" />
-                <h2 className="font-heading text-base font-extrabold text-[#171725]">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShoppingBag className="w-4 h-4 text-[#4737FF] shrink-0" />
+                <h2 className="font-heading text-base font-extrabold text-[#171725] truncate">
                   Ringkasan Pesanan ({totalItemQty} produk)
                 </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => setMobileSheetOpen(false)}
-                aria-label="Tutup ringkasan pesanan"
-                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-[#4B5068] hover:bg-[#F1F3F8] cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                <Link
+                  href="/cart"
+                  onClick={() => setMobileSheetOpen(false)}
+                  className="min-h-[44px] inline-flex items-center px-2.5 rounded-xl text-xs font-bold text-[#4737FF] hover:bg-[#E7EFFF]/60 transition-colors"
+                >
+                  Ubah Keranjang
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setMobileSheetOpen(false)}
+                  aria-label="Tutup ringkasan pesanan"
+                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-[#4B5068] hover:bg-[#F1F3F8] cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <SummaryItemsAndPrices {...props} />

@@ -54,6 +54,7 @@ import type {
   ReportResponse,
 } from '@/types/api';
 import ExpiryAlertPanel from '@/components/admin/expiry-alert-panel';
+import { AdminOrderMonitorCard } from '@/components/admin/admin-order-alert';
 import { OmzetHarianChart } from '@/components/admin/omzet-harian-chart';
 
 const PERIOD_CHIPS: { id: PeriodPreset; label: string }[] = [
@@ -817,6 +818,9 @@ function AdminDashboardContent() {
             </button>
           </div>
         </div>
+
+        {/* Kartu Status Pantauan Pesanan Masuk Real-Time */}
+        <AdminOrderMonitorCard showDeliveriesLink className="mb-0" />
 
           {/* Pemilih Periode Berbentuk Chip */}
           <div className="space-y-3">
