@@ -371,7 +371,7 @@ export default function AdminMetrikPengirimanPage() {
           <button
             type="button"
             onClick={() => refetchMetrik()}
-            className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs sm:text-sm font-bold cursor-pointer"
+            className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs sm:text-sm font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Coba Lagi</span>
@@ -408,7 +408,7 @@ export default function AdminMetrikPengirimanPage() {
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <Link
                   href="/admin/deliveries/rencana"
-                  className="min-h-[38px] inline-flex items-center px-3.5 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-extrabold"
+                  className="min-h-[38px] inline-flex items-center px-3.5 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all"
                 >
                   Buka Rencana Otomatis
                 </Link>
@@ -649,7 +649,7 @@ export default function AdminMetrikPengirimanPage() {
                     ? 'Sedang menghitung ulang faktor kalibrasi'
                     : undefined
                 }
-                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-60 text-white text-sm font-extrabold transition-colors cursor-pointer disabled:cursor-not-allowed self-start sm:self-auto"
+                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-60 text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all cursor-pointer disabled:cursor-not-allowed self-start sm:self-auto"
               >
                 <RefreshCw
                   className={`w-4 h-4 ${
@@ -690,7 +690,7 @@ export default function AdminMetrikPengirimanPage() {
                 <button
                   type="button"
                   onClick={() => refetchKalibrasi()}
-                  className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold cursor-pointer"
+                  className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Coba Lagi</span>

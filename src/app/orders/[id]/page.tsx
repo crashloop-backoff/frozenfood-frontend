@@ -723,7 +723,7 @@ function OrderStatusContent() {
                   type="button"
                   onClick={handleDownloadNota}
                   disabled={isDownloadingNota}
-                  className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-60 text-white text-xs font-bold shadow-sm shadow-[#4737FF]/25 transition-all cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-60 text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>
@@ -782,7 +782,7 @@ function OrderStatusContent() {
               <button
                 type="button"
                 onClick={handleRefreshAll}
-                className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold cursor-pointer"
+                className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
                 <span>Coba Muat Ulang</span>
@@ -814,7 +814,7 @@ function OrderStatusContent() {
               <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
                 <Link
                   href="/orders"
-                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold transition-colors"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   <span>Kembali ke Riwayat Pesanan</span>
@@ -894,7 +894,7 @@ function OrderStatusContent() {
                             Layanan &amp; Ongkir
                           </span>
                           {isOngkirPendingAdmin ? (
-                            <span className="font-bold text-[#92400E] block mt-0.5">
+                            <span className="font-bold text-[#C2410C] block mt-0.5">
                               Menunggu konfirmasi admin
                             </span>
                           ) : (
@@ -948,7 +948,7 @@ function OrderStatusContent() {
                         className={`px-3 py-1 rounded-full text-xs font-bold ${
                           isPaymentSettled
                             ? 'bg-[#ECFDF5] text-[#0F5132]'
-                            : 'bg-[#FFFBEB] text-[#92400E]'
+                            : 'bg-orange-50 text-[#C2410C]'
                         }`}
                       >
                         {getPaymentStatusLabel(payment.status)}
@@ -973,7 +973,7 @@ function OrderStatusContent() {
                   {!payment ? (
                     <div className="rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0] p-5 text-center space-y-3">
                       {isOngkirPendingAdmin ? (
-                        <p className="text-sm text-[#92400E] font-semibold">
+                        <p className="text-sm text-[#C2410C] font-semibold">
                           Ongkir sedang menunggu konfirmasi admin. Pembayaran
                           online akan aktif setelah admin menetapkan ongkir.
                         </p>
@@ -1096,7 +1096,7 @@ function OrderStatusContent() {
                             <button
                               type="button"
                               onClick={handleRetryLoadSnapScript}
-                              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white font-bold py-3 px-4 text-sm shadow-sm transition-all cursor-pointer"
+                              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white font-semibold py-3 px-4 text-sm shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer"
                             >
                               <RefreshCw className="w-4 h-4" />
                               <span>Muat Ulang Skrip Pembayaran</span>
@@ -1110,7 +1110,7 @@ function OrderStatusContent() {
                                 !isSnapReady
                               }
                               onClick={() => launchMidtransSnapDirect(payment)}
-                              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] disabled:opacity-60 text-white font-bold py-3 px-4 text-sm shadow-md shadow-[#C2410C]/25 transition-all cursor-pointer"
+                              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-60 text-white font-semibold py-3 px-4 text-sm shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer"
                             >
                               {isOpeningMidtrans ? (
                                 <>

@@ -988,7 +988,7 @@ function ProductDetailInner({ productId }: { productId: string }) {
                           className={`flex-1 min-w-[200px] h-12 inline-flex items-center justify-center gap-2 rounded-xl font-bold px-6 text-sm transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
                             isOutOfStock
                               ? 'bg-slate-200 text-[#5F6479] cursor-not-allowed'
-                              : 'bg-[#C2410C] hover:bg-[#9A3412] text-white shadow-sm'
+                              : 'bg-[#4737FF] hover:bg-[#3529BF] text-white shadow-sm shadow-[#4737FF]/25 active:scale-[0.98]'
                           }`}
                         >
                           <ShoppingBag className="w-4 h-4" />
@@ -1236,7 +1236,7 @@ function ProductDetailInner({ productId }: { productId: string }) {
                     </div>
                     <Link
                       href="/#katalog-produk"
-                      className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold transition-colors"
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-semibold shadow-sm shadow-[#4737FF]/25 transition-all"
                     >
                       <span>Lihat katalog lengkap</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -1295,7 +1295,7 @@ function ProductDetailInner({ productId }: { productId: string }) {
                 className={`h-11 inline-flex items-center justify-center gap-1.5 rounded-xl font-bold px-3.5 text-xs transition-colors cursor-pointer ${
                   isOutOfStock
                     ? 'bg-slate-200 text-[#5F6479] cursor-not-allowed'
-                    : 'bg-[#C2410C] hover:bg-[#9A3412] text-white'
+                    : 'bg-[#4737FF] hover:bg-[#3529BF] text-white shadow-sm shadow-[#4737FF]/25'
                 }`}
               >
                 <ShoppingBag className="w-4 h-4 shrink-0" />

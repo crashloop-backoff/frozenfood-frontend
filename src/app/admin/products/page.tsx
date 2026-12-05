@@ -558,7 +558,7 @@ function AdminProductsContent() {
           <button
             type="button"
             onClick={handleOpenCreateProduct}
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold shadow-xs shadow-[#4737FF]/25 transition-colors cursor-pointer"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Tambah Produk</span>
@@ -810,7 +810,7 @@ function AdminProductsContent() {
               <button
                 type="button"
                 onClick={() => refetch()}
-                className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold cursor-pointer"
+                className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Coba Lagi</span>
@@ -839,7 +839,7 @@ function AdminProductsContent() {
                 <button
                   type="button"
                   onClick={handleOpenCreateProduct}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold cursor-pointer"
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Tambah Produk Pertama</span>
@@ -950,7 +950,7 @@ function AdminProductsContent() {
                               {formatRupiah(product.hargaModal as number)}
                             </span>
                           ) : (
-                            <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[#92400E] font-semibold">
+                            <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-[#C2410C] font-semibold">
                               Belum diisi
                             </span>
                           )}
@@ -1129,7 +1129,7 @@ function AdminProductsContent() {
                             {hasModal ? (
                               formatRupiah(product.hargaModal as number)
                             ) : (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[#92400E] text-xs font-semibold">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-[#C2410C] text-xs font-semibold">
                                 Belum diisi
                               </span>
                             )}
@@ -1143,7 +1143,7 @@ function AdminProductsContent() {
                                     nilaiKeuntungan < 0
                                       ? 'text-[#B91C1C] font-bold'
                                       : marginPct !== null && marginPct < 10
-                                        ? 'text-[#92400E] font-bold'
+                                        ? 'text-[#C2410C] font-bold'
                                         : 'text-[#0F5132] font-bold'
                                   }
                                 >
@@ -1154,7 +1154,7 @@ function AdminProductsContent() {
                                     marginPct !== null && marginPct < 0
                                       ? 'text-[#B91C1C]'
                                       : marginPct !== null && marginPct < 10
-                                        ? 'text-[#92400E]'
+                                        ? 'text-[#C2410C]'
                                         : 'text-[#4B5068]'
                                   }`}
                                 >
@@ -1396,7 +1396,7 @@ function AdminProductsContent() {
               <button
                 type="button"
                 onClick={() => refetchBatches()}
-                className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold cursor-pointer"
+                className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Coba Lagi</span>
@@ -1431,7 +1431,7 @@ function AdminProductsContent() {
                         selectedBatchFilterProduct || undefined
                       )
                     }
-                    className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-bold cursor-pointer"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Tambah Batch Pertama</span>
@@ -1441,7 +1441,7 @@ function AdminProductsContent() {
                     <button
                       type="button"
                       onClick={resetBatchFilters}
-                      className="min-h-[40px] inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold cursor-pointer"
+                      className="min-h-[40px] inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
                     >
                       Reset Filter Batch
                     </button>
@@ -1491,7 +1491,7 @@ function AdminProductsContent() {
                                 Kedaluwarsa
                               </span>
                             ) : isNearExpiry ? (
-                              <span className="shrink-0 px-2.5 py-0.5 rounded-full bg-[#FEF3C7] border border-[#F59E0B]/40 text-[#92400E] text-xs font-bold tabular-nums">
+                              <span className="shrink-0 px-2.5 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-[#C2410C] text-xs font-bold tabular-nums">
                                 Sisa {diffDays} hr
                               </span>
                             ) : (
@@ -1651,7 +1651,7 @@ function AdminProductsContent() {
                                       Kedaluwarsa
                                     </span>
                                   ) : isNearExpiry ? (
-                                    <span className="px-2 py-0.5 rounded-full bg-[#FEF3C7] border border-[#F59E0B]/40 text-[#92400E] text-xs font-bold">
+                                    <span className="px-2 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-[#C2410C] text-xs font-bold">
                                       Prioritas ({diffDays} hr)
                                     </span>
                                   ) : (

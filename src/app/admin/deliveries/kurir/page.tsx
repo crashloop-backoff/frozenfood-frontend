@@ -437,7 +437,7 @@ export default function AdminHalamanKurirPage() {
           </p>
           <Link
             href="/"
-            className="min-h-[42px] inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#4737FF] text-white text-xs font-bold"
+            className="min-h-[42px] inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25"
           >
             Kembali ke Beranda
           </Link>
@@ -480,13 +480,13 @@ export default function AdminHalamanKurirPage() {
           {warnings.length > 0 && (
             <div
               role="alert"
-              className="mb-5 rounded-2xl border border-[#D97706]/40 bg-[#FEF3C7]/80 p-4 space-y-2"
+              className="mb-5 rounded-2xl border border-orange-200 bg-orange-50/80 p-4 space-y-2"
             >
-              <p className="text-sm font-extrabold text-[#92400E] flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 text-[#92400E]" />
+              <p className="text-sm font-extrabold text-[#9A3412] flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-[#F75C03]" />
                 <span>Peringatan Pengantaran ({warnings.length})</span>
               </p>
-              <ul className="list-disc list-inside text-sm text-[#78350F] space-y-1">
+              <ul className="list-disc list-inside text-sm text-[#9A3412] space-y-1">
                 {warnings.map((w, idx) => (
                   <li key={idx}>{w}</li>
                 ))}
@@ -529,7 +529,7 @@ export default function AdminHalamanKurirPage() {
               <button
                 type="button"
                 onClick={() => refetch()}
-                className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold cursor-pointer"
+                className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Coba Lagi</span>
@@ -563,7 +563,7 @@ export default function AdminHalamanKurirPage() {
                 )}
                 <Link
                   href="/admin/deliveries/rencana"
-                  className="min-h-[42px] inline-flex items-center px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-extrabold"
+                  className="min-h-[42px] inline-flex items-center px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 transition-all"
                 >
                   Buka Rencana Otomatis
                 </Link>

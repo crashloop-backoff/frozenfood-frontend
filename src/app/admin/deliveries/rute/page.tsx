@@ -472,7 +472,7 @@ export default function AdminDeliveryRoutePage() {
                           <span>Titik lokasi siap</span>
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-xs font-bold text-[#92400E] bg-[#FEF3C7] border border-[#D97706]/35 px-2.5 py-0.5 rounded-full">
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-[#C2410C] bg-orange-50 border border-orange-200 px-2.5 py-0.5 rounded-full">
                           <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                           <span>Belum ada titik lokasi — tidak dapat dipilih</span>
                         </span>
@@ -535,11 +535,11 @@ export default function AdminDeliveryRoutePage() {
           {routeResult.sumberRute === 'PERKIRAAN' && (
             <div
               role="status"
-              className="flex items-start gap-3 rounded-2xl border border-[#D97706]/40 bg-[#FEF3C7]/80 p-4 text-sm text-[#171725]"
+              className="flex items-start gap-3 rounded-2xl border border-orange-200 bg-orange-50/80 p-4 text-sm text-[#171725]"
             >
-              <AlertTriangle className="w-5 h-5 text-[#92400E] shrink-0 mt-0.5" />
+              <AlertTriangle className="w-5 h-5 text-[#F75C03] shrink-0 mt-0.5" />
               <div>
-                <p className="font-extrabold text-[#92400E]">
+                <p className="font-extrabold text-[#9A3412]">
                   Rute memakai estimasi garis lurus
                 </p>
                 <p className="text-[#4B5068] mt-1">
@@ -553,8 +553,8 @@ export default function AdminDeliveryRoutePage() {
 
           {/* Daftar Peringatan Global */}
           {routeResult.peringatan.length > 0 && (
-            <div className="rounded-2xl border border-[#D97706]/35 bg-white p-5 space-y-2">
-              <p className="text-sm font-extrabold text-[#92400E] flex items-center gap-1.5">
+            <div className="rounded-2xl border border-orange-200 bg-white p-5 space-y-2">
+              <p className="text-sm font-extrabold text-[#9A3412] flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4" />
                 <span>Peringatan Perencanaan Rute</span>
               </p>

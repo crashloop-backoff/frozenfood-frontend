@@ -798,7 +798,7 @@ function AdminDeliveriesContent() {
       satuan: 'perjalanan',
       count: flowCounts.menungguPersetujuan,
       hint: 'Tinjau rencana otomatis',
-      accent: 'text-[#92400E] bg-[#FEF3C7] border-[#D97706]/35',
+      accent: 'text-[#C2410C] bg-orange-50 border-orange-200',
       href: '/admin/deliveries/rencana?tab=RENCANA',
     },
     {
@@ -868,7 +868,7 @@ function AdminDeliveriesContent() {
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
           <Link
             href="/admin/deliveries/rencana"
-            className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold transition-colors shadow-sm shadow-[#4737FF]/25"
+            className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all"
           >
             <Sparkles className="w-4 h-4" />
             <span>Rencana Otomatis</span>
@@ -985,7 +985,7 @@ function AdminDeliveriesContent() {
         <div
           className={`rounded-xl border px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
             nextStepStrip.tone === 'amber'
-              ? 'bg-[#FFFBEB] border-[#F59E0B]/40'
+              ? 'bg-orange-50/80 border-orange-200'
               : nextStepStrip.tone === 'orange'
                 ? 'bg-[#FFF7ED] border-[#F75C03]/35'
                 : nextStepStrip.tone === 'emerald'
@@ -1023,7 +1023,7 @@ function AdminDeliveriesContent() {
                   );
                 }
               }}
-              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#D97706]/40 hover:bg-[#FEF3C7] text-[#92400E] text-xs font-extrabold transition-colors cursor-pointer shrink-0 self-start sm:self-auto"
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer shrink-0 self-start sm:self-auto"
             >
               <span>{nextStepStrip.ctaLabel}</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -1289,7 +1289,7 @@ function AdminDeliveriesContent() {
               <button
                 type="submit"
                 disabled={busyDeliveryId === pengantarTarget.idDelivery}
-                className="min-h-[42px] px-5 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-50 text-white text-sm font-bold cursor-pointer disabled:cursor-not-allowed"
+                className="min-h-[42px] px-5 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-50 text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer disabled:cursor-not-allowed"
               >
                 {busyDeliveryId === pengantarTarget.idDelivery
                   ? 'Menyimpan...'
@@ -1357,7 +1357,7 @@ function AdminDeliveriesContent() {
             <button
               type="button"
               onClick={() => refreshAll()}
-              className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold cursor-pointer"
+              className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
               <span>Coba Lagi</span>
@@ -1390,7 +1390,7 @@ function AdminDeliveriesContent() {
               )}
               <Link
                 href="/admin/deliveries/rencana"
-                className="min-h-[42px] inline-flex items-center px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold"
+                className="min-h-[42px] inline-flex items-center px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 transition-all"
               >
                 Buka Rencana Otomatis
               </Link>
@@ -1477,7 +1477,7 @@ function AdminDeliveriesContent() {
                       <div>
                         <span className="text-[#5F6479] block">Ongkir</span>
                         {isWaitingConfirm && d.pelaksana === 'PIHAK_KETIGA' ? (
-                          <span className="text-[#92400E] font-bold">
+                          <span className="text-[#C2410C] font-bold">
                             Belum ditetapkan
                           </span>
                         ) : (
@@ -1563,7 +1563,7 @@ function AdminDeliveriesContent() {
                                     ? 'bg-red-50 border border-red-200 text-[#B91C1C] hover:bg-red-100'
                                     : isSuccessAction
                                       ? 'bg-[#0F5132] hover:bg-[#0B3D26] text-white'
-                                      : 'bg-[#4737FF] hover:bg-[#3529BF] text-white'
+                                      : 'bg-[#F75C03] hover:bg-[#D94800] text-white'
                                 }`}
                               >
                                 {getDeliveryNextActionLabel(nextSt)}
@@ -1682,7 +1682,7 @@ function AdminDeliveriesContent() {
                         <td className="py-3.5 px-3 whitespace-nowrap tabular-nums">
                           {isWaitingConfirm &&
                           d.pelaksana === 'PIHAK_KETIGA' ? (
-                            <span className="text-[#D97706] font-bold block">
+                            <span className="text-[#C2410C] font-bold block">
                               Menunggu konfirmasi
                             </span>
                           ) : (

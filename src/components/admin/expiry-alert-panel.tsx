@@ -686,7 +686,7 @@ export default function ExpiryAlertPanel({
                   <Link
                     href="/admin/products?tab=kedaluwarsa"
                     onClick={() => setDrawerOpen(false)}
-                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold transition-colors"
+                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all"
                   >
                     <span>Buka di Produk</span>
                     <ArrowRight className="w-3.5 h-3.5" />

@@ -98,7 +98,7 @@ export default function GoogleLoginButton({
 
   if (!clientId) {
     return (
-      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 text-center">
+      <div className="rounded-2xl border border-orange-200 bg-orange-50 p-3 text-xs text-[#9A3412] text-center">
         Layanan masuk dengan Google sedang tidak tersedia saat ini.
       </div>
     );

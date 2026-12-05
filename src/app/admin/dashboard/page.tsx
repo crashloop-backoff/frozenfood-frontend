@@ -907,7 +907,7 @@ function AdminDashboardContent() {
 
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold shadow-xs shadow-[#4737FF]/25 transition-colors cursor-pointer shrink-0"
+                  className="px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all cursor-pointer shrink-0"
                 >
                   Terapkan
                 </button>
@@ -944,7 +944,7 @@ function AdminDashboardContent() {
             <button
               type="button"
               onClick={handleRefreshAll}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
               <span>Coba lagi</span>
@@ -959,17 +959,17 @@ function AdminDashboardContent() {
             {!isPeriodEmpty && hasModalWarning && (
               <div
                 role="status"
-                className="rounded-2xl bg-[#FFFBEB] border border-[#F59E0B]/45 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="rounded-2xl bg-orange-50/80 border border-orange-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div className="flex items-start gap-3">
-                  <AlertTriangle className="w-5 h-5 text-[#D97706] shrink-0 mt-0.5" />
+                  <AlertTriangle className="w-5 h-5 text-[#F75C03] shrink-0 mt-0.5" />
                   <div className="space-y-0.5">
-                    <p className="text-sm font-bold text-[#78350F]">
+                    <p className="text-sm font-bold text-[#9A3412]">
                       {jumlahItemTanpaModal > 0
                         ? `${jumlahItemTanpaModal} item belum punya harga modal sehingga laba belum akurat`
                         : 'Sebagian transaksi lama menggunakan harga modal produk saat ini sebagai estimasi'}
                     </p>
-                    <p className="text-sm text-[#92400E]">
+                    <p className="text-sm text-[#9A3412]">
                       {jumlahItemTanpaModal > 0
                         ? 'Item tanpa modal dikecualikan dari perhitungan laba kotor.'
                         : 'Transaksi baru akan menyimpan salinan harga modal secara otomatis.'}
@@ -981,7 +981,7 @@ function AdminDashboardContent() {
                 </div>
                 <Link
                   href="/admin/products?tab=katalog&filter=no-modal"
-                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#B45309] hover:bg-[#92400E] text-white text-xs font-bold shrink-0 self-start sm:self-auto transition-colors"
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 shrink-0 self-start sm:self-auto transition-all"
                 >
                   <span>Atur harga modal</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -993,10 +993,10 @@ function AdminDashboardContent() {
             {isPeriodEmpty && (
               <div
                 role="status"
-                className="rounded-2xl bg-[#FFFBEB] border border-[#F59E0B]/35 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="rounded-2xl bg-orange-50/80 border border-orange-200 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div className="flex items-start gap-3">
-                  <Info className="w-5 h-5 text-[#D97706] shrink-0 mt-0.5" />
+                  <Info className="w-5 h-5 text-[#F75C03] shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-bold text-[#171725]">
                       Belum ada transaksi pada periode ini
@@ -1021,7 +1021,7 @@ function AdminDashboardContent() {
                     <button
                       type="button"
                       onClick={() => handleSelectChip('bulan-lalu')}
-                      className="px-3.5 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-xs font-bold text-white cursor-pointer"
+                      className="px-3.5 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-xs font-semibold text-white shadow-sm shadow-[#F75C03]/25 cursor-pointer"
                     >
                       Lihat Bulan lalu
                     </button>
@@ -1110,7 +1110,7 @@ function AdminDashboardContent() {
                               ? `${jumlahItemTanpaModal} item tanpa modal dikecualikan dari laba kotor`
                               : 'Sebagian item memakai harga modal produk saat ini sebagai estimasi'
                           }
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-[#92400E] text-xs font-bold"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-100 text-[#C2410C] text-xs font-bold"
                         >
                           <Info className="w-3 h-3" aria-hidden="true" />
                           <span>Estimasi</span>
@@ -1151,7 +1151,7 @@ function AdminDashboardContent() {
                             : marginPersenVal < 0
                               ? 'bg-red-100 text-[#B91C1C]'
                               : marginPersenVal < 10
-                                ? 'bg-amber-100 text-[#92400E]'
+                                ? 'bg-orange-100 text-[#C2410C]'
                                 : 'bg-[#ECFDF5] text-[#0F5132]'
                         }`}
                       >
@@ -1630,7 +1630,7 @@ function AdminDashboardContent() {
                                           isNegativeMargin
                                             ? 'bg-red-50 text-[#B91C1C] border border-red-200'
                                             : isLowMargin
-                                              ? 'bg-amber-50 text-[#92400E] border border-amber-200'
+                                              ? 'bg-orange-50 text-[#C2410C] border border-orange-200'
                                               : 'bg-[#ECFDF5] text-[#0F5132]'
                                         }`}
                                       >

@@ -216,7 +216,7 @@ export function DeliveryTrackingCard({
               refetch();
               onRefresh?.();
             }}
-            className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+            className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-60 text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer disabled:cursor-not-allowed shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F75C03]"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`}
@@ -323,10 +323,10 @@ export function DeliveryTrackingCard({
       {isError && delivery && (
         <div
           role="alert"
-          className="rounded-xl border border-[#F59E0B]/40 bg-[#FFFBEB] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs text-[#92400E]"
+          className="rounded-xl border border-orange-200 bg-orange-50/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs text-[#9A3412]"
         >
           <div className="flex items-start gap-2 min-w-0">
-            <Info className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
+            <Info className="w-4 h-4 text-[#F75C03] shrink-0 mt-0.5" />
             <p className="font-medium leading-relaxed">
               Detail pelacakan terbaru sementara gagal dimuat dari server. Data
               di bawah menampilkan ringkasan terakhir.
@@ -339,7 +339,7 @@ export function DeliveryTrackingCard({
               refetch();
               onRefresh?.();
             }}
-            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B45309] hover:bg-[#92400E] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B45309]"
+            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-60 text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer disabled:cursor-not-allowed shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F75C03]"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`}
@@ -351,13 +351,13 @@ export function DeliveryTrackingCard({
 
       {/* Status Khusus: Menunggu Konfirmasi Admin / Batal / Gagal */}
       {isWaitingAdminConfirm ? (
-        <div className="rounded-2xl border border-[#D97706]/30 bg-[#FFFBEB] p-4 flex items-start gap-3">
-          <Clock className="w-5 h-5 text-[#D97706] shrink-0 mt-0.5" />
+        <div className="rounded-2xl border border-orange-200 bg-orange-50/80 p-4 flex items-start gap-3">
+          <Clock className="w-5 h-5 text-[#F75C03] shrink-0 mt-0.5" />
           <div className="space-y-1 text-xs sm:text-sm">
-            <p className="font-extrabold text-[#78350F]">
+            <p className="font-extrabold text-[#9A3412]">
               {statusInfo.label}
             </p>
-            <p className="text-xs text-[#92400E]">
+            <p className="text-xs text-[#9A3412]">
               Admin sedang menghitung biaya ongkir dan menentukan layanan kurir
               untuk lokasi Anda. Setelah dikonfirmasi, Anda dapat melanjutkan
               pembayaran.

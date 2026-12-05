@@ -243,7 +243,7 @@ function PayActionBlock({
   return (
     <div className="space-y-3">
       {pendingOrder && !infoNotice && (
-        <div className="rounded-2xl bg-[#FEF3C7]/75 border border-[#D97706]/35 p-3.5 text-sm text-[#78350F] leading-snug">
+        <div className="rounded-2xl bg-orange-50/80 border border-orange-200 p-3.5 text-sm text-[#9A3412] leading-snug">
           Pesanan <strong>#{pendingOrder.idOrder.slice(0, 8)}</strong> sudah
           tercatat. Tekan tombol di bawah untuk melanjutkan tanpa memotong stok
           ulang.
@@ -276,8 +276,8 @@ function PayActionBlock({
         aria-describedby={missingReason ? helperId : undefined}
         className={`w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl font-extrabold py-3 px-5 text-sm transition-all cursor-pointer disabled:cursor-not-allowed ${
           isBlocked && !pendingOrder
-            ? 'bg-[#9A3412] hover:bg-[#7C2D12] text-white shadow-xs'
-            : 'bg-[#C2410C] hover:bg-[#9A3412] disabled:bg-[#F1F3F8] disabled:text-[#5F6479] text-white shadow-md shadow-[#C2410C]/25 disabled:shadow-none'
+            ? 'bg-[#D94800] hover:bg-[#B83B00] text-white shadow-xs'
+            : 'bg-[#F75C03] hover:bg-[#D94800] disabled:bg-[#F1F3F8] disabled:text-[#5F6479] text-white shadow-sm shadow-[#F75C03]/25 disabled:shadow-none'
         }`}
       >
         {pendingOrder ? (
@@ -306,9 +306,9 @@ function PayActionBlock({
       {missingReason && !pendingOrder && !infoNotice && (
         <p
           id={helperId}
-          className="flex items-start gap-1.5 text-xs font-semibold text-[#92400E] bg-[#FEF3C7]/70 border border-[#D97706]/30 rounded-xl px-3 py-2 leading-snug"
+          className="flex items-start gap-1.5 text-xs font-semibold text-[#9A3412] bg-orange-50/80 border border-orange-200 rounded-xl px-3 py-2 leading-snug"
         >
-          <Info className="w-4 h-4 shrink-0 text-[#B45309] mt-0.5" />
+          <Info className="w-4 h-4 shrink-0 text-[#F75C03] mt-0.5" />
           <span>{missingReason}</span>
         </p>
       )}

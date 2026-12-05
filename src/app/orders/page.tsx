@@ -51,7 +51,7 @@ function getOrderStatusBadge(status: string): string {
   if (s === 'DIBATALKAN' || s === 'GAGAL' || s === 'EXPIRED') {
     return 'bg-[#FEF2F2] text-[#B91C1C] border border-[#E5484D]/30';
   }
-  return 'bg-[#FFFBEB] text-[#92400E] border border-[#D97706]/30';
+  return 'bg-orange-50 text-[#C2410C] border border-orange-200';
 }
 
 export default function OrdersHistoryPage() {
@@ -163,7 +163,7 @@ export default function OrdersHistoryPage() {
               </div>
               <button
                 type="submit"
-                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold shadow-sm shadow-[#4737FF]/25 transition-all cursor-pointer"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer"
               >
                 <span>Lihat Status Pesanan</span>
                 <ArrowRight className="w-4 h-4" />
@@ -215,7 +215,7 @@ export default function OrdersHistoryPage() {
               </p>
               <Link
                 href="/login"
-                className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold shadow-sm shadow-[#4737FF]/25 transition-all"
+                className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150"
               >
                 <span>Masuk ke Akun</span>
                 <ArrowRight className="w-4 h-4" />
@@ -242,7 +242,7 @@ export default function OrdersHistoryPage() {
               <button
                 type="button"
                 onClick={() => refetch()}
-                className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold cursor-pointer"
+                className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
                 <span>Coba Lagi</span>
@@ -355,7 +355,7 @@ export default function OrdersHistoryPage() {
                       <div className="flex items-center gap-2">
                         <Link
                           href={`/orders/${order.idOrder}`}
-                          className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold shadow-sm shadow-[#4737FF]/20 transition-all"
+                          className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150"
                         >
                           <FileText className="w-3.5 h-3.5" />
                           <span>Detail, Pengiriman &amp; Nota</span>

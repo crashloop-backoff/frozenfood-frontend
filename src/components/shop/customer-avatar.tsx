@@ -131,7 +131,7 @@ export default function CustomerAvatar({
             ? `Klik untuk melihat foto profil ${displayName}`
             : displayName
         }
-        className={`group relative rounded-full overflow-hidden shrink-0 border-2 border-[#4737FF]/25 bg-[#E7EFFF] text-[#4737FF] font-heading font-extrabold flex items-center justify-center transition-all ${
+        className={`group relative rounded-full overflow-hidden shrink-0 border-2 border-[#4737FF]/25 bg-[#4737FF] text-white font-heading font-extrabold flex items-center justify-center transition-all ${
           SIZE_CLASSES[size]
         } ${
           enablePreview

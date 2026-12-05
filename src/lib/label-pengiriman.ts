@@ -32,7 +32,7 @@ function formatFallbackEnum(raw: string | null | undefined): string {
 export const LABEL_STATUS_TRIP: Record<string, LabelInfo> = {
   RENCANA: {
     label: 'Menunggu persetujuan',
-    badgeClass: 'bg-[#FEF3C7] text-[#92400E] border-[#D97706]/35',
+    badgeClass: 'bg-orange-50 text-[#C2410C] border-orange-200',
   },
   DISETUJUI: {
     label: 'Siap berangkat',
@@ -56,7 +56,7 @@ export const LABEL_STATUS_TRIP: Record<string, LabelInfo> = {
 export const LABEL_STATUS_DELIVERY: Record<string, LabelInfo> = {
   MENUNGGU_KONFIRMASI_ADMIN: {
     label: 'Perlu konfirmasi ongkir',
-    badgeClass: 'bg-[#FEF3C7] text-[#92400E] border-[#D97706]/35',
+    badgeClass: 'bg-orange-50 text-[#C2410C] border-orange-200',
   },
   MENUNGGU_PICKUP: {
     label: 'Menunggu diambil kurir',
@@ -102,7 +102,7 @@ export const LABEL_SUMBER_RUTE: Record<string, LabelInfo> = {
   },
   PERKIRAAN: {
     label: 'Estimasi garis lurus',
-    badgeClass: 'bg-[#FEF3C7] text-[#92400E] border-[#D97706]/35',
+    badgeClass: 'bg-orange-50 text-[#C2410C] border-orange-200',
     tooltip:
       'Layanan peta jalan tidak aktif atau sedang sibuk, sehingga jarak diperkirakan dari garis lurus dikalikan faktor jalan.',
   },
@@ -140,7 +140,7 @@ export const LABEL_METODE_DELIV: Record<string, LabelInfo> = {
 export const LABEL_KODE_TIDAK_DIGABUNG: Record<string, LabelInfo> = {
   SLOT_BEDA_WAKTU: {
     label: 'Beda slot waktu',
-    badgeClass: 'bg-[#FEF3C7] text-[#92400E] border-[#D97706]/35',
+    badgeClass: 'bg-orange-50 text-[#C2410C] border-orange-200',
   },
   RANTAI_DINGIN: {
     label: 'Batas aman produk beku',
@@ -148,15 +148,15 @@ export const LABEL_KODE_TIDAK_DIGABUNG: Record<string, LabelInfo> = {
   },
   KAPASITAS: {
     label: 'Kapasitas motor penuh',
-    badgeClass: 'bg-[#FEF3C7] text-[#92400E] border-[#D97706]/35',
+    badgeClass: 'bg-orange-50 text-[#C2410C] border-orange-200',
   },
   MAKS_STOP: {
     label: 'Batas jumlah titik antar',
-    badgeClass: 'bg-[#FEF3C7] text-[#92400E] border-[#D97706]/35',
+    badgeClass: 'bg-orange-50 text-[#C2410C] border-orange-200',
   },
   TUNDA_TERLALU_LAMA: {
     label: 'Penundaan terlalu lama',
-    badgeClass: 'bg-[#FEF3C7] text-[#92400E] border-[#D97706]/35',
+    badgeClass: 'bg-orange-50 text-[#C2410C] border-orange-200',
   },
 };
 

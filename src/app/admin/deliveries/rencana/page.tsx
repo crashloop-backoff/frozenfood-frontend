@@ -1076,7 +1076,7 @@ function AdminRencanaOtomatisContent() {
                   ? 'Sedang menyusun rencana perjalanan otomatis'
                   : undefined
               }
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-60 text-white text-sm font-extrabold shadow-sm shadow-[#4737FF]/25 transition-all cursor-pointer disabled:cursor-not-allowed"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-60 text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all cursor-pointer disabled:cursor-not-allowed"
             >
               <Sparkles
                 className={`w-4 h-4 ${rencanaMutation.isPending ? 'animate-pulse' : ''}`}
@@ -1312,14 +1312,14 @@ function AdminRencanaOtomatisContent() {
               <div
                 className={`ff-card p-4 sm:p-5 ${
                   perluPerhatianCount > 0
-                    ? 'bg-[#FEF3C7]/60 border-[#D97706]/35'
+                    ? 'bg-orange-50/80 border-orange-200'
                     : 'bg-white'
                 }`}
               >
                 <p
                   className={`text-xs font-semibold ${
                     perluPerhatianCount > 0
-                      ? 'text-[#92400E]'
+                      ? 'text-[#C2410C]'
                       : 'text-[#4B5068]'
                   }`}
                 >
@@ -1328,7 +1328,7 @@ function AdminRencanaOtomatisContent() {
                 <p
                   className={`font-heading text-2xl font-extrabold mt-1 tabular-nums ${
                     perluPerhatianCount > 0
-                      ? 'text-[#92400E]'
+                      ? 'text-[#C2410C]'
                       : activeSummary
                         ? 'text-[#0F5132]'
                         : 'text-[#171725]'
@@ -1443,13 +1443,13 @@ function AdminRencanaOtomatisContent() {
         {allWarnings.length > 0 && (
           <div
             role="status"
-            className="mb-6 rounded-2xl border border-[#D97706]/40 bg-[#FEF3C7]/70 p-4 sm:p-5 space-y-2"
+            className="mb-6 rounded-2xl border border-orange-200 bg-orange-50/80 p-4 sm:p-5 space-y-2"
           >
-            <p className="text-sm font-extrabold text-[#92400E] flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-[#B45309]" />
+            <p className="text-sm font-extrabold text-[#9A3412] flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-[#F75C03]" />
               <span>Catatan &amp; Peringatan ({allWarnings.length})</span>
             </p>
-            <ul className="list-disc list-inside text-sm text-[#78350F] space-y-1">
+            <ul className="list-disc list-inside text-sm text-[#9A3412] space-y-1">
               {allWarnings.map((warn, idx) => (
                 <li key={idx}>{warn}</li>
               ))}
@@ -1527,7 +1527,7 @@ function AdminRencanaOtomatisContent() {
             <button
               type="button"
               onClick={() => refetch()}
-              className="px-4 py-2.5 rounded-xl bg-[#4737FF] text-white text-sm font-bold cursor-pointer"
+              className="px-4 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
             >
               Coba Lagi
             </button>
@@ -1556,7 +1556,7 @@ function AdminRencanaOtomatisContent() {
                     <button
                       type="button"
                       onClick={() => setStatusTab('AKTIF')}
-                      className="px-4 py-2.5 rounded-xl bg-[#4737FF] text-white text-sm font-bold cursor-pointer"
+                      className="px-4 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
                     >
                       Buka Tab Aktif
                     </button>
@@ -1590,7 +1590,7 @@ function AdminRencanaOtomatisContent() {
                     {statusTab === 'BERJALAN' ? (
                       <Link
                         href="/admin/deliveries/kurir"
-                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-extrabold shadow-sm"
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 transition-all"
                       >
                         <Navigation className="w-4 h-4" />
                         <span>Buka Mode Kurir (HP)</span>
@@ -1600,7 +1600,7 @@ function AdminRencanaOtomatisContent() {
                         type="button"
                         onClick={handleBuatRencana}
                         disabled={rencanaMutation.isPending}
-                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-60 text-white text-sm font-extrabold shadow-sm shadow-[#4737FF]/25 transition-all cursor-pointer disabled:cursor-not-allowed"
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-60 text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer disabled:cursor-not-allowed"
                       >
                         <Sparkles className="w-4 h-4" />
                         <span>Buat Rencana Otomatis</span>
@@ -1706,7 +1706,7 @@ function AdminRencanaOtomatisContent() {
                               aria-expanded={isAlasanOpen}
                               aria-controls={alasanPanelId}
                               onClick={() => toggleAlasanPanel(trip.idTrip)}
-                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold border border-[#D97706]/40 bg-[#FEF3C7] text-[#92400E] hover:bg-[#FDE68A]/80 transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold border border-orange-200 bg-orange-50 text-[#C2410C] hover:bg-orange-100 transition-colors cursor-pointer"
                             >
                               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                               <span>Mengapa tidak digabung?</span>
@@ -1813,10 +1813,10 @@ function AdminRencanaOtomatisContent() {
                         id={alasanPanelId}
                         role="region"
                         aria-label="Alasan trip tidak digabung"
-                        className="mx-4 sm:mx-5 mb-4 rounded-2xl border border-[#D97706]/35 bg-[#FEF3C7]/60 p-4 space-y-2.5"
+                        className="mx-4 sm:mx-5 mb-4 rounded-2xl border border-orange-200 bg-orange-50/80 p-4 space-y-2.5"
                       >
-                        <p className="text-xs font-extrabold text-[#92400E] flex items-center gap-1.5">
-                          <AlertTriangle className="w-4 h-4 shrink-0 text-[#B45309]" />
+                        <p className="text-xs font-extrabold text-[#9A3412] flex items-center gap-1.5">
+                          <AlertTriangle className="w-4 h-4 shrink-0 text-[#F75C03]" />
                           <span>
                             Alasan perjalanan ini tidak digabung dengan
                             perjalanan berdekatan ({alasanTidakDigabung.length})
@@ -1833,7 +1833,7 @@ function AdminRencanaOtomatisContent() {
                             return (
                               <li
                                 key={`${item.idTripA}-${item.idTripB}-${item.kode}-${idx}`}
-                                className="rounded-xl bg-white/90 border border-[#D97706]/20 px-3.5 py-2.5 text-sm text-[#171725] space-y-1"
+                                className="rounded-xl bg-white/90 border border-orange-200 px-3.5 py-2.5 text-sm text-[#171725] space-y-1"
                               >
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span
@@ -2119,7 +2119,7 @@ function AdminRencanaOtomatisContent() {
                     ? 'Sedang menghitung hasil simulasi'
                     : undefined
                 }
-                className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-60 text-white text-sm font-extrabold shadow-2xs transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0"
+                className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-60 text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer disabled:cursor-not-allowed shrink-0"
               >
                 <Sparkles
                   className={`w-4 h-4 ${simulasiMutation.isPending ? 'animate-pulse' : ''}`}
@@ -2210,7 +2210,7 @@ function AdminRencanaOtomatisContent() {
               </div>
             )}
 
-            <p className="text-sm text-[#4B5068] bg-[#FEF3C7]/60 border border-[#D97706]/30 rounded-xl px-4 py-3 leading-relaxed">
+            <p className="text-sm text-[#4B5068] bg-orange-50/80 border border-orange-200 rounded-xl px-4 py-3 leading-relaxed">
               <strong>Catatan paparan:</strong> Batas rantai dingin yang lebih
               longgar dapat menurunkan jumlah perjalanan dan total jarak, tetapi
               menaikkan waktu paparan paket di luar freezer. Pastikan kemasan

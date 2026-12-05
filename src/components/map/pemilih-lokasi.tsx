@@ -114,11 +114,11 @@ export function PemilihLokasi({
       {geoError && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-2xl border border-[#D97706]/40 bg-[#FEF3C7]/75 p-3.5 text-sm text-[#78350F] leading-relaxed"
+          className="flex items-start gap-2.5 rounded-2xl border border-orange-200 bg-orange-50/80 p-3.5 text-sm text-[#9A3412] leading-relaxed"
         >
-          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-[#B45309]" />
+          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-[#F75C03]" />
           <div>
-            <p className="font-bold text-[#92400E]">
+            <p className="font-bold text-[#9A3412]">
               Lokasi otomatis belum aktif
             </p>
             <p className="mt-0.5">{geoError}</p>

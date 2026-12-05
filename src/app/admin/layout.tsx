@@ -54,7 +54,7 @@ function AdminShellContent({ children }: { children: React.ReactNode }) {
           </div>
           <Link
             href="/login"
-            className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold transition-colors"
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 transition-all"
           >
             <LogIn className="w-4 h-4" />
             <span>Masuk Sekarang</span>
@@ -84,7 +84,7 @@ function AdminShellContent({ children }: { children: React.ReactNode }) {
           <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
             <Link
               href="/"
-              className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold transition-colors"
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 transition-all"
             >
               <Store className="w-4 h-4" />
               <span>Kembali ke Toko</span>
