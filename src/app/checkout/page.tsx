@@ -9,6 +9,7 @@ import React, {
   useSyncExternalStore,
 } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import axios from 'axios';
 import { FieldErrors, useForm, useWatch } from 'react-hook-form';
@@ -40,12 +41,17 @@ import { api } from '@/lib/axios';
 import { getPelaksanaInfo } from '@/lib/label-pengiriman';
 import { saveCachedOrderSession } from '@/lib/session';
 import {
+  evaluateCartItemPricing,
   formatEstimasiTiba,
   formatRupiah,
   getErrorMessage,
 } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth-store';
-import { useCartStore } from '@/store/cart-store';
+import {
+  CartItem,
+  isCartItemAvailable,
+  useCartStore,
+} from '@/store/cart-store';
 import { useDeliverySlots } from '@/hooks/use-delivery-planning';
 import {
   CreateDeliveryRequest,
@@ -57,13 +63,25 @@ import {
 } from '@/types/api';
 import ShopSidebar from '@/components/shop/sidebar';
 import { LencanaSumberRute } from '@/components/admin/lencana-sumber-rute';
-import { PemilihLokasi } from '@/components/map/pemilih-lokasi';
 import {
   CheckoutStepId,
   CheckoutStepper,
   CheckoutStepperItem,
 } from '@/components/checkout/checkout-stepper';
 import { CheckoutSummary } from '@/components/checkout/checkout-summary';
+
+const PemilihLokasi = dynamic(
+  () =>
+    import('@/components/map/pemilih-lokasi').then((mod) => mod.PemilihLokasi),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[340px] sm:h-[400px] w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] animate-pulse flex items-center justify-center text-sm font-semibold text-[#5F6479]">
+        Memuat peta pemilih lokasi...
+      </div>
+    ),
+  }
+);
 
 // Contoh lokasi cepat (tetap memakai 4 koordinat referensi untuk kemudahan memilih/uji)
 const QUICK_LOCATIONS = [
@@ -337,13 +355,22 @@ export default function CheckoutPage() {
     () => false
   );
   const isAdminAccount = mounted && user?.tipeAkun === 'ADMIN';
-  const {
-    items,
-    getSubtotal,
-    getOriginalSubtotal,
-    getTotalSaved,
-    clearCart,
-  } = useCartStore();
+  const items = useCartStore((state) => state.items);
+  const removeItems = useCartStore((state) => state.removeItems);
+
+  // Hanya item keranjang yang tercentang (selected === true) & tersedia stoknya yang masuk alur checkout
+  const checkedItems = useMemo(
+    () =>
+      mounted
+        ? items.filter((item) => item.selected && isCartItemAvailable(item))
+        : [],
+    [mounted, items]
+  );
+
+  const [submittedItemsSnapshot, setSubmittedItemsSnapshot] = useState<
+    CartItem[] | null
+  >(null);
+  const submittedProductIdsRef = useRef<string[]>([]);
 
   // Langkah aktif pada alur 4 bagian
   const [activeStep, setActiveStep] = useState<CheckoutStepId>(1);
@@ -418,10 +445,26 @@ export default function CheckoutPage() {
       customSlotDate !== tomorrowYmd
   );
 
-  // Perhitungan harga tetap memakai fungsi yang sudah ada (tidak diubah)
-  const subtotal = getSubtotal(user?.tipeAkun);
-  const originalSubtotal = getOriginalSubtotal();
-  const totalSaved = getTotalSaved(user?.tipeAkun);
+  const summaryItems = submittedItemsSnapshot ?? checkedItems;
+
+  // Perhitungan harga hanya untuk item yang tercentang memakai fungsi pricing yang sudah ada
+  const { subtotal, originalSubtotal, totalSaved } = useMemo(() => {
+    return summaryItems.reduce(
+      (acc, item) => {
+        const safeQty = Number.isNaN(item.qty) || item.qty < 1 ? 1 : item.qty;
+        const pricing = evaluateCartItemPricing(
+          item.product,
+          safeQty,
+          user?.tipeAkun
+        );
+        acc.subtotal += pricing.finalSubtotal;
+        acc.originalSubtotal += pricing.originalSubtotal;
+        acc.totalSaved += pricing.savedAmount;
+        return acc;
+      },
+      { subtotal: 0, originalSubtotal: 0, totalSaved: 0 }
+    );
+  }, [summaryItems, user?.tipeAkun]);
 
   const {
     control,
@@ -463,9 +506,9 @@ export default function CheckoutPage() {
       return;
     }
 
-    if (items.length === 0) {
+    if (checkedItems.length === 0) {
       setEstimate(null);
-      setEstimateError('Keranjang belanja Anda kosong.');
+      setEstimateError('Belum ada produk yang dipilih untuk checkout.');
       return;
     }
 
@@ -482,7 +525,7 @@ export default function CheckoutPage() {
       const payload = {
         latitudeTujuan: lat,
         longitudeTujuan: lng,
-        items: items.map((item) => ({
+        items: checkedItems.map((item) => ({
           idProduk: item.product.idProduk,
           quantity: Number.isNaN(item.qty) || item.qty < 1 ? 1 : item.qty,
         })),
@@ -917,7 +960,18 @@ export default function CheckoutPage() {
 
     try {
       if (!activeOrder) {
-        const mappedItems = items.map((i) => ({
+        if (checkedItems.length === 0) {
+          setSubmitError(
+            'Belum ada produk yang dipilih untuk checkout. Silakan pilih produk di halaman keranjang terlebih dahulu.'
+          );
+          return;
+        }
+
+        submittedProductIdsRef.current = checkedItems.map(
+          (i) => i.product.idProduk
+        );
+
+        const mappedItems = checkedItems.map((i) => ({
           idProduk: i.product.idProduk,
           quantity: Number.isNaN(i.qty) || i.qty < 1 ? 1 : i.qty,
         }));
@@ -962,6 +1016,11 @@ export default function CheckoutPage() {
       activeOrder = syncedOrder;
       setPendingOrder(syncedOrder);
 
+      const checkedProductIds =
+        submittedProductIdsRef.current.length > 0
+          ? submittedProductIdsRef.current
+          : checkedItems.map((i) => i.product.idProduk);
+
       const isThirdPartyPending =
         deliveryData.pelaksana === 'PIHAK_KETIGA' ||
         deliveryData.statusDelivery === 'MENUNGGU_KONFIRMASI_ADMIN';
@@ -973,10 +1032,11 @@ export default function CheckoutPage() {
           payment: null,
         });
 
+        setSubmittedItemsSnapshot(checkedItems);
         setInfoNotice(
           'Menunggu konfirmasi ongkir dari admin. Anda dapat membayar setelah dikonfirmasi'
         );
-        clearCart();
+        removeItems(checkedProductIds);
         setTimeout(() => {
           router.push(`/orders/${activeOrder!.idOrder}`);
         }, 1200);
@@ -994,7 +1054,8 @@ export default function CheckoutPage() {
         payment: paymentData,
       });
 
-      clearCart();
+      setSubmittedItemsSnapshot(checkedItems);
+      removeItems(checkedProductIds);
       router.push(`/orders/${activeOrder.idOrder}?pay=1`);
     } catch (error) {
       setSubmitError(
@@ -1118,11 +1179,11 @@ export default function CheckoutPage() {
       <main className="lezzat-main pb-32 xl:pb-10">
         <div className="mb-4">
           <Link
-            href="/"
+            href="/cart"
             className="min-h-[44px] inline-flex items-center gap-2 text-sm font-bold text-[#4B5068] hover:text-[#4737FF] transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Kembali ke Katalog</span>
+            <span>Kembali ke Keranjang</span>
           </Link>
         </div>
 
@@ -1141,7 +1202,13 @@ export default function CheckoutPage() {
           </p>
         </div>
 
-        {isAdminAccount ? (
+        {!mounted ? (
+          <div className="ff-card bg-white p-8 max-w-lg mx-auto my-8 space-y-4 animate-pulse">
+            <div className="h-12 w-12 rounded-2xl bg-[#E6E8F0] mx-auto" />
+            <div className="h-5 w-48 rounded-lg bg-[#E6E8F0] mx-auto" />
+            <div className="h-4 w-64 rounded-lg bg-[#F1F3F8] mx-auto" />
+          </div>
+        ) : isAdminAccount ? (
           <div
             role="status"
             className="ff-card bg-white p-8 text-center max-w-lg mx-auto my-8 space-y-4 border border-[#F59E0B]/40"
@@ -1177,25 +1244,39 @@ export default function CheckoutPage() {
               </Link>
             </div>
           </div>
-        ) : items.length === 0 && !pendingOrder && !infoNotice ? (
+        ) : checkedItems.length === 0 && !pendingOrder && !infoNotice ? (
           <div className="ff-card bg-white p-8 text-center max-w-lg mx-auto my-8 space-y-4">
             <ShoppingBag className="w-12 h-12 text-[#ACA5FF] mx-auto" />
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <h2 className="font-heading text-xl font-extrabold text-[#171725]">
-                Keranjang Belanja Kosong
+                {items.length === 0
+                  ? 'Keranjang Belanja Kosong'
+                  : 'Belum Ada Produk yang Dipilih'}
               </h2>
-              <p className="text-sm text-[#4B5068]">
-                Tambahkan produk frozen food pilihan Anda terlebih dahulu
-                sebelum melanjutkan ke checkout.
+              <p className="text-sm text-[#4B5068] leading-relaxed">
+                {items.length === 0
+                  ? 'Tambahkan produk frozen food pilihan Anda terlebih dahulu di keranjang sebelum melanjutkan ke checkout.'
+                  : 'Belum ada produk yang tercentang untuk checkout. Silakan kembali ke keranjang dan pilih minimal 1 produk.'}
               </p>
             </div>
-            <Link
-              href="/"
-              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-sm font-bold shadow-sm shadow-[#C2410C]/25 transition-all"
-            >
-              <span>Mulai Belanja</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+              <Link
+                href="/cart"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-sm font-bold shadow-sm shadow-[#C2410C]/25 transition-all"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Kembali ke Keranjang</span>
+              </Link>
+              {items.length === 0 && (
+                <Link
+                  href="/"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-[#E6E8F0] bg-white hover:bg-[#F8FAFF] text-[#171725] text-sm font-bold transition-colors"
+                >
+                  <span>Lihat Katalog</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              )}
+            </div>
           </div>
         ) : (
           <form
@@ -2252,7 +2333,7 @@ export default function CheckoutPage() {
 
               {/* Kolom Kanan (Desktop Sticky) + Bottom Bar Expandable (Mobile) */}
               <CheckoutSummary
-                items={items}
+                items={summaryItems}
                 tipeAkun={user?.tipeAkun}
                 subtotal={subtotal}
                 originalSubtotal={originalSubtotal}

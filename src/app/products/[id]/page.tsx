@@ -7,6 +7,7 @@ import React, {
   Suspense,
   useSyncExternalStore,
 } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
@@ -40,8 +41,9 @@ import {
   hasExplicitStock,
 } from '@/lib/utils';
 import { ProductCatalogResponse } from '@/types/api';
-import { useCartStore } from '@/store/cart-store';
+import { isCartItemAvailable, useCartStore } from '@/store/cart-store';
 import { useAuthStore } from '@/store/auth-store';
+import { useBodyScrollLock } from '@/hooks/use-body-scroll-lock';
 import ShopSidebar from '@/components/shop/sidebar';
 import ShopFooter from '@/components/shop/footer';
 import ProductCard, {
@@ -290,14 +292,10 @@ function ProductDetailContent() {
 
 function ProductDetailInner({ productId }: { productId: string }) {
   const user = useAuthStore((state) => state.user);
-  const {
-    items: cartItems,
-    addItem,
-    updateQty,
-    removeItem,
-    getTotalItems,
-    getSubtotal,
-  } = useCartStore();
+  const cartItems = useCartStore((state) => state.items);
+  const addItem = useCartStore((state) => state.addItem);
+  const updateQuantity = useCartStore((state) => state.updateQuantity);
+  const removeItem = useCartStore((state) => state.removeItem);
 
   const mounted = useSyncExternalStore(
     emptySubscribe,
@@ -312,6 +310,8 @@ function ProductDetailInner({ productId }: { productId: string }) {
   const [isSummaryExpanded, setIsSummaryExpanded] = useState(false);
   const [selectedTabKey, setActiveTabKey] =
     useState<ParsedDescriptionSection['key']>('deskripsi');
+
+  useBodyScrollLock(isCartDrawerOpen);
 
   // Tutup lightbox atau drawer dengan tombol Escape
   useEffect(() => {
@@ -501,9 +501,32 @@ function ProductDetailInner({ productId }: { productId: string }) {
     triggerAddedToast(product.namaProduk);
   };
 
-  const totalCartItems = mounted ? getTotalItems() : 0;
-  const cartSubtotal = mounted ? getSubtotal(user?.tipeAkun) : 0;
-  const displayCartItems = mounted ? cartItems : [];
+  const displayCartItems = useMemo(
+    () => (mounted ? cartItems : []),
+    [mounted, cartItems]
+  );
+
+  const { cartProductCount, totalCartQty, cartSubtotal } = useMemo(() => {
+    let totalQty = 0;
+    let totalAmount = 0;
+    for (const item of displayCartItems) {
+      const safeItemQty =
+        Number.isNaN(item.qty) || item.qty < 1 ? 1 : Math.floor(item.qty);
+      totalQty += safeItemQty;
+      if (item.selected && isCartItemAvailable(item)) {
+        totalAmount += evaluateCartItemPricing(
+          item.product,
+          safeItemQty,
+          user?.tipeAkun
+        ).finalSubtotal;
+      }
+    }
+    return {
+      cartProductCount: displayCartItems.length,
+      totalCartQty: totalQty,
+      cartSubtotal: totalAmount,
+    };
+  }, [displayCartItems, user?.tipeAkun]);
 
   const hasValidVolume = Boolean(product?.volume && Number(product.volume) > 0);
   const currentPricing = product
@@ -561,14 +584,20 @@ function ProductDetailInner({ productId }: { productId: string }) {
             <button
               type="button"
               onClick={() => setIsCartDrawerOpen(true)}
-              aria-label={`Buka keranjang belanja (${totalCartItems} item)`}
+              aria-label={
+                cartProductCount > 0
+                  ? `Buka keranjang belanja (${cartProductCount} produk)`
+                  : 'Buka keranjang belanja'
+              }
               className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-sm font-semibold shadow-2xs transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
             >
               <ShoppingBag className="w-4 h-4" />
               <span>Keranjang</span>
-              <span className="px-2 py-0.5 rounded-md bg-white text-[#C2410C] text-xs font-bold tabular-nums">
-                {totalCartItems}
-              </span>
+              {cartProductCount > 0 && (
+                <span className="px-2 py-0.5 rounded-md bg-white text-[#C2410C] text-xs font-bold tabular-nums">
+                  {cartProductCount}
+                </span>
+              )}
             </button>
           </div>
 
@@ -1310,43 +1339,50 @@ function ProductDetailInner({ productId }: { productId: string }) {
       )}
 
       {/* Drawer Keranjang (Menggantikan Panel Keranjang Permanen) */}
-      {isCartDrawerOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Keranjang Belanja Anda"
-          className="fixed inset-0 z-50 flex justify-end bg-slate-900/35 backdrop-blur-xs"
-        >
+      {mounted &&
+        isCartDrawerOpen &&
+        createPortal(
           <div
-            onClick={() => setIsCartDrawerOpen(false)}
-            className="flex-1"
-          />
-          <aside className="w-full max-w-sm bg-white h-dvh shadow-xl border-l border-[#E6E8F0] p-5 flex flex-col justify-between">
-            <div className="flex-1 overflow-y-auto pr-1">
-              <div className="flex items-center justify-between pb-4 mb-4 border-b border-[#E6E8F0]">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-[#4737FF]/10 text-[#4737FF] flex items-center justify-center">
-                    <ShoppingBag className="w-4 h-4" />
+            role="dialog"
+            aria-modal="true"
+            aria-label="Keranjang Belanja Anda"
+            className="fixed inset-0 z-[999] !m-0 flex justify-end overflow-hidden"
+          >
+            <div
+              aria-hidden="true"
+              onClick={() => setIsCartDrawerOpen(false)}
+              className="fixed inset-0 bg-slate-950/40 backdrop-blur-[2px] transition-opacity"
+            />
+            <aside
+              onClick={(e) => e.stopPropagation()}
+              className="relative z-10 w-full max-w-sm bg-white h-full shadow-xl border-l border-[#E6E8F0] p-5 flex flex-col justify-between"
+            >
+              <div className="flex-1 overflow-y-auto pr-1">
+                <div className="flex items-center justify-between pb-4 mb-4 border-b border-[#E6E8F0]">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-[#4737FF]/10 text-[#4737FF] flex items-center justify-center">
+                      <ShoppingBag className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h2 className="font-heading text-sm font-extrabold text-[#171725]">
+                        Keranjang Anda
+                      </h2>
+                      <p className="text-xs text-[#5F6479] tabular-nums">
+                        {numberFormatterId.format(cartProductCount)} produk (
+                        {numberFormatterId.format(totalCartQty)} pcs)
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h2 className="font-heading text-sm font-extrabold text-[#171725]">
-                      Keranjang Anda
-                    </h2>
-                    <p className="text-xs text-[#5F6479] tabular-nums">
-                      {numberFormatterId.format(totalCartItems)} item dipilih
-                    </p>
-                  </div>
-                </div>
 
-                <button
-                  type="button"
-                  onClick={() => setIsCartDrawerOpen(false)}
-                  aria-label="Tutup keranjang"
-                  className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl text-[#4B5068] hover:text-[#171725] hover:bg-slate-100 flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsCartDrawerOpen(false)}
+                    aria-label="Tutup keranjang"
+                    className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl text-[#4B5068] hover:text-[#171725] hover:bg-slate-100 flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
 
               {displayCartItems.length === 0 ? (
                 <div className="py-12 text-center space-y-2">
@@ -1362,12 +1398,18 @@ function ProductDetailInner({ productId }: { productId: string }) {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {displayCartItems.map(({ product: itemProd, qty: itemQty }) => {
+                  {displayCartItems.map((cartItem) => {
+                    const { product: itemProd, qty: itemQty } = cartItem;
                     const safeItemQty =
-                      Number.isNaN(itemQty) || itemQty < 1 ? 1 : itemQty;
-                    const maxItemStock = Math.max(
-                      getProductStock(itemProd),
-                      safeItemQty
+                      Number.isNaN(itemQty) || itemQty < 1
+                        ? 1
+                        : Math.floor(itemQty);
+                    const itemStock = getProductStock(itemProd);
+                    const itemAvailable = isCartItemAvailable(cartItem);
+                    const itemPricing = evaluateCartItemPricing(
+                      itemProd,
+                      safeItemQty,
+                      user?.tipeAkun
                     );
                     const thumbUrl = resolveProductImageUrl(itemProd.gambar);
 
@@ -1404,18 +1446,33 @@ function ProductDetailInner({ productId }: { productId: string }) {
                             </button>
                           </div>
 
-                          <p className="text-xs font-extrabold text-[#4737FF] mt-0.5 mb-2 tabular-nums">
-                            {formatRupiah(itemProd.hargaEceran)}
-                          </p>
+                          {itemPricing.hasDiscount ? (
+                            <div className="flex items-baseline gap-1.5 mt-0.5 mb-2 tabular-nums">
+                              <span className="text-xs text-[#5F6479] line-through">
+                                {formatRupiah(itemPricing.originalUnitPrice)}
+                              </span>
+                              <span className="text-xs font-extrabold text-[#C2410C]">
+                                {formatRupiah(itemPricing.effectiveUnitPrice)}
+                              </span>
+                            </div>
+                          ) : (
+                            <p className="text-xs font-extrabold text-[#4737FF] mt-0.5 mb-2 tabular-nums">
+                              {formatRupiah(itemPricing.originalUnitPrice)}
+                            </p>
+                          )}
 
                           <div className="inline-flex items-center rounded-xl bg-white border border-[#E6E8F0]">
                             <button
                               type="button"
+                              disabled={!itemAvailable || safeItemQty <= 1}
                               onClick={() =>
-                                updateQty(itemProd.idProduk, safeItemQty - 1)
+                                updateQuantity(
+                                  itemProd.idProduk,
+                                  safeItemQty - 1
+                                )
                               }
                               aria-label="Kurangi jumlah"
-                              className="w-10 h-10 sm:w-8 sm:h-8 rounded-l-xl flex items-center justify-center text-[#4B5068] hover:text-[#4737FF] hover:bg-slate-50 cursor-pointer"
+                              className="w-10 h-10 sm:w-8 sm:h-8 rounded-l-xl flex items-center justify-center text-[#4B5068] hover:text-[#4737FF] hover:bg-slate-50 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
                             >
                               <Minus className="w-3.5 h-3.5" />
                             </button>
@@ -1424,12 +1481,17 @@ function ProductDetailInner({ productId }: { productId: string }) {
                             </span>
                             <button
                               type="button"
-                              disabled={safeItemQty >= maxItemStock}
+                              disabled={
+                                !itemAvailable || safeItemQty >= itemStock
+                              }
                               onClick={() =>
-                                updateQty(itemProd.idProduk, safeItemQty + 1)
+                                updateQuantity(
+                                  itemProd.idProduk,
+                                  safeItemQty + 1
+                                )
                               }
                               aria-label="Tambah jumlah"
-                              className="w-10 h-10 sm:w-8 sm:h-8 rounded-r-xl flex items-center justify-center text-[#4B5068] hover:text-[#4737FF] hover:bg-slate-50 disabled:opacity-30 cursor-pointer"
+                              className="w-10 h-10 sm:w-8 sm:h-8 rounded-r-xl flex items-center justify-center text-[#4B5068] hover:text-[#4737FF] hover:bg-slate-50 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
                             >
                               <Plus className="w-3.5 h-3.5" />
                             </button>
@@ -1459,7 +1521,7 @@ function ProductDetailInner({ productId }: { productId: string }) {
               </div>
 
               <Link
-                href={displayCartItems.length > 0 ? '/checkout' : '#'}
+                href={displayCartItems.length > 0 ? '/cart' : '#'}
                 aria-disabled={displayCartItems.length === 0}
                 onClick={() => setIsCartDrawerOpen(false)}
                 className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl py-3 px-4 text-sm font-bold transition-colors ${
@@ -1468,13 +1530,14 @@ function ProductDetailInner({ productId }: { productId: string }) {
                     : 'bg-slate-100 text-[#5F6479] pointer-events-none'
                 }`}
               >
-                <span>Lanjut ke Checkout</span>
+                <span>Lihat Keranjang</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
-            </div>
-          </aside>
-        </div>
-      )}
+              </div>
+            </aside>
+          </div>,
+          document.body
+        )}
 
       {/* Lightbox Sederhana untuk Zoom Gambar */}
       {isLightboxOpen && activeImageUrl && product && (

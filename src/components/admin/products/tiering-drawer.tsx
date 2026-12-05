@@ -1,12 +1,15 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertCircle, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/axios';
 import { formatRupiah, getErrorMessage } from '@/lib/utils';
+import { useClientMounted } from '@/hooks/use-client-mounted';
+import { useBodyScrollLock } from '@/hooks/use-body-scroll-lock';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import type { AdminProductResponse, TieringPriceItem } from '@/types/api';
 
@@ -98,10 +101,11 @@ export function TieringDrawer({
     });
   }, [productId, productHargaEceran, reset]);
 
+  const isClientMounted = useClientMounted();
+  useBodyScrollLock(open);
+
   useEffect(() => {
     if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
@@ -115,7 +119,6 @@ export function TieringDrawer({
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [open, isSubmitting, isDeletingTier, deleteTierTarget, onClose]);
@@ -178,33 +181,45 @@ export function TieringDrawer({
     }
   };
 
+  if (!isClientMounted) return null;
+
   return (
     <>
-      <div
-        role="dialog"
-        aria-modal={open}
-        aria-hidden={!open}
-        inert={!open}
-        aria-labelledby="tiering-drawer-title"
-        onClick={() => {
-          if (!isSubmitting && !isDeletingTier) onClose();
-        }}
-        className={`fixed inset-0 z-50 bg-[#101018]/45 backdrop-blur-[1px] flex justify-end transition-opacity duration-300 ease-in-out ${
-          open
-            ? 'opacity-100 pointer-events-auto'
-            : 'opacity-0 pointer-events-none'
-        }`}
-      >
-        <form
-          onSubmit={handleSubmit(onSubmitAddTier)}
-          noValidate
-          onClick={(e) => e.stopPropagation()}
-          className={`bg-white w-full max-w-xl h-full shadow-2xl flex flex-col justify-between overflow-hidden transform transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
-            open ? 'translate-x-0' : 'translate-x-full'
+      {createPortal(
+        <div
+          role="dialog"
+          aria-modal={open}
+          aria-hidden={!open}
+          inert={!open}
+          aria-labelledby="tiering-drawer-title"
+          className={`fixed inset-0 z-[999] !m-0 h-dvh w-screen overflow-hidden flex justify-end transition-[opacity,visibility] duration-300 ease-in-out ${
+            open
+              ? 'visible opacity-100 pointer-events-auto'
+              : 'invisible opacity-0 pointer-events-none'
           }`}
         >
-          {/* Sticky Header Drawer */}
-          <div className="p-5 sm:p-6 border-b border-[#E6E8F0] flex items-start justify-between gap-3 shrink-0">
+          {/* Backdrop penuh dari sudut atas hingga sudut bawah layar */}
+          <div
+            aria-hidden="true"
+            onClick={() => {
+              if (!isSubmitting && !isDeletingTier) onClose();
+            }}
+            className={`fixed inset-0 bg-slate-950/40 backdrop-blur-[2px] transition-opacity duration-300 ease-in-out ${
+              open ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+
+          {/* Panel Drawer Kanan */}
+          <form
+            onSubmit={handleSubmit(onSubmitAddTier)}
+            noValidate
+            onClick={(e) => e.stopPropagation()}
+            className={`relative z-10 flex h-full w-full max-w-xl flex-col bg-white shadow-2xl overflow-hidden transform transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+              open ? 'translate-x-0' : 'translate-x-full'
+            }`}
+          >
+            {/* Sticky Header Drawer */}
+            <div className="shrink-0 p-5 sm:p-6 border-b border-[#E6E8F0] bg-white flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h2
                 id="tiering-drawer-title"
@@ -378,28 +393,30 @@ export function TieringDrawer({
             </div>
           )}
 
-          {/* Sticky Footer Drawer */}
-          <div className="p-5 sm:p-6 border-t border-[#E6E8F0] bg-[#F8FAFF] flex justify-end gap-3 shrink-0">
-            <button
-              type="button"
-              disabled={isSubmitting || isDeletingTier}
-              onClick={onClose}
-              className="min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold cursor-pointer border border-[#E6E8F0] bg-white text-[#4B5068] hover:bg-slate-100 hover:text-[#171725] transition-colors disabled:opacity-50"
-            >
-              Tutup
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting || isDeletingTier}
-              className="min-h-[42px] px-5 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-colors"
-            >
-              {isSubmitting ? 'Menyimpan...' : '+ Tambah Aturan Grosir'}
-            </button>
-          </div>
-        </form>
-      </div>
+            {/* Sticky Footer Drawer */}
+            <div className="shrink-0 border-t border-[#E6E8F0] bg-white p-5 sm:p-6 flex justify-end gap-3">
+              <button
+                type="button"
+                disabled={isSubmitting || isDeletingTier}
+                onClick={onClose}
+                className="min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold cursor-pointer border border-[#E6E8F0] bg-white text-[#4B5068] hover:bg-slate-100 hover:text-[#171725] transition-colors disabled:opacity-50"
+              >
+                Tutup
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting || isDeletingTier}
+                className="min-h-[42px] px-5 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-colors"
+              >
+                {isSubmitting ? 'Menyimpan...' : '+ Tambah Aturan Grosir'}
+              </button>
+            </div>
+          </form>
+        </div>,
+        document.body
+      )}
 
-      {/* ConfirmDialog (z-[60]) untuk Hapus Aturan Harga Grosir */}
+      {/* ConfirmDialog (z-[1000]) untuk Hapus Aturan Harga Grosir */}
       <ConfirmDialog
         open={Boolean(deleteTierTarget)}
         title="Hapus aturan harga grosir?"

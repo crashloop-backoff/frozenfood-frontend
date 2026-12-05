@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useSyncExternalStore } from 'react';
+import React, { useMemo, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import {
   Minus,
@@ -10,7 +10,7 @@ import {
   ArrowRight,
   Trash2,
 } from 'lucide-react';
-import { useCartStore } from '@/store/cart-store';
+import { isCartItemAvailable, useCartStore } from '@/store/cart-store';
 import { useAuthStore } from '@/store/auth-store';
 import {
   evaluateCartItemPricing,
@@ -22,15 +22,9 @@ import { resolveProductImageUrl } from '@/components/shop/product-card';
 const emptySubscribe = () => () => {};
 
 export default function CartPanel() {
-  const {
-    items,
-    updateQty,
-    removeItem,
-    getTotalItems,
-    getSubtotal,
-    getOriginalSubtotal,
-    getTotalSaved,
-  } = useCartStore();
+  const items = useCartStore((state) => state.items);
+  const updateQuantity = useCartStore((state) => state.updateQuantity);
+  const removeItem = useCartStore((state) => state.removeItem);
   const user = useAuthStore((state) => state.user);
 
   const mounted = useSyncExternalStore(
@@ -39,11 +33,36 @@ export default function CartPanel() {
     () => false
   );
 
-  const displayItems = mounted ? items : [];
-  const totalItems = mounted ? getTotalItems() : 0;
-  const subtotal = mounted ? getSubtotal(user?.tipeAkun) : 0;
-  const originalSubtotal = mounted ? getOriginalSubtotal() : 0;
-  const totalSaved = mounted ? getTotalSaved(user?.tipeAkun) : 0;
+  const displayItems = useMemo(() => (mounted ? items : []), [mounted, items]);
+  const { totalItems, subtotal, originalSubtotal, totalSaved } = useMemo(() => {
+    let totalQty = 0;
+    let finalTotal = 0;
+    let origTotal = 0;
+    let savedTotal = 0;
+
+    for (const item of displayItems) {
+      const safeQty =
+        Number.isNaN(item.qty) || item.qty < 1 ? 1 : Math.floor(item.qty);
+      totalQty += safeQty;
+      if (item.selected && isCartItemAvailable(item)) {
+        const pricing = evaluateCartItemPricing(
+          item.product,
+          safeQty,
+          user?.tipeAkun
+        );
+        finalTotal += pricing.finalSubtotal;
+        origTotal += pricing.originalSubtotal;
+        savedTotal += pricing.savedAmount;
+      }
+    }
+
+    return {
+      totalItems: totalQty,
+      subtotal: finalTotal,
+      originalSubtotal: origTotal,
+      totalSaved: savedTotal,
+    };
+  }, [displayItems, user?.tipeAkun]);
 
   return (
     <aside className="lezzat-cart hidden xl:flex xl:flex-col xl:w-[310px] shrink-0 bg-white border-l border-[#E6E8F0] p-5 h-dvh sticky top-0 justify-between">
@@ -80,9 +99,12 @@ export default function CartPanel() {
         ) : (
           /* Daftar Item di Keranjang */
           <div className="space-y-3.5">
-            {displayItems.map(({ product, qty }) => {
-              const safeQty = Number.isNaN(qty) || qty < 1 ? 1 : qty;
-              const maxStock = Math.max(getProductStock(product), safeQty);
+            {displayItems.map((cartItem) => {
+              const { product, qty } = cartItem;
+              const safeQty =
+                Number.isNaN(qty) || qty < 1 ? 1 : Math.floor(qty);
+              const stock = getProductStock(product);
+              const available = isCartItemAvailable(cartItem);
               const pricing = evaluateCartItemPricing(
                 product,
                 safeQty,
@@ -149,9 +171,12 @@ export default function CartPanel() {
                     <div className="inline-flex items-center gap-1 rounded-xl bg-white border border-[#E6E8F0] px-1 py-0.5">
                       <button
                         type="button"
-                        onClick={() => updateQty(product.idProduk, safeQty - 1)}
+                        disabled={!available || safeQty <= 1}
+                        onClick={() =>
+                          updateQuantity(product.idProduk, safeQty - 1)
+                        }
                         aria-label="Kurangi jumlah"
-                        className="w-7 h-7 rounded-lg flex items-center justify-center text-[#4B5068] hover:text-[#4737FF] hover:bg-slate-50 cursor-pointer"
+                        className="w-7 h-7 rounded-lg flex items-center justify-center text-[#4B5068] hover:text-[#4737FF] hover:bg-slate-50 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
                       >
                         <Minus className="w-3.5 h-3.5" />
                       </button>
@@ -160,10 +185,12 @@ export default function CartPanel() {
                       </span>
                       <button
                         type="button"
-                        disabled={safeQty >= maxStock}
-                        onClick={() => updateQty(product.idProduk, safeQty + 1)}
+                        disabled={!available || safeQty >= stock}
+                        onClick={() =>
+                          updateQuantity(product.idProduk, safeQty + 1)
+                        }
                         aria-label="Tambah jumlah"
-                        className="w-7 h-7 rounded-lg flex items-center justify-center text-[#4B5068] hover:text-[#4737FF] hover:bg-slate-50 disabled:opacity-30 cursor-pointer"
+                        className="w-7 h-7 rounded-lg flex items-center justify-center text-[#4B5068] hover:text-[#4737FF] hover:bg-slate-50 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
                       >
                         <Plus className="w-3.5 h-3.5" />
                       </button>
@@ -210,7 +237,7 @@ export default function CartPanel() {
         </div>
 
         <Link
-          href={displayItems.length > 0 ? '/checkout' : '#'}
+          href={displayItems.length > 0 ? '/cart' : '#'}
           aria-disabled={displayItems.length === 0}
           className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl py-3 px-5 text-sm font-bold transition-all ${
             displayItems.length > 0
@@ -218,7 +245,7 @@ export default function CartPanel() {
               : 'bg-[#F1F3F8] text-[#5F6479] pointer-events-none'
           }`}
         >
-          <span>Checkout Sekarang</span>
+          <span>Lihat Keranjang</span>
           <ArrowRight className="w-4 h-4" />
         </Link>
 

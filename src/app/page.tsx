@@ -165,9 +165,8 @@ function HomePageContent() {
   const searchParams = useSearchParams();
   const urlCategoryParam = searchParams.get('kategori')?.trim() || null;
   const user = useAuthStore((state) => state.user);
-  const items = useCartStore((state) => state.items);
   const addItem = useCartStore((state) => state.addItem);
-  const getTotalItems = useCartStore((state) => state.getTotalItems);
+  const rawCartProductCount = useCartStore((state) => state.items.length);
 
   const mounted = useSyncExternalStore(
     emptySubscribe,
@@ -367,8 +366,7 @@ function HomePageContent() {
     setTimeout(() => setAddedDealId(null), 1300);
   };
 
-  const totalCartItems = mounted ? getTotalItems() : 0;
-  void items;
+  const cartProductCount = mounted ? rawCartProductCount : 0;
 
   return (
     <div className="lezzat-shell">
@@ -415,14 +413,21 @@ function HomePageContent() {
               )}
 
               <Link
-                href="/checkout"
+                href="/cart"
+                aria-label={
+                  cartProductCount > 0
+                    ? `Keranjang belanja (${cartProductCount} produk)`
+                    : 'Keranjang belanja'
+                }
                 className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-2xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
               >
                 <ShoppingBag className="w-4 h-4" />
                 <span>Keranjang</span>
-                <span className="px-2 py-0.5 rounded-md bg-white text-[#C2410C] text-xs font-bold tabular-nums">
-                  {totalCartItems}
-                </span>
+                {cartProductCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-md bg-white text-[#C2410C] text-xs font-bold tabular-nums">
+                    {cartProductCount}
+                  </span>
+                )}
               </Link>
             </div>
           </div>

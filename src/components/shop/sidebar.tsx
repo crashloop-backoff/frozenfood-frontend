@@ -53,8 +53,7 @@ function ShopSidebarContent() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
-  const items = useCartStore((state) => state.items);
-  const getTotalItems = useCartStore((state) => state.getTotalItems);
+  const rawCartProductCount = useCartStore((state) => state.items.length);
   const setChatMode = useChatStore((state) => state.setMode);
 
   const mounted = useSyncExternalStore(
@@ -110,8 +109,7 @@ function ShopSidebarContent() {
     });
   };
 
-  const totalCartItems = mounted ? getTotalItems() : 0;
-  void items;
+  const cartProductCount = mounted ? rawCartProductCount : 0;
 
   const handleLogout = () => {
     performCleanLogout(queryClient);
@@ -130,11 +128,11 @@ function ShopSidebarContent() {
       active: pathname === '/' || pathname.startsWith('/products'),
     },
     {
-      label: 'Keranjang & Checkout',
-      href: '/checkout',
+      label: 'Keranjang',
+      href: '/cart',
       icon: ShoppingBag,
-      active: pathname.startsWith('/checkout'),
-      badge: totalCartItems > 0 ? String(totalCartItems) : undefined,
+      active: pathname.startsWith('/cart') || pathname.startsWith('/checkout'),
+      badge: cartProductCount > 0 ? String(cartProductCount) : undefined,
     },
     {
       label: 'Pesanan Saya',
@@ -174,13 +172,19 @@ function ShopSidebarContent() {
 
         <div className="flex items-center gap-2 shrink-0">
           <Link
-            href="/checkout"
+            href="/cart"
             onClick={() => setIsMobileOpen(false)}
-            aria-label={`Keranjang belanja (${totalCartItems} item)`}
+            aria-label={
+              cartProductCount > 0
+                ? `Keranjang belanja (${cartProductCount} produk)`
+                : 'Keranjang belanja'
+            }
             className="relative min-w-[44px] min-h-[44px] px-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white inline-flex items-center justify-center gap-1.5 text-xs font-bold shadow-2xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
           >
             <ShoppingBag className="w-4 h-4 shrink-0" />
-            <span className="tabular-nums">{totalCartItems}</span>
+            {cartProductCount > 0 && (
+              <span className="tabular-nums">{cartProductCount}</span>
+            )}
           </Link>
 
           <button

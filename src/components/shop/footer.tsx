@@ -105,10 +105,10 @@ export default function ShopFooter() {
             </li>
             <li>
               <Link
-                href="/checkout"
+                href="/cart"
                 className="hover:text-[#4737FF] transition-colors inline-block"
               >
-                Keranjang &amp; Estimasi Ongkir
+                Keranjang Belanja
               </Link>
             </li>
             <li>

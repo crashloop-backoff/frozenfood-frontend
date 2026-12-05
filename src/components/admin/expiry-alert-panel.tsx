@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -14,6 +15,8 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/axios';
 import { getErrorMessage } from '@/lib/utils';
+import { useClientMounted } from '@/hooks/use-client-mounted';
+import { useBodyScrollLock } from '@/hooks/use-body-scroll-lock';
 import { ExpiryAlertResponse } from '@/types/api';
 
 export type ExpiryAlertItem = ExpiryAlertResponse;
@@ -236,10 +239,11 @@ export default function ExpiryAlertPanel({
     refetchInterval: isControlled ? false : 30000,
   });
 
+  const isClientMounted = useClientMounted();
+  useBodyScrollLock(drawerOpen);
+
   useEffect(() => {
     if (!drawerOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -248,7 +252,6 @@ export default function ExpiryAlertPanel({
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [drawerOpen]);
@@ -616,18 +619,24 @@ export default function ExpiryAlertPanel({
           )}
 
         {/* Panel Samping Daftar Lengkap FEFO (dapat di-scroll secara mandiri) */}
-        {drawerOpen && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="fefo-drawer-title"
-            className="fixed inset-0 z-50 flex justify-end bg-[#101018]/60 backdrop-blur-xs"
-            onClick={() => setDrawerOpen(false)}
-          >
+        {isClientMounted &&
+          drawerOpen &&
+          createPortal(
             <div
-              className="w-full max-w-xl bg-white h-full shadow-2xl flex flex-col border-l border-[#E6E8F0]"
-              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="fefo-drawer-title"
+              className="fixed inset-0 z-[999] !m-0 h-dvh w-screen overflow-hidden flex justify-end"
             >
+              <div
+                aria-hidden="true"
+                onClick={() => setDrawerOpen(false)}
+                className="fixed inset-0 bg-slate-950/40 backdrop-blur-[2px] transition-opacity"
+              />
+              <div
+                className="relative z-10 flex h-full w-full max-w-xl flex-col bg-white shadow-2xl border-l border-[#E6E8F0]"
+                onClick={(e) => e.stopPropagation()}
+              >
               <div className="shrink-0 p-4 sm:p-5 border-b border-[#E6E8F0] flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3">
                   <div
@@ -739,7 +748,8 @@ export default function ExpiryAlertPanel({
                   )}
               </div>
             </div>
-          </div>
+          </div>,
+          document.body
         )}
       </div>
     );

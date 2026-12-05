@@ -518,8 +518,9 @@ function AdminProductsContent() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Page Header */}
+    <>
+      <div className="space-y-6">
+        {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-extrabold tracking-[0.14em] text-[#4737FF] uppercase">
@@ -1746,8 +1747,9 @@ function AdminProductsContent() {
           }
         />
       )}
+      </div>
 
-      {/* Slide-over Drawers */}
+      {/* Slide-over Drawers & Dialogs (dirender di luar container space-y-6 via React Portal) */}
       <ProductFormDrawer
         open={isProductDrawerOpen}
         editingProduct={editingProduct}
@@ -1840,7 +1842,7 @@ function AdminProductsContent() {
       />
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
-    </div>
+    </>
   );
 }
 
