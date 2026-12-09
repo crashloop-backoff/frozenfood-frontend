@@ -168,7 +168,7 @@ export function PriceBlock({
   const finalPriceSizeClass =
     size === 'sm'
       ? 'text-base font-bold'
-      : 'text-base @[220px]:text-lg font-bold';
+      : 'text-base md:@[220px]:text-lg font-bold';
 
   const alignClass =
     align === 'right' ? 'items-end justify-end' : 'items-start justify-start';
@@ -176,7 +176,7 @@ export function PriceBlock({
   return (
     <div
       className={cn(
-        'w-full flex flex-col gap-1',
+        'w-full flex flex-col gap-0.5 md:gap-1',
         align === 'right' && 'items-end',
         className
       )}
@@ -184,14 +184,14 @@ export function PriceBlock({
       {hasPromo && promo.originalPrice !== null ? (
         <div
           className={cn(
-            'w-full flex flex-wrap items-center gap-1.5 min-h-[20px]',
+            'w-full flex flex-wrap items-center gap-1.5 min-h-0 md:min-h-[20px]',
             align === 'right' && 'justify-end'
           )}
         >
-          <span className="text-xs @[220px]:text-[13px] leading-tight text-[#5F6479] line-through font-medium tabular-nums">
+          <span className="text-[11px] md:text-xs md:@[220px]:text-[13px] leading-tight text-[#5F6479] line-through font-medium tabular-nums">
             {formatRupiah(promo.originalPrice)}
           </span>
-          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-orange-50 text-[#C2410C] border border-orange-200/80 text-xs font-semibold leading-none tabular-nums">
+          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-orange-50 text-[#C2410C] border border-orange-200/80 text-[11px] md:text-xs font-semibold leading-none tabular-nums">
             -{promo.discountPercent}%
           </span>
         </div>

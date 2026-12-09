@@ -13,6 +13,7 @@ import {
 import { api } from '@/lib/axios';
 import { ProductCatalogResponse } from '@/types/api';
 import {
+  cn,
   formatRupiah,
   getProductStock,
   hasExplicitStock,
@@ -31,6 +32,7 @@ export interface ProductCardProps {
   product: ProductCatalogResponse;
   promoPercent?: number;
   onAddedToCart?: (product: ProductCatalogResponse) => void;
+  className?: string;
 }
 
 const LOW_STOCK_THRESHOLD = 20;
@@ -127,6 +129,7 @@ export default function ProductCard({
   product,
   promoPercent,
   onAddedToCart,
+  className,
 }: ProductCardProps) {
   const addItem = useCartStore((state) => state.addItem);
   const user = useAuthStore((state) => state.user);
@@ -209,7 +212,12 @@ export default function ProductCard({
   };
 
   return (
-    <article className="relative min-w-0 @container group rounded-2xl border border-[#E6E8F0] hover:border-indigo-200 bg-white shadow-xs hover:shadow-md motion-safe:hover:-translate-y-0.5 transition-all duration-200 motion-reduce:transition-none motion-reduce:transform-none flex flex-col overflow-hidden focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#4737FF]">
+    <article
+      className={cn(
+        'relative min-w-0 @container group rounded-2xl border border-[#E6E8F0] hover:border-indigo-200 bg-white shadow-xs hover:shadow-md motion-safe:hover:-translate-y-0.5 transition-all duration-200 motion-reduce:transition-none motion-reduce:transform-none flex flex-col overflow-hidden focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#4737FF]',
+        className
+      )}
+    >
       {/* Foto Produk 4:3 */}
       <div className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden shrink-0">
         {showImage && imageUrl ? (
@@ -255,17 +263,17 @@ export default function ProductCard({
       </div>
 
       {/* Konten Kartu */}
-      <div className="p-3 md:p-3.5 md:@[220px]:p-4 flex-1 flex flex-col justify-between gap-2 md:gap-3 w-full">
-        <div className="flex-1 flex flex-col gap-1.5 md:gap-2 w-full">
+      <div className="pt-2 px-2.5 pb-2.5 md:p-3.5 md:@[220px]:p-4 flex-1 flex flex-col justify-between gap-1.5 md:gap-3 w-full">
+        <div className="flex-1 flex flex-col gap-1 md:gap-2 w-full">
           {categoryLabel && (
             <div>
-              <span className="inline-block px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200/70 text-[#3730A3] text-xs font-semibold truncate max-w-full">
+              <span className="inline-block px-2 md:px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200/70 text-[#3730A3] text-[11px] md:text-xs leading-tight font-semibold truncate max-w-full">
                 {categoryLabel}
               </span>
             </div>
           )}
 
-          <h3 className="w-full font-heading text-[13px] md:text-[14px] md:@[220px]:text-[15px] font-semibold text-[#171725] group-hover:text-[#4737FF] transition-colors line-clamp-2 min-h-0 md:min-h-[2.55rem] leading-[1.3] md:leading-[1.35]">
+          <h3 className="w-full font-heading text-[13px] md:text-[14px] md:@[220px]:text-[15px] font-semibold text-[#171725] group-hover:text-[#4737FF] transition-colors line-clamp-2 min-h-0 md:min-h-[2.55rem] leading-[1.25] md:leading-[1.35]">
             <Link
               href={`/products/${product.idProduk}`}
               className="focus:outline-none after:content-[''] after:absolute after:inset-0"
@@ -274,7 +282,7 @@ export default function ProductCard({
             </Link>
           </h3>
 
-          <div className="max-md:mt-auto space-y-1 md:space-y-2 w-full">
+          <div className="max-md:mt-auto space-y-0.5 md:space-y-2 w-full">
             <PriceBlock
               product={product}
               promoPercent={promoPercent}
@@ -283,14 +291,14 @@ export default function ProductCard({
             />
 
             {showLowStockLine && (
-              <p className="text-xs font-semibold text-[#C2410C] tabular-nums">
+              <p className="text-[11px] md:text-xs leading-tight font-semibold text-[#C2410C] tabular-nums">
                 Sisa {stock} pack
               </p>
             )}
 
             {lowestTier && (
-              <p className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50/80 border border-indigo-200/70 text-[#3730A3] text-xs font-semibold tabular-nums max-w-full">
-                <Layers className="w-3.5 h-3.5 shrink-0" />
+              <p className="inline-flex items-center gap-1 md:gap-1.5 md:px-2.5 md:py-1 md:rounded-lg md:bg-indigo-50/80 md:border md:border-indigo-200/70 text-[#3730A3] text-[11px] md:text-xs leading-tight font-semibold tabular-nums max-w-full">
+                <Layers className="hidden md:inline-block w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">
                   Mulai {formatRupiah(lowestTier.hargaPerUnit)} untuk ≥{' '}
                   {lowestTier.minQty} pcs
@@ -301,7 +309,7 @@ export default function ProductCard({
         </div>
 
         {/* Dua Tombol di atas stretched-link */}
-        <div className="relative z-10 pt-2 md:pt-2.5 border-t border-[#E6E8F0] w-full flex items-center gap-1.5 md:@[220px]:gap-2 mt-auto">
+        <div className="relative z-10 pt-1.5 md:pt-2.5 border-t border-[#E6E8F0] w-full flex items-center gap-1.5 md:@[220px]:gap-2 mt-auto">
           <button
             type="button"
             disabled={isOutOfStock}
