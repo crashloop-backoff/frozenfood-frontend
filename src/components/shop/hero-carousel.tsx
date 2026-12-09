@@ -20,11 +20,8 @@ import {
 } from 'lucide-react';
 import { BRAND_NAME } from '@/lib/brand';
 import { ProductCatalogResponse } from '@/types/api';
-import { formatRupiah } from '@/lib/utils';
-import {
-  extractProductPromo,
-  resolveProductImageUrl,
-} from '@/components/shop/product-card';
+import PriceBlock from '@/components/shop/price-block';
+import { resolveProductImageUrl } from '@/components/shop/product-card';
 
 interface HeroCarouselProps {
   featuredProducts?: ProductCatalogResponse[];
@@ -167,15 +164,9 @@ export default function HeroCarousel({
                 : null;
               const showProductImg =
                 Boolean(resolvedImg) && !failedImages[resolvedImg as string];
-              const promoInfo = matchedProduct
-                ? extractProductPromo(matchedProduct)
-                : null;
               const displayTitle = matchedProduct?.namaProduk || null;
               const displayCategory =
                 matchedProduct?.kategori?.trim() || 'Pilihan Toko';
-              const displayPrice = promoInfo
-                ? formatRupiah(promoInfo.effectivePrice)
-                : null;
 
               const primaryCtaClass = slide.ctaIsPurchase
                 ? 'min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#D04500] hover:bg-[#B83D00] text-white text-sm font-semibold shadow-sm shadow-[#D04500]/25 active:scale-[0.98] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white'
@@ -282,10 +273,10 @@ export default function HeroCarousel({
                           <span>-18°C Segar</span>
                         </div>
 
-                        {matchedProduct && displayTitle && displayPrice && (
+                        {matchedProduct && displayTitle && (
                           <Link
                             href={`/products/${matchedProduct.idProduk}`}
-                            className="absolute bottom-2 left-2 right-2 bg-white/95 hover:bg-white backdrop-blur-xs rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs shadow-xs transition-colors"
+                            className="absolute bottom-2 left-2 right-2 bg-white/95 hover:bg-white backdrop-blur-xs rounded-xl px-3 py-2 flex items-center justify-between gap-2.5 text-xs shadow-xs transition-colors"
                           >
                             <div className="min-w-0 pr-1">
                               <span className="text-xs text-[#3730A3] font-bold block leading-tight truncate">
@@ -295,9 +286,12 @@ export default function HeroCarousel({
                                 {displayTitle}
                               </p>
                             </div>
-                            <span className="px-2.5 py-1 rounded-lg bg-[#1E1B6E] text-white text-xs font-bold shadow-sm shrink-0 tabular-nums">
-                              {displayPrice}
-                            </span>
+                            <PriceBlock
+                              product={matchedProduct}
+                              size="sm"
+                              align="right"
+                              className="w-auto shrink-0"
+                            />
                           </Link>
                         )}
                       </div>

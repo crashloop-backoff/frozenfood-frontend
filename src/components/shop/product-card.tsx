@@ -299,7 +299,7 @@ export default function ProductCard({
         </div>
 
         {/* Dua Tombol di atas stretched-link */}
-        <div className="relative z-10 pt-2.5 border-t border-[#E6E8F0] w-full flex items-center gap-2 mt-auto">
+        <div className="relative z-10 pt-2.5 border-t border-[#E6E8F0] w-full flex items-center gap-1.5 @[220px]:gap-2 mt-auto">
           <button
             type="button"
             disabled={isOutOfStock}
@@ -309,7 +309,7 @@ export default function ProductCard({
                 ? `${product.namaProduk} stok habis`
                 : `Tambah ${product.namaProduk} ke keranjang`
             }
-            className={`flex-1 min-w-0 h-10 @[220px]:h-11 px-2.5 @[220px]:px-3 rounded-xl text-xs @[210px]:text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
+            className={`flex-1 min-w-0 h-10 @[220px]:h-11 px-2 @[220px]:px-2.5 rounded-xl text-xs @[265px]:text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1 @[220px]:gap-1.5 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
               isOutOfStock
                 ? 'bg-slate-100 text-[#5F6479] cursor-not-allowed'
                 : added
@@ -326,7 +326,7 @@ export default function ProductCard({
               </>
             ) : (
               <>
-                <ShoppingBag className="hidden @[210px]:inline-block w-4 h-4 shrink-0" />
+                <ShoppingBag className="hidden @[210px]:inline-block w-3.5 h-3.5 @[265px]:w-4 @[265px]:h-4 shrink-0" />
                 <span>+ Keranjang</span>
               </>
             )}
@@ -337,10 +337,10 @@ export default function ProductCard({
             onClick={handleAskProduct}
             title={`Tanya admin tentang ${product.namaProduk}`}
             aria-label="Tanya admin tentang produk ini"
-            className="h-10 w-10 @[220px]:h-11 @[220px]:w-11 @[230px]:w-auto @[230px]:px-3 rounded-xl bg-white border border-[#4737FF]/35 text-[#3730A3] hover:border-[#4737FF] hover:bg-indigo-50/60 text-xs @[230px]:text-sm font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+            className="h-10 w-10 @[220px]:h-11 @[228px]:w-auto @[228px]:px-2.5 @[265px]:px-3 rounded-xl bg-white border border-[#4737FF]/35 text-[#3730A3] hover:border-[#4737FF] hover:bg-indigo-50/60 text-xs @[265px]:text-sm font-semibold inline-flex items-center justify-center gap-1 @[228px]:gap-1.5 shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
           >
             <MessageCircleQuestion className="w-4 h-4 shrink-0" />
-            <span className="hidden @[230px]:inline">Tanya</span>
+            <span className="hidden @[228px]:inline">Tanya</span>
           </button>
         </div>
       </div>

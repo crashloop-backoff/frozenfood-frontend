@@ -1,6 +1,6 @@
 import React from 'react';
 import { ProductCatalogResponse } from '@/types/api';
-import { formatRupiah } from '@/lib/utils';
+import { cn, formatRupiah } from '@/lib/utils';
 
 export interface ProductPromoInfo {
   isClearance: boolean;
@@ -142,6 +142,7 @@ export interface PriceBlockProps {
   isOutOfStock?: boolean;
   reservePromoSpace?: boolean;
   size?: 'sm' | 'md';
+  align?: 'left' | 'right';
   className?: string;
 }
 
@@ -155,7 +156,8 @@ export function PriceBlock({
   isOutOfStock = false,
   reservePromoSpace = false,
   size = 'md',
-  className = '',
+  align = 'left',
+  className,
 }: PriceBlockProps) {
   const promo = extractProductPromo(product, promoPercent);
   const hasPromo =
@@ -168,10 +170,24 @@ export function PriceBlock({
       ? 'text-base font-bold'
       : 'text-base @[220px]:text-lg font-bold';
 
+  const alignClass =
+    align === 'right' ? 'items-end justify-end' : 'items-start justify-start';
+
   return (
-    <div className={`w-full flex flex-col gap-1 ${className}`}>
+    <div
+      className={cn(
+        'w-full flex flex-col gap-1',
+        align === 'right' && 'items-end',
+        className
+      )}
+    >
       {hasPromo && promo.originalPrice !== null ? (
-        <div className="w-full flex flex-wrap items-center gap-1.5 min-h-[20px]">
+        <div
+          className={cn(
+            'w-full flex flex-wrap items-center gap-1.5 min-h-[20px]',
+            align === 'right' && 'justify-end'
+          )}
+        >
           <span className="text-xs @[220px]:text-[13px] leading-tight text-[#5F6479] line-through font-medium tabular-nums">
             {formatRupiah(promo.originalPrice)}
           </span>
@@ -183,7 +199,12 @@ export function PriceBlock({
         <div className="w-full min-h-[20px]" aria-hidden="true" />
       ) : null}
 
-      <div className="w-full flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+      <div
+        className={cn(
+          'w-full flex flex-wrap gap-x-2 gap-y-0.5',
+          alignClass
+        )}
+      >
         <span
           className={`${finalPriceSizeClass} tabular-nums leading-tight ${
             isOutOfStock ? 'text-[#5F6479]' : 'text-[#171725] tracking-tight'

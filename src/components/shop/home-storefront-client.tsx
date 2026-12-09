@@ -3,7 +3,6 @@
 import React, {
   useState,
   useMemo,
-  useEffect,
   useRef,
   useSyncExternalStore,
 } from 'react';
@@ -24,7 +23,6 @@ import {
   FileText,
   ArrowRight,
   Sparkles,
-  Tag,
   Utensils,
   Fish,
   Beef,
@@ -40,6 +38,7 @@ import { ProductCatalogResponse } from '@/types/api';
 import { formatRupiah, getErrorMessage, getProductStock } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth-store';
 import { useCartStore } from '@/store/cart-store';
+import PriceBlock from '@/components/shop/price-block';
 import ProductCard, {
   extractProductPromo,
   formatProductExpDate,
@@ -170,24 +169,13 @@ export default function HomeStorefrontClient({
   const [searchQuery, setSearchQuery] = useState('');
   const [onlyAvailable, setOnlyAvailable] = useState<boolean>(false);
   const [addedDealId, setAddedDealId] = useState<string | null>(null);
-  const [isDealsHoverPaused, setIsDealsHoverPaused] = useState(false);
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const syncPreference = () => setPrefersReducedMotion(mq.matches);
-    syncPreference();
-    mq.addEventListener('change', syncPreference);
-    return () => mq.removeEventListener('change', syncPreference);
-  }, []);
 
   const dealsSliderRef = useRef<HTMLDivElement>(null);
 
   const scrollDealsSlider = (direction: 'left' | 'right') => {
     const slider = dealsSliderRef.current;
     if (!slider) return;
-    const step = 362;
+    const step = Math.max(280, Math.round(slider.clientWidth * 0.85));
     if (direction === 'right') {
       const isAtEnd =
         slider.scrollLeft + slider.clientWidth >= slider.scrollWidth - 24;
@@ -298,6 +286,8 @@ export default function HomeStorefrontClient({
       return {
         product,
         isRealClearance: promo.isClearance && promo.discountPercent > 0,
+        totalStock,
+        stokClearance: promo.stokClearance,
         displayStock,
         nearestExpDate: promo.nearestExpDate,
         daysLeft,
@@ -314,33 +304,28 @@ export default function HomeStorefrontClient({
   const fefoUrgencyMeta = useMemo(() => {
     if (fefoDealProducts.length === 0) {
       return {
-        totalStock: 0,
-        minStock: 0,
-        nearestDays: null as number | null,
+        nearestExpFormatted: null as string | null,
         minDiscountPct: 0,
         maxDiscountPct: 0,
-        isCritical: false,
       };
     }
 
-    let totalStock = 0;
-    let minStock = Infinity;
-    let nearestDays: number | null = null;
+    let earliestExpStr: string | null = null;
+    let earliestExpMs: number | null = null;
     let minDiscountPct = Infinity;
     let maxDiscountPct = 0;
 
     for (const item of fefoDealProducts) {
-      const stock = Number.isFinite(item.displayStock)
-        ? Math.max(0, item.displayStock)
-        : 0;
-      totalStock += stock;
-      if (stock < minStock) minStock = stock;
-
-      if (typeof item.daysLeft === 'number' && Number.isFinite(item.daysLeft)) {
-        nearestDays =
-          nearestDays === null
-            ? item.daysLeft
-            : Math.min(nearestDays, item.daysLeft);
+      if (item.nearestExpDate) {
+        const parsedMs = Date.parse(`${item.nearestExpDate}T00:00:00Z`);
+        if (!Number.isNaN(parsedMs)) {
+          if (earliestExpMs === null || parsedMs < earliestExpMs) {
+            earliestExpMs = parsedMs;
+            earliestExpStr = item.nearestExpDate;
+          }
+        } else if (!earliestExpStr) {
+          earliestExpStr = item.nearestExpDate;
+        }
       }
 
       if (item.discountPct > 0) {
@@ -349,41 +334,16 @@ export default function HomeStorefrontClient({
       }
     }
 
-    const safeMinStock = minStock === Infinity ? 0 : minStock;
-    const safeMinDiscount = minDiscountPct === Infinity ? 0 : minDiscountPct;
-    const isCritical =
-      (nearestDays !== null && nearestDays <= 7) ||
-      safeMinStock <= 6 ||
-      totalStock <= 20;
+    const nearestExpFormatted = earliestExpStr
+      ? formatProductExpDate(earliestExpStr)?.formatted ?? null
+      : null;
 
     return {
-      totalStock,
-      minStock: safeMinStock,
-      nearestDays,
-      minDiscountPct: safeMinDiscount,
+      nearestExpFormatted,
+      minDiscountPct: minDiscountPct === Infinity ? 0 : minDiscountPct,
       maxDiscountPct,
-      isCritical,
     };
   }, [fefoDealProducts]);
-
-  const isDealsSliderPaused = isDealsHoverPaused || prefersReducedMotion;
-
-  useEffect(() => {
-    if (isDealsSliderPaused || fefoDealProducts.length <= 1) return;
-    const timer = setInterval(() => {
-      const slider = dealsSliderRef.current;
-      if (!slider) return;
-      const isAtEnd =
-        slider.scrollLeft + slider.clientWidth >= slider.scrollWidth - 24;
-      if (isAtEnd) {
-        slider.scrollTo({ left: 0, behavior: 'smooth' });
-      } else {
-        slider.scrollBy({ left: 362, behavior: 'smooth' });
-      }
-    }, 3600);
-
-    return () => clearInterval(timer);
-  }, [isDealsSliderPaused, fefoDealProducts.length]);
 
   const filteredProducts = useMemo(() => {
     return activeProducts.filter((product) => {
@@ -406,9 +366,25 @@ export default function HomeStorefrontClient({
     });
   }, [activeProducts, selectedCategory, searchQuery, onlyAvailable]);
 
-  const handleQuickAddDeal = (product: ProductCatalogResponse) => {
+  const handleQuickAddDeal = (
+    product: ProductCatalogResponse,
+    discountedPrice: number,
+    discountPct: number
+  ) => {
     if (getProductStock(product) <= 0) return;
-    addItem(product, 1);
+    const itemToAdd =
+      discountPct > 0 &&
+      !product.hargaClearance &&
+      !product.hargaSetelahDiskon
+        ? {
+            ...product,
+            isClearance: true,
+            hargaClearance: discountedPrice,
+            hargaSetelahDiskon: discountedPrice,
+            diskonPersen: discountPct,
+          }
+        : product;
+    addItem(itemToAdd, 1);
     setAddedDealId(product.idProduk);
     setTimeout(() => setAddedDealId(null), 1300);
   };
@@ -584,83 +560,50 @@ export default function HomeStorefrontClient({
         </section>
       )}
 
-      {/* 2. PROMO HEMAT & STOK TERBATAS */}
+      {/* 2. PROMO HEMAT PILIHAN (Latar lebih ringan dari hero) */}
       {fefoDealProducts.length > 0 && (
         <section
           id="fefo-deals"
-          onMouseEnter={() => setIsDealsHoverPaused(true)}
-          onMouseLeave={() => setIsDealsHoverPaused(false)}
-          className="rounded-2xl border border-indigo-200/30 bg-[linear-gradient(115deg,#1E1B4B_0%,#3127B5_55%,#5B21B6_100%)] shadow-xs text-white p-4 sm:p-5 space-y-4"
+          className="rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-indigo-50 via-white to-orange-50 shadow-xs text-[#171725] p-4 sm:p-5 space-y-4"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-white/20">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-indigo-200/60">
             <div className="space-y-1.5 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#D04500] text-white text-xs font-bold shadow-xs">
-                  <Flame className="w-3.5 h-3.5 shrink-0 text-white fill-white" />
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#D04500] text-white text-xs font-bold shadow-2xs">
+                  <Flame className="w-3.5 h-3.5 shrink-0 text-white" />
                   <span>{hasRealPromo ? 'Promo Hemat' : 'Stok Terbatas'}</span>
                 </span>
-                <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#141236]/75 border border-white/20 text-xs font-medium text-white">
-                  <Snowflake className="w-3.5 h-3.5 text-white shrink-0" />
-                  <span>Kualitas beku -18°C terjamin</span>
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="font-heading font-extrabold tracking-tight text-xl sm:text-2xl leading-tight text-white">
-                  {hasRealPromo
-                    ? 'Promo Hemat Pilihan'
-                    : 'Stok Terbatas — Pilihan Siap Kirim'}
-                </h2>
                 {hasRealPromo && fefoUrgencyMeta.maxDiscountPct > 0 && (
-                  <span className="inline-flex items-center rounded-md bg-[#D04500] px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-white shadow-xs tabular-nums">
+                  <span className="inline-flex items-center rounded-full bg-orange-100 border border-orange-300/80 px-2.5 py-0.5 text-xs font-bold text-[#9A3412] tabular-nums">
                     {fefoUrgencyMeta.minDiscountPct ===
                     fefoUrgencyMeta.maxDiscountPct
-                      ? `Diskon ${fefoUrgencyMeta.maxDiscountPct}%`
-                      : `Diskon ${fefoUrgencyMeta.minDiscountPct}%–${fefoUrgencyMeta.maxDiscountPct}%`}
+                      ? `Hemat ${fefoUrgencyMeta.maxDiscountPct}%`
+                      : `Hemat ${fefoUrgencyMeta.minDiscountPct}%–${fefoUrgencyMeta.maxDiscountPct}%`}
                   </span>
                 )}
               </div>
 
-              <div>
-                <span
-                  className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold tabular-nums ${
-                    fefoUrgencyMeta.isCritical
-                      ? 'border-orange-300/50 bg-[#141236]/80 text-orange-100'
-                      : 'border-white/25 bg-[#141236]/70 text-indigo-50'
-                  }`}
-                >
-                  <span
-                    className={`inline-flex rounded-full h-2 w-2 shrink-0 ${
-                      fefoUrgencyMeta.isCritical
-                        ? 'bg-[#FF7A2F]'
-                        : 'bg-emerald-300'
-                    }`}
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {fefoUrgencyMeta.isCritical
-                      ? `Stok menipis • Sisa ${fefoUrgencyMeta.totalStock} pack${
-                          fefoUrgencyMeta.nearestDays !== null &&
-                          fefoUrgencyMeta.nearestDays >= 0
-                            ? ` • Kedaluwarsa terdekat ${fefoUrgencyMeta.nearestDays} hari`
-                            : ''
-                        }`
-                      : `Tersedia ${fefoUrgencyMeta.totalStock} pack siap kirim`}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="font-heading font-bold tracking-tight text-xl sm:text-2xl leading-tight text-[#171725]">
+                  {hasRealPromo
+                    ? 'Promo Hemat Pilihan'
+                    : 'Stok Terbatas Pilihan'}
+                </h2>
+                {fefoUrgencyMeta.nearestExpFormatted && (
+                  <span className="inline-flex items-center rounded-full border border-indigo-200/80 bg-white px-3 py-1 text-xs font-semibold text-[#3730A3] tabular-nums">
+                    Batch FEFO • Exp terdekat:{' '}
+                    {fefoUrgencyMeta.nearestExpFormatted}
                   </span>
-                </span>
+                )}
               </div>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              <span className="text-xs font-semibold text-white mr-1 hidden md:inline tabular-nums">
-                {fefoDealProducts.length}{' '}
-                {hasRealPromo ? 'produk promo' : 'produk pilihan'}
-              </span>
               <button
                 type="button"
                 onClick={() => scrollDealsSlider('left')}
                 aria-label="Geser produk promo ke kiri"
-                className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-[#141236]/60 hover:bg-[#141236]/85 border border-white/25 flex items-center justify-center text-white transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
+                className="w-10 h-10 rounded-xl bg-white hover:bg-indigo-50 border border-indigo-200/80 flex items-center justify-center text-[#3730A3] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -668,7 +611,7 @@ export default function HomeStorefrontClient({
                 type="button"
                 onClick={() => scrollDealsSlider('right')}
                 aria-label="Geser produk promo ke kanan"
-                className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-[#141236]/60 hover:bg-[#141236]/85 border border-white/25 flex items-center justify-center text-white transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
+                className="w-10 h-10 rounded-xl bg-white hover:bg-indigo-50 border border-indigo-200/80 flex items-center justify-center text-[#3730A3] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -677,11 +620,13 @@ export default function HomeStorefrontClient({
 
           <div
             ref={dealsSliderRef}
-            className="flex items-stretch gap-3.5 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-0.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+            className="flex items-stretch gap-3.5 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
           >
             {fefoDealProducts.map(
               ({
                 product,
+                totalStock,
+                stokClearance,
                 displayStock,
                 nearestExpDate,
                 daysLeft,
@@ -697,15 +642,23 @@ export default function HomeStorefrontClient({
                   daysLeft
                 );
                 const dealCategory = product.kategori?.trim() || '';
+                const hasItemPromo =
+                  discountPct > 0 && originalPrice > discountedPrice;
+                const hasUsedRatio =
+                  stokClearance > 0 && totalStock > stokClearance;
+                const usedStock = hasUsedRatio ? totalStock - stokClearance : 0;
+                const progressPercent = hasUsedRatio
+                  ? Math.max(8, Math.round((usedStock / totalStock) * 100))
+                  : Math.min(90, Math.max(15, 100 - displayStock));
 
                 return (
                   <article
                     key={product.idProduk}
-                    className="w-[min(82vw,336px)] max-w-full sm:w-[360px] sm:max-w-none shrink-0 snap-start group flex flex-row items-stretch overflow-hidden rounded-2xl bg-white p-0 shadow-sm border border-[#E6E8F0] text-[#171725]"
+                    className="w-[82vw] max-w-[320px] sm:w-[320px] lg:w-[calc((100%-1.75rem)/3)] lg:max-w-none shrink-0 snap-start group flex flex-col overflow-hidden rounded-2xl bg-white shadow-xs border border-[#E6E8F0] text-[#171725]"
                   >
                     <Link
                       href={`/products/${product.idProduk}`}
-                      className="relative w-[40%] sm:w-[42%] shrink-0 self-stretch min-h-[184px] overflow-hidden bg-slate-100 block"
+                      className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100 block shrink-0"
                     >
                       <DealProductImage
                         key={`${product.idProduk}-${imgUrl ?? 'none'}`}
@@ -714,107 +667,89 @@ export default function HomeStorefrontClient({
                         category={dealCategory}
                       />
 
-                      {discountPct > 0 && (
-                        <div className="absolute top-2.5 left-2.5 flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#D04500] text-white text-xs font-bold shadow-sm tabular-nums">
-                          <Tag className="w-3 h-3" />
-                          <span>-{discountPct}%</span>
-                        </div>
-                      )}
-
-                      {(dealExpInfo || daysLeft !== null) && (
-                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/80 via-slate-950/25 to-transparent pt-6 pb-2.5 px-2.5 flex items-end">
-                          <span className="inline-block max-w-full truncate bg-white/95 text-[#171725] text-xs font-semibold px-2 py-0.5 rounded-md shadow-sm whitespace-nowrap tabular-nums">
-                            {dealExpInfo
-                              ? `Exp ${dealExpInfo.formatted}`
-                              : `Exp ${daysLeft} hari`}
+                      {hasItemPromo && (
+                        <div className="absolute top-2.5 left-2.5 pointer-events-none">
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-[#D04500] text-white text-xs font-bold shadow-sm tabular-nums">
+                            -{discountPct}%
                           </span>
                         </div>
                       )}
                     </Link>
 
-                    <div className="flex flex-1 min-w-0 flex-col justify-between gap-2 p-3.5 sm:p-4">
-                      <div className="space-y-1">
-                        {(dealCategory ||
-                          (discountPct > 0 && savedAmount > 0)) && (
-                          <div className="flex items-center justify-between gap-1.5">
-                            {dealCategory && (
-                              <span className="text-xs font-semibold text-[#3730A3] truncate">
-                                {dealCategory}
-                              </span>
-                            )}
-                            {discountPct > 0 && savedAmount > 0 && (
-                              <span className="px-2 py-0.5 rounded-md bg-orange-50 border border-orange-200/80 text-[#C2410C] text-xs font-semibold shrink-0 tabular-nums ml-auto">
-                                Hemat {formatRupiah(savedAmount)}
-                              </span>
-                            )}
+                    <div className="flex flex-1 min-w-0 flex-col justify-between gap-2.5 p-3.5 sm:p-4">
+                      <div className="space-y-2">
+                        {hasItemPromo && savedAmount > 0 && (
+                          <div>
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-orange-50 border border-orange-200/80 text-[#C2410C] text-xs font-semibold tabular-nums">
+                              Hemat {formatRupiah(savedAmount)}
+                            </span>
                           </div>
                         )}
 
                         <Link
                           href={`/products/${product.idProduk}`}
-                          className="font-heading text-[14px] sm:text-[15px] font-semibold text-[#171725] hover:text-[#4737FF] line-clamp-2 block leading-[1.35]"
+                          className="font-heading text-[14px] sm:text-[15px] font-semibold text-[#171725] hover:text-[#4737FF] line-clamp-2 block min-h-[2.55rem] leading-[1.35]"
                         >
                           {product.namaProduk}
                         </Link>
 
-                        <div className="pt-0.5">
-                          <div className="flex justify-between text-xs text-[#5F6479] mb-1 tabular-nums">
-                            <span>
-                              {discountPct > 0 ? 'Stok Promo' : 'Tersedia'}
-                            </span>
-                            <span className="font-semibold text-[#C2410C]">
-                              Sisa {displayStock} pack
-                            </span>
-                          </div>
-                          <div className="w-full h-1.5 rounded-full bg-orange-100 overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-[#D04500]"
-                              style={{
-                                width: `${Math.min(
-                                  90,
-                                  Math.max(25, 100 - displayStock)
-                                )}%`,
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="pt-2 border-t border-[#E6E8F0] flex flex-col items-stretch gap-2">
-                        <div className="space-y-0.5">
-                          {discountPct > 0 && (
-                            <div className="flex flex-wrap items-center gap-2 leading-none">
-                              <span className="text-[13px] text-[#5F6479] line-through font-medium tabular-nums">
-                                {formatRupiah(originalPrice)}
+                        {displayStock > 0 && (
+                          <div>
+                            <div className="flex justify-between gap-2 text-xs text-[#5F6479] mb-1 tabular-nums">
+                              <span>
+                                {hasUsedRatio
+                                  ? `Terpakai ${usedStock}/${totalStock}`
+                                  : hasItemPromo
+                                    ? 'Stok Promo'
+                                    : 'Tersedia'}
                               </span>
-                              <span className="px-1.5 py-0.5 rounded-md bg-orange-50 border border-orange-200/80 text-[#C2410C] text-xs font-semibold leading-none tabular-nums">
-                                -{discountPct}%
+                              <span className="font-semibold text-[#C2410C]">
+                                Sisa {displayStock} pack
                               </span>
                             </div>
-                          )}
-                          <span className="font-heading text-base sm:text-lg font-bold tracking-tight text-[#171725] block mt-0.5 tabular-nums">
-                            {formatRupiah(discountedPrice)}
-                          </span>
-                        </div>
+                            <div className="w-full h-1.5 rounded-full bg-orange-100 overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-[#D04500]"
+                                style={{ width: `${progressPercent}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
 
+                        <PriceBlock product={product} reservePromoSpace />
+                      </div>
+
+                      <div className="pt-2.5 border-t border-[#E6E8F0] space-y-1.5 mt-auto">
                         <button
                           type="button"
-                          onClick={() => handleQuickAddDeal(product)}
-                          className={`w-full justify-center min-h-[38px] px-3 py-2 rounded-xl text-xs sm:text-[13px] font-semibold transition-all duration-150 active:scale-[0.98] cursor-pointer inline-flex items-center gap-1.5 shrink-0 text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
+                          onClick={() =>
+                            handleQuickAddDeal(
+                              product,
+                              discountedPrice,
+                              discountPct
+                            )
+                          }
+                          className={`w-full justify-center min-h-[40px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150 active:scale-[0.98] cursor-pointer inline-flex items-center gap-1.5 shrink-0 text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
                             isAdded
                               ? 'bg-[#0F5132] border border-transparent shadow-2xs'
                               : 'bg-[#D04500] hover:bg-[#B83D00] shadow-sm shadow-[#D04500]/20'
                           }`}
                         >
-                          <ShoppingBag className="w-3.5 h-3.5 text-white" />
+                          <ShoppingBag className="w-4 h-4 text-white shrink-0" />
                           <span>
                             {isAdded
                               ? 'Masuk!'
-                              : discountPct > 0
-                                ? '+ Ambil Promo'
+                              : hasItemPromo
+                                ? 'Ambil Promo'
                                 : '+ Keranjang'}
                           </span>
                         </button>
+
+                        {dealExpInfo && (
+                          <p className="text-xs text-[#5F6479] text-center tabular-nums">
+                            Berlaku s.d. {dealExpInfo.formatted}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </article>
