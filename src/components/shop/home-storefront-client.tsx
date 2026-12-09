@@ -22,12 +22,6 @@ import {
   Clock,
   FileText,
   ArrowRight,
-  Sparkles,
-  Utensils,
-  Fish,
-  Beef,
-  Soup,
-  Cookie,
   Flame,
   ChevronLeft,
   ChevronRight,
@@ -35,7 +29,7 @@ import {
 import { api } from '@/lib/axios';
 import { BRAND_NAME } from '@/lib/brand';
 import { ProductCatalogResponse } from '@/types/api';
-import { formatRupiah, getErrorMessage, getProductStock } from '@/lib/utils';
+import { getErrorMessage, getProductStock } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth-store';
 import { useCartStore } from '@/store/cart-store';
 import PriceBlock from '@/components/shop/price-block';
@@ -48,70 +42,20 @@ import HeroCarousel from '@/components/shop/hero-carousel';
 import IncompleteProfileBanner from '@/components/auth/incomplete-profile-banner';
 import CustomerAvatar from '@/components/shop/customer-avatar';
 
-function getCategoryVisual(categoryName: string) {
-  const lower = categoryName.toLowerCase();
-  if (
-    lower.includes('ikan') ||
-    lower.includes('seafood') ||
-    lower.includes('udang') ||
-    lower.includes('cumi')
-  ) {
-    return { Icon: Fish, desc: 'Olahan laut segar bebas pengawet' };
-  }
-  if (
-    lower.includes('sapi') ||
-    lower.includes('daging') ||
-    lower.includes('beef') ||
-    lower.includes('sosis')
-  ) {
-    return { Icon: Beef, desc: 'Potongan & olahan daging pilihan' };
-  }
-  if (
-    lower.includes('bakso') ||
-    lower.includes('dimsum') ||
-    lower.includes('kuah') ||
-    lower.includes('dumpling')
-  ) {
-    return { Icon: Soup, desc: 'Kenyal, gurih & praktis disajikan' };
-  }
-  if (
-    lower.includes('nugget') ||
-    lower.includes('ayam') ||
-    lower.includes('chicken') ||
-    lower.includes('karaage')
-  ) {
-    return { Icon: Utensils, desc: 'Lauk praktis favorit keluarga' };
-  }
-  if (
-    lower.includes('kentang') ||
-    lower.includes('snack') ||
-    lower.includes('camilan') ||
-    lower.includes('roti')
-  ) {
-    return { Icon: Cookie, desc: 'Camilan renyah pendamping santai' };
-  }
-  return { Icon: Snowflake, desc: 'Kualitas rantai dingin -18°C' };
-}
-
 function DealProductImage({
   src,
   alt,
-  category,
 }: {
   src: string | null;
   alt: string;
-  category?: string | null;
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const showImage = Boolean(src) && failedSrc !== src;
 
   if (!showImage || !src) {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-slate-100 via-indigo-50/70 to-slate-100 px-3 text-center">
-        <Snowflake className="h-7 w-7 text-[#4737FF]/60" />
-        <span className="text-xs font-medium text-[#5F6479] line-clamp-1">
-          {category?.trim() || 'Foto produk belum tersedia'}
-        </span>
+      <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-100 via-indigo-50/70 to-slate-100">
+        <Snowflake className="h-6 w-6 text-[#4737FF]/60" aria-hidden="true" />
       </div>
     );
   }
@@ -121,10 +65,10 @@ function DealProductImage({
       src={src}
       alt={alt}
       fill
-      sizes="(max-width: 639px) 34vw, 152px"
+      sizes="(max-width: 767px) 96px, 116px"
       unoptimized
       onError={() => setFailedSrc(src)}
-      className="object-cover object-center transition-transform duration-500 ease-out motion-safe:group-hover:scale-105 motion-reduce:transition-none"
+      className="object-cover object-center transition-transform duration-300 ease-out motion-safe:group-hover:scale-105 motion-reduce:transition-none"
     />
   );
 }
@@ -213,19 +157,14 @@ export default function HomeStorefrontClient({
   );
 
   const categories = useMemo(() => {
-    const map = new Map<string, { count: number; sampleImg?: string }>();
+    const map = new Map<string, number>();
     activeProducts.forEach((p) => {
       const cat = (p.kategori || 'Lainnya').trim();
-      const prev = map.get(cat) || { count: 0, sampleImg: undefined };
-      map.set(cat, {
-        count: prev.count + 1,
-        sampleImg: prev.sampleImg || p.gambar || undefined,
-      });
+      map.set(cat, (map.get(cat) || 0) + 1);
     });
-    return Array.from(map.entries()).map(([name, info]) => ({
+    return Array.from(map.entries()).map(([name, count]) => ({
       name,
-      count: info.count,
-      sampleImg: info.sampleImg,
+      count,
     }));
   }, [activeProducts]);
 
@@ -268,10 +207,6 @@ export default function HomeStorefrontClient({
 
       const originalPrice = promo.originalPrice ?? product.hargaEceran;
       const effectivePrice = promo.effectivePrice;
-      const savedAmount =
-        promo.discountPercent > 0
-          ? Math.max(0, originalPrice - effectivePrice)
-          : 0;
       const displayStock =
         promo.stokClearance > 0 ? promo.stokClearance : totalStock;
 
@@ -288,7 +223,6 @@ export default function HomeStorefrontClient({
 
       return {
         product,
-        isRealClearance: promo.isClearance && promo.discountPercent > 0,
         totalStock,
         stokClearance: promo.stokClearance,
         displayStock,
@@ -297,26 +231,15 @@ export default function HomeStorefrontClient({
         discountPct: promo.discountPercent,
         originalPrice,
         discountedPrice: effectivePrice,
-        savedAmount,
       };
     });
 
     return { hasRealPromo: isPromoMode, fefoDealProducts: mapped };
   }, [activeProducts, todayMs]);
 
-  const fefoUrgencyMeta = useMemo(() => {
-    if (fefoDealProducts.length === 0) {
-      return {
-        nearestExpFormatted: null as string | null,
-        minDiscountPct: 0,
-        maxDiscountPct: 0,
-      };
-    }
-
+  const nearestExpFormatted = useMemo(() => {
     let earliestExpStr: string | null = null;
     let earliestExpMs: number | null = null;
-    let minDiscountPct = Infinity;
-    let maxDiscountPct = 0;
 
     for (const item of fefoDealProducts) {
       if (item.nearestExpDate) {
@@ -330,22 +253,11 @@ export default function HomeStorefrontClient({
           earliestExpStr = item.nearestExpDate;
         }
       }
-
-      if (item.discountPct > 0) {
-        if (item.discountPct < minDiscountPct) minDiscountPct = item.discountPct;
-        if (item.discountPct > maxDiscountPct) maxDiscountPct = item.discountPct;
-      }
     }
 
-    const nearestExpFormatted = earliestExpStr
+    return earliestExpStr
       ? formatProductExpDate(earliestExpStr)?.formatted ?? null
       : null;
-
-    return {
-      nearestExpFormatted,
-      minDiscountPct: minDiscountPct === Infinity ? 0 : minDiscountPct,
-      maxDiscountPct,
-    };
   }, [fefoDealProducts]);
 
   const filteredProducts = useMemo(() => {
@@ -481,147 +393,43 @@ export default function HomeStorefrontClient({
       {/* Strip Keunggulan Utama (Server Component Slot) */}
       {benefitsSlot}
 
-      {/* 1. SHOP BY CATEGORY */}
-      {categories.length > 0 && (
-        <section
-          id="kategori-pilihan"
-          className="max-md:scroll-mt-[72px] bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-4 sm:p-5 max-md:p-3.5 space-y-4 max-md:space-y-3 min-w-0"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <span className="ff-eyebrow inline-flex items-center gap-1.5 text-xs font-semibold text-[#4737FF]">
-                <Sparkles className="w-3.5 h-3.5 text-[#F75C03]" />
-                <span>PILIHAN KATEGORI</span>
-              </span>
-              <h2 className="font-heading text-xl sm:text-2xl font-bold text-[#171725] mt-0.5">
-                Belanja Berdasarkan Kategori
-              </h2>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedCategory('ALL');
-                document
-                  .getElementById('katalog')
-                  ?.scrollIntoView({ behavior: 'smooth' });
-              }}
-              className="max-md:min-h-[44px] max-md:inline-flex max-md:items-center text-sm font-semibold text-[#3730A3] hover:text-[#4737FF] hover:underline cursor-pointer tabular-nums"
-            >
-              Semua Kategori ({activeProducts.length}) →
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 max-md:flex max-md:overflow-x-auto max-md:snap-x max-md:snap-mandatory max-md:scroll-smooth max-md:pb-1 max-md:[scrollbar-width:none] max-md:[-ms-overflow-style:none] max-md:[&::-webkit-scrollbar]:hidden">
-            {categories.map((cat) => {
-              const visual = getCategoryVisual(cat.name);
-              const Icon = visual.Icon;
-              const isSelected = selectedCategory === cat.name;
-
-              return (
-                <button
-                  key={cat.name}
-                  type="button"
-                  onClick={() => {
-                    setSelectedCategory(isSelected ? 'ALL' : cat.name);
-                    document
-                      .getElementById('katalog')
-                      ?.scrollIntoView({ behavior: 'smooth' });
-                  }}
-                  className={`group text-left p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between min-h-[120px] max-md:w-[152px] max-md:shrink-0 max-md:snap-start max-md:min-h-[112px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
-                    isSelected
-                      ? 'bg-[#4737FF] border-[#4737FF] text-white shadow-xs'
-                      : 'bg-slate-50 border-[#E6E8F0] hover:bg-indigo-50/70 hover:border-indigo-200 text-[#171725]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2 w-full">
-                    <div
-                      className={`w-9 h-9 rounded-lg flex items-center justify-center transition-transform group-hover:scale-105 ${
-                        isSelected
-                          ? 'bg-white/20 text-white'
-                          : 'bg-indigo-50 text-[#4737FF]'
-                      }`}
-                    >
-                      <Icon className="w-4 h-4" />
-                    </div>
-                    <span
-                      className={`px-2 py-0.5 rounded-md text-xs font-semibold tabular-nums ${
-                        isSelected
-                          ? 'bg-white/20 text-white'
-                          : 'bg-white text-[#4B5068] border border-[#E6E8F0]'
-                      }`}
-                    >
-                      {cat.count} item
-                    </span>
-                  </div>
-
-                  <div className="mt-3">
-                    <p
-                      className={`font-heading text-sm font-semibold line-clamp-1 ${
-                        isSelected ? 'text-white' : 'text-[#171725]'
-                      }`}
-                    >
-                      {cat.name}
-                    </p>
-                    <p
-                      className={`text-xs line-clamp-1 mt-0.5 ${
-                        isSelected ? 'text-indigo-50' : 'text-[#5F6479]'
-                      }`}
-                    >
-                      {visual.desc}
-                    </p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* 2. PROMO HEMAT PILIHAN (Latar lebih ringan dari hero) */}
+      {/* FOOD DEALS: Panel gelap bersih dengan kartu horizontal ringkas */}
       {fefoDealProducts.length > 0 && (
         <section
           id="fefo-deals"
-          className="max-md:scroll-mt-[72px] rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-indigo-50 via-white to-orange-50 shadow-xs text-[#171725] p-4 sm:p-5 max-md:p-3.5 space-y-4 max-md:space-y-3 min-w-0"
+          className="relative overflow-hidden max-md:scroll-mt-[72px] rounded-[20px] border border-white/10 bg-gradient-to-br from-indigo-950 via-indigo-800 to-violet-700 shadow-lg shadow-indigo-950/20 text-white p-4 md:p-6 space-y-4 min-w-0"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-indigo-200/60">
-            <div className="space-y-1.5 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#D04500] text-white text-xs font-bold shadow-2xs">
-                  <Flame className="w-3.5 h-3.5 shrink-0 text-white" />
-                  <span>{hasRealPromo ? 'Promo Hemat' : 'Stok Terbatas'}</span>
-                </span>
-                {hasRealPromo && fefoUrgencyMeta.maxDiscountPct > 0 && (
-                  <span className="inline-flex items-center rounded-full bg-orange-100 border border-orange-300/80 px-2.5 py-0.5 text-xs font-bold text-[#9A3412] tabular-nums">
-                    {fefoUrgencyMeta.minDiscountPct ===
-                    fefoUrgencyMeta.maxDiscountPct
-                      ? `Hemat ${fefoUrgencyMeta.maxDiscountPct}%`
-                      : `Hemat ${fefoUrgencyMeta.minDiscountPct}%–${fefoUrgencyMeta.maxDiscountPct}%`}
-                  </span>
-                )}
-              </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full bg-[radial-gradient(circle,rgba(255,122,47,0.22)_0%,transparent_70%)]"
+          />
 
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="font-heading font-bold tracking-tight text-xl sm:text-2xl leading-tight text-[#171725]">
+          <div className="relative flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <Flame
+                  className="w-5 h-5 text-[#FF7A2F] shrink-0"
+                  aria-hidden="true"
+                />
+                <h2 className="font-heading text-[22px] font-bold tracking-tight leading-tight text-white">
                   {hasRealPromo
                     ? 'Promo Hemat Pilihan'
                     : 'Stok Terbatas Pilihan'}
                 </h2>
-                {fefoUrgencyMeta.nearestExpFormatted && (
-                  <span className="inline-flex items-center rounded-full border border-indigo-200/80 bg-white px-3 py-1 text-xs font-semibold text-[#3730A3] tabular-nums">
-                    Batch FEFO • Exp terdekat:{' '}
-                    {fefoUrgencyMeta.nearestExpFormatted}
-                  </span>
-                )}
               </div>
+              {nearestExpFormatted && (
+                <p className="text-[13px] text-white/70 mt-1 tabular-nums truncate">
+                  Batch FEFO • kedaluwarsa terdekat {nearestExpFormatted}
+                </p>
+              )}
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="hidden md:flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => scrollDealsSlider('left')}
                 aria-label="Geser produk promo ke kiri"
-                className="w-10 h-10 max-md:w-11 max-md:h-11 rounded-xl bg-white hover:bg-indigo-50 border border-indigo-200/80 flex items-center justify-center text-[#3730A3] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+                className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -629,7 +437,7 @@ export default function HomeStorefrontClient({
                 type="button"
                 onClick={() => scrollDealsSlider('right')}
                 aria-label="Geser produk promo ke kanan"
-                className="w-10 h-10 max-md:w-11 max-md:h-11 rounded-xl bg-white hover:bg-indigo-50 border border-indigo-200/80 flex items-center justify-center text-[#3730A3] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+                className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -638,7 +446,7 @@ export default function HomeStorefrontClient({
 
           <div
             ref={dealsSliderRef}
-            className="flex items-stretch gap-3.5 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+            className="relative flex items-stretch gap-3.5 overflow-x-auto snap-x snap-mandatory scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
           >
             {fefoDealProducts.map(
               ({
@@ -651,7 +459,6 @@ export default function HomeStorefrontClient({
                 discountPct,
                 originalPrice,
                 discountedPrice,
-                savedAmount,
               }) => {
                 const isAdded = addedDealId === product.idProduk;
                 const imgUrl = resolveProductImageUrl(product.gambar);
@@ -659,7 +466,6 @@ export default function HomeStorefrontClient({
                   nearestExpDate,
                   daysLeft
                 );
-                const dealCategory = product.kategori?.trim() || '';
                 const hasItemPromo =
                   discountPct > 0 && originalPrice > discountedPrice;
                 const hasUsedRatio =
@@ -672,72 +478,54 @@ export default function HomeStorefrontClient({
                 return (
                   <article
                     key={product.idProduk}
-                    className="w-[82vw] max-w-[320px] max-md:w-[85%] max-md:max-w-[340px] sm:w-[320px] lg:w-[calc((100%-1.75rem)/3)] lg:max-w-none shrink-0 snap-start group flex flex-col overflow-hidden rounded-2xl bg-white shadow-xs border border-[#E6E8F0] text-[#171725]"
+                    className="w-[85%] max-w-[340px] md:w-[calc((100%-0.875rem)/2)] lg:w-[calc((100%-1.75rem)/3)] md:max-w-none shrink-0 snap-start group flex flex-row items-center gap-3 rounded-2xl bg-white p-2.5 md:p-3 shadow-xs text-[#171725]"
                   >
                     <Link
                       href={`/products/${product.idProduk}`}
-                      className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100 block shrink-0"
+                      className="relative w-24 h-24 md:w-[116px] md:h-[116px] shrink-0 rounded-xl overflow-hidden bg-slate-100 block"
                     >
                       <DealProductImage
                         key={`${product.idProduk}-${imgUrl ?? 'none'}`}
                         src={imgUrl}
                         alt={product.namaProduk}
-                        category={dealCategory}
                       />
 
                       {hasItemPromo && (
-                        <div className="absolute top-2.5 left-2.5 pointer-events-none">
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-[#D04500] text-white text-xs font-bold shadow-sm tabular-nums">
-                            -{discountPct}%
-                          </span>
-                        </div>
+                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-[#D04500] text-white text-[11px] font-bold leading-none shadow-xs tabular-nums pointer-events-none">
+                          -{discountPct}%
+                        </span>
                       )}
                     </Link>
 
-                    <div className="flex flex-1 min-w-0 flex-col justify-between gap-2.5 p-3.5 sm:p-4">
-                      <div className="space-y-2">
-                        {hasItemPromo && savedAmount > 0 && (
-                          <div>
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-orange-50 border border-orange-200/80 text-[#C2410C] text-xs font-semibold tabular-nums">
-                              Hemat {formatRupiah(savedAmount)}
-                            </span>
+                    <div className="flex flex-1 min-w-0 flex-col justify-between gap-1.5">
+                      <Link
+                        href={`/products/${product.idProduk}`}
+                        className="font-heading text-[14px] font-semibold text-[#171725] hover:text-[#4737FF] line-clamp-2 block leading-[1.25]"
+                      >
+                        {product.namaProduk}
+                      </Link>
+
+                      {displayStock > 0 && (
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-1 rounded-full bg-orange-100 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#D04500]"
+                              style={{ width: `${progressPercent}%` }}
+                            />
                           </div>
-                        )}
+                          <span className="text-xs font-medium text-[#5F6479] whitespace-nowrap shrink-0 tabular-nums">
+                            Sisa {displayStock} pack
+                          </span>
+                        </div>
+                      )}
 
-                        <Link
-                          href={`/products/${product.idProduk}`}
-                          className="font-heading text-[14px] sm:text-[15px] font-semibold text-[#171725] hover:text-[#4737FF] line-clamp-2 block min-h-[2.55rem] leading-[1.35]"
-                        >
-                          {product.namaProduk}
-                        </Link>
+                      <PriceBlock
+                        product={product}
+                        size="sm"
+                        className="[&_.line-through+span]:hidden"
+                      />
 
-                        {displayStock > 0 && (
-                          <div>
-                            <div className="flex justify-between gap-2 text-xs text-[#5F6479] mb-1 tabular-nums">
-                              <span>
-                                {hasUsedRatio
-                                  ? `Terpakai ${usedStock}/${totalStock}`
-                                  : hasItemPromo
-                                    ? 'Stok Promo'
-                                    : 'Tersedia'}
-                              </span>
-                              <span className="font-semibold text-[#C2410C]">
-                                Sisa {displayStock} pack
-                              </span>
-                            </div>
-                            <div className="w-full h-1.5 rounded-full bg-orange-100 overflow-hidden">
-                              <div
-                                className="h-full rounded-full bg-[#D04500]"
-                                style={{ width: `${progressPercent}%` }}
-                              />
-                            </div>
-                          </div>
-                        )}
-
-                        <PriceBlock product={product} reservePromoSpace />
-                      </div>
-
-                      <div className="pt-2.5 border-t border-[#E6E8F0] space-y-1.5 mt-auto">
+                      <div className="space-y-1">
                         <button
                           type="button"
                           onClick={() =>
@@ -747,13 +535,13 @@ export default function HomeStorefrontClient({
                               discountPct
                             )
                           }
-                          className={`w-full justify-center min-h-[40px] max-md:min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150 active:scale-[0.98] cursor-pointer inline-flex items-center gap-1.5 shrink-0 text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
+                          className={`w-full justify-center h-9 px-3 rounded-xl text-xs font-semibold transition-all duration-150 active:scale-[0.98] cursor-pointer inline-flex items-center gap-1.5 text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
                             isAdded
                               ? 'bg-[#0F5132] border border-transparent shadow-2xs'
                               : 'bg-[#D04500] hover:bg-[#B83D00] shadow-sm shadow-[#D04500]/20'
                           }`}
                         >
-                          <ShoppingBag className="w-4 h-4 text-white shrink-0" />
+                          <ShoppingBag className="w-3.5 h-3.5 text-white shrink-0" />
                           <span>
                             {isAdded
                               ? 'Masuk!'
@@ -764,7 +552,7 @@ export default function HomeStorefrontClient({
                         </button>
 
                         {dealExpInfo && (
-                          <p className="text-xs text-[#5F6479] text-center tabular-nums">
+                          <p className="text-[11px] leading-tight text-[#5F6479] truncate tabular-nums">
                             Berlaku s.d. {dealExpInfo.formatted}
                           </p>
                         )}

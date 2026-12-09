@@ -81,10 +81,10 @@ export default function ShopFooter() {
           <ul className="space-y-2 text-sm text-[#4B5068]">
             <li>
               <Link
-                href="/#kategori-pilihan"
+                href="/#katalog"
                 className="hover:text-[#4737FF] transition-colors inline-block"
               >
-                Belanja Berdasarkan Kategori
+                Katalog Lengkap Produk
               </Link>
             </li>
             <li>
