@@ -10,7 +10,7 @@ import React, {
   Suspense,
 } from 'react';
 import Link from 'next/link';
-import { useParams, useSearchParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import axios from 'axios';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -30,7 +30,10 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { api } from '@/lib/axios';
-import { readCachedOrderSession } from '@/lib/session';
+import {
+  readCachedOrderSession,
+  saveCachedOrderSession,
+} from '@/lib/session';
 import {
   BRAND_NAME,
   ENABLE_DEMO_TOOLS,
@@ -45,6 +48,9 @@ import {
   formatEstimasiTiba,
   formatWaktuSingkat,
   getErrorMessage,
+  isSettledPaymentStatus,
+  normalizeOrderQuery,
+  UUID_REGEX,
 } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth-store';
 import {
@@ -111,12 +117,28 @@ function parseValidPayment(raw: unknown): PaymentResponse | null {
   };
 }
 
+const FAILED_OR_EXPIRED_PAYMENT_STATUSES = new Set([
+  'EXPIRED',
+  'KEDALUWARSA',
+  'GAGAL',
+  'FAILED',
+  'DIBATALKAN',
+  'CANCELLED',
+  'CANCELED',
+  'DENY',
+]);
+
+function isFailedOrExpiredPaymentStatus(status?: string | null): boolean {
+  if (!status) return false;
+  return FAILED_OR_EXPIRED_PAYMENT_STATUSES.has(status.trim().toUpperCase());
+}
+
 function getPaymentStatusLabel(status?: string | null): string {
-  const s = (status || '').toUpperCase();
-  if (s === 'LUNAS' || s === 'PAID' || s === 'SUCCESS') return 'Lunas';
+  const s = (status || '').trim().toUpperCase();
+  if (isSettledPaymentStatus(s)) return 'Lunas';
   if (s === 'PENDING' || s === 'MENUNGGU') return 'Menunggu Pembayaran';
   if (s === 'EXPIRED' || s === 'KEDALUWARSA') return 'Kedaluwarsa';
-  if (s === 'GAGAL' || s === 'FAILED' || s === 'DIBATALKAN') return 'Gagal / Dibatalkan';
+  if (isFailedOrExpiredPaymentStatus(s)) return 'Gagal / Dibatalkan';
   return status || 'Menunggu Pembayaran';
 }
 
@@ -145,8 +167,6 @@ function parseValidDelivery(raw: unknown): DeliveryResponse | null {
   return target as unknown as DeliveryResponse;
 }
 
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emptySubscribe = () => () => {};
 
 function getTodayWibYmd(): string {
@@ -159,11 +179,35 @@ function getTodayWibYmd(): string {
 }
 
 function OrderStatusContent() {
+  const router = useRouter();
   const params = useParams<{ id: string }>();
   const searchParams = useSearchParams();
-  const idOrder = params?.id || '';
+  const rawIdOrder = typeof params?.id === 'string' ? params.id : '';
+  const decodedIdOrder = useMemo(() => {
+    try {
+      return decodeURIComponent(rawIdOrder);
+    } catch {
+      return rawIdOrder;
+    }
+  }, [rawIdOrder]);
+
+  const idOrder = rawIdOrder;
   const isValidOrderUuid = UUID_REGEX.test(idOrder);
+  const normalizedShortQuery = useMemo(
+    () => normalizeOrderQuery(decodedIdOrder),
+    [decodedIdOrder]
+  );
+  const isNormalizedFullUuid = UUID_REGEX.test(normalizedShortQuery);
+  const displayShortOrderId = (
+    normalizedShortQuery ||
+    decodedIdOrder ||
+    idOrder
+  )
+    .slice(0, 8)
+    .toUpperCase();
+
   const shouldAutoLaunchPay = searchParams.get('pay') === '1';
+  const searchQueryString = searchParams.toString();
   const user = useAuthStore((state) => state.user);
   const queryClient = useQueryClient();
   const mounted = useSyncExternalStore(
@@ -172,7 +216,69 @@ function OrderStatusContent() {
     () => false
   );
 
+  const activeUser = mounted ? user : null;
   const todayYmd = useMemo(() => (mounted ? getTodayWibYmd() : ''), [mounted]);
+
+  const shouldResolveShortId =
+    mounted &&
+    !isValidOrderUuid &&
+    !isNormalizedFullUuid &&
+    normalizedShortQuery.length > 0 &&
+    Boolean(activeUser);
+
+  const {
+    data: resolvedShortOrderId,
+    isLoading: isLoadingShortOrderId,
+    isFetching: isFetchingShortOrderId,
+    refetch: refetchShortOrderId,
+  } = useQuery<string | null>({
+    queryKey: [
+      'resolve-order-short-id',
+      activeUser?.idUser,
+      normalizedShortQuery,
+    ],
+    queryFn: async () => {
+      try {
+        const res = await api.get<OrderResponse[]>('/api/orders/my');
+        const orders = Array.isArray(res.data) ? res.data : [];
+        const exact = orders.find(
+          (o) => (o.idOrder || '').toLowerCase() === normalizedShortQuery
+        );
+        if (exact) return exact.idOrder;
+        const matched = orders.find((o) =>
+          (o.idOrder || '').toLowerCase().startsWith(normalizedShortQuery)
+        );
+        return matched ? matched.idOrder : null;
+      } catch {
+        return null;
+      }
+    },
+    enabled: shouldResolveShortId,
+    retry: false,
+  });
+
+  const redirectTargetOrderId = !isValidOrderUuid
+    ? isNormalizedFullUuid
+      ? normalizedShortQuery
+      : (resolvedShortOrderId ?? null)
+    : null;
+
+  useEffect(() => {
+    if (!redirectTargetOrderId) return;
+    const nextPath = `/orders/${redirectTargetOrderId}`;
+    const nextUrl = searchQueryString
+      ? `${nextPath}?${searchQueryString}`
+      : nextPath;
+    router.replace(nextUrl);
+  }, [redirectTargetOrderId, searchQueryString, router]);
+
+  const isResolvingShortId =
+    !isValidOrderUuid &&
+    (!mounted ||
+      Boolean(redirectTargetOrderId) ||
+      (shouldResolveShortId &&
+        (isLoadingShortOrderId || isFetchingShortOrderId)));
+
   const cachedSession = useMemo(
     () =>
       mounted && isValidOrderUuid
@@ -184,11 +290,15 @@ function OrderStatusContent() {
   const [createdPayment, setCreatedPayment] = useState<PaymentResponse | null>(
     null
   );
+  const scopedCreatedPayment =
+    createdPayment && createdPayment.idOrder === idOrder
+      ? createdPayment
+      : null;
   const cachedPayment = useMemo(
     () =>
-      createdPayment ??
+      scopedCreatedPayment ??
       (cachedSession?.payment ? parseValidPayment(cachedSession.payment) : null),
-    [createdPayment, cachedSession]
+    [scopedCreatedPayment, cachedSession]
   );
 
   const [selectedPayMethod, setSelectedPayMethod] = useState<
@@ -203,15 +313,180 @@ function OrderStatusContent() {
   const [isOpeningMidtrans, setIsOpeningMidtrans] = useState(false);
   const [isSyncingPayment, setIsSyncingPayment] = useState(false);
   const [isCreatingPay, setIsCreatingPay] = useState(false);
-  const [payError, setPayError] = useState<string | null>(null);
-  const [payNotice, setPayNotice] = useState<string | null>(null);
-  const hasAutoLaunchedRef = useRef(false);
+  const [payErrorState, setPayErrorState] = useState<{
+    orderId: string;
+    message: string;
+  } | null>(null);
+  const [payNoticeState, setPayNoticeState] = useState<{
+    orderId: string;
+    message: string;
+  } | null>(null);
+  const lastAutoLaunchedOrderIdRef = useRef<string | null>(null);
+
+  const setPayError = useCallback(
+    (message: string | null) => {
+      setPayErrorState(message ? { orderId: idOrder, message } : null);
+    },
+    [idOrder]
+  );
+
+  const setPayNotice = useCallback(
+    (message: string | null) => {
+      setPayNoticeState(message ? { orderId: idOrder, message } : null);
+    },
+    [idOrder]
+  );
 
   const isSnapReady =
     isSnapScriptLoaded ||
     (mounted && typeof window !== 'undefined' && Boolean(window.snap));
 
+  const {
+    data: orderResult,
+    isLoading: isLoadingOrder,
+    isFetching: isFetchingOrder,
+    refetch: refetchOrder,
+  } = useQuery<{ order: OrderResponse | null; notFound: boolean }>({
+    queryKey: ['order-detail', idOrder],
+    queryFn: async () => {
+      try {
+        const res = await api.get<OrderResponse>(`/api/orders/${idOrder}`);
+        if (isSettledPaymentStatus(res.data?.status)) {
+          setPayErrorState(null);
+          setIsSnapScriptError(false);
+        }
+        return { order: res.data, notFound: false };
+      } catch (err) {
+        if (
+          axios.isAxiosError(err) &&
+          (err.response?.status === 404 ||
+            err.response?.status === 400 ||
+            err.response?.status === 403)
+        ) {
+          return { order: null, notFound: true };
+        }
+        return { order: null, notFound: false };
+      }
+    },
+    enabled: isValidOrderUuid,
+    retry: false,
+  });
+
+  const orderData = orderResult?.order ?? null;
+
+  const {
+    data: deliveryData,
+    isLoading: isLoadingDelivery,
+    isError: isErrorDelivery,
+    error: errorDelivery,
+    refetch: refetchDelivery,
+  } = useQuery<DeliveryResponse | null>({
+    queryKey: ['delivery-order', idOrder],
+    queryFn: async () => {
+      try {
+        const res = await api.get(`/api/deliveries/order/${idOrder}`);
+        return parseValidDelivery(res.data);
+      } catch (err) {
+        if (
+          axios.isAxiosError(err) &&
+          (err.response?.status === 404 ||
+            err.response?.status === 400 ||
+            err.response?.status === 403)
+        ) {
+          return null;
+        }
+        throw err;
+      }
+    },
+    enabled: isValidOrderUuid,
+    retry: false,
+  });
+
+  const {
+    data: paymentData,
+    isLoading: isLoadingPayment,
+    isFetching: isFetchingPayment,
+    isError: isErrorPayment,
+    error: errorPayment,
+    refetch: refetchPayment,
+  } = useQuery<PaymentResponse | null>({
+    queryKey: ['payment-order', idOrder],
+    queryFn: async () => {
+      try {
+        const res = await api.get<PaymentResponse[]>(
+          `/api/payments/order/${idOrder}`
+        );
+        const parsed = parseValidPayment(res.data);
+        if (parsed && isSettledPaymentStatus(parsed.status)) {
+          setPayErrorState(null);
+          setIsSnapScriptError(false);
+          const existingCache = readCachedOrderSession(
+            idOrder,
+            useAuthStore.getState().user?.idUser
+          );
+          if (existingCache) {
+            saveCachedOrderSession(
+              idOrder,
+              existingCache.ownerUserId,
+              {
+                order: existingCache.order,
+                delivery: existingCache.delivery,
+                payment: parsed,
+              }
+            );
+          }
+        }
+        return parsed;
+      } catch (err) {
+        if (
+          axios.isAxiosError(err) &&
+          (err.response?.status === 404 ||
+            err.response?.status === 400 ||
+            err.response?.status === 403)
+        ) {
+          return null;
+        }
+        throw err;
+      }
+    },
+    enabled: isValidOrderUuid,
+    retry: false,
+  });
+
+  const activeOrder =
+    !isValidOrderUuid || orderResult?.notFound
+      ? null
+      : (orderData ?? cachedOrder ?? null);
+  const delivery = !isValidOrderUuid ? null : (deliveryData ?? null);
+  const payment =
+    !isValidOrderUuid || orderResult?.notFound
+      ? null
+      : (paymentData ?? cachedPayment ?? null);
+
+  const isPaymentSettled =
+    isSettledPaymentStatus(payment?.status) ||
+    isSettledPaymentStatus(activeOrder?.status);
+  const isPaymentFailedOrExpired =
+    !isPaymentSettled &&
+    (isFailedOrExpiredPaymentStatus(payment?.status) ||
+      isFailedOrExpiredPaymentStatus(activeOrder?.status));
+  const isPaymentFinal = isPaymentSettled || isPaymentFailedOrExpired;
+
+  const payError =
+    isPaymentSettled || payErrorState?.orderId !== idOrder
+      ? null
+      : payErrorState.message;
+  const payNotice =
+    payNoticeState?.orderId === idOrder ? payNoticeState.message : null;
+
+  const shouldLoadSnapScript =
+    isValidOrderUuid &&
+    !isLoadingOrder &&
+    !isLoadingPayment &&
+    !isPaymentFinal;
+
   useEffect(() => {
+    if (!shouldLoadSnapScript) return;
     if (typeof window === 'undefined' || window.snap) return;
 
     const clientKey = process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY || '';
@@ -269,6 +544,7 @@ function OrderStatusContent() {
         existingScript.addEventListener('load', handleLoad);
         existingScript.addEventListener('error', handleError);
         return () => {
+          settled = true;
           clearLoadTimeout();
           existingScript.removeEventListener('load', handleLoad);
           existingScript.removeEventListener('error', handleError);
@@ -286,123 +562,47 @@ function OrderStatusContent() {
     document.body.appendChild(script);
 
     return () => {
+      settled = true;
       clearLoadTimeout();
       script.removeEventListener('load', handleLoad);
       script.removeEventListener('error', handleError);
     };
-  }, [snapReloadNonce]);
+  }, [shouldLoadSnapScript, snapReloadNonce, setPayError]);
 
   const handleRetryLoadSnapScript = useCallback(() => {
     setPayError(null);
     setIsSnapScriptError(false);
     setSnapReloadNonce((prev) => prev + 1);
-  }, []);
+  }, [setPayError]);
 
-  const {
-    data: orderResult,
-    isLoading: isLoadingOrder,
-    refetch: refetchOrder,
-  } = useQuery<{ order: OrderResponse | null; notFound: boolean }>({
-    queryKey: ['order-detail', idOrder],
-    queryFn: async () => {
-      try {
-        const res = await api.get<OrderResponse>(`/api/orders/${idOrder}`);
-        return { order: res.data, notFound: false };
-      } catch (err) {
-        if (
-          axios.isAxiosError(err) &&
-          (err.response?.status === 404 ||
-            err.response?.status === 400 ||
-            err.response?.status === 403)
-        ) {
-          return { order: null, notFound: true };
-        }
-        return { order: null, notFound: false };
+  const refreshOrderQueries = useCallback(() => {
+    if (!isValidOrderUuid) {
+      if (shouldResolveShortId) {
+        refetchShortOrderId();
       }
-    },
-    enabled: isValidOrderUuid,
-    retry: false,
-  });
-
-  const orderData = orderResult?.order ?? null;
-
-  const {
-    data: deliveryData,
-    isLoading: isLoadingDelivery,
-    isError: isErrorDelivery,
-    error: errorDelivery,
-    refetch: refetchDelivery,
-  } = useQuery<DeliveryResponse | null>({
-    queryKey: ['delivery-order', idOrder],
-    queryFn: async () => {
-      try {
-        const res = await api.get(`/api/deliveries/order/${idOrder}`);
-        return parseValidDelivery(res.data);
-      } catch (err) {
-        if (
-          axios.isAxiosError(err) &&
-          (err.response?.status === 404 ||
-            err.response?.status === 400 ||
-            err.response?.status === 403)
-        ) {
-          return null;
-        }
-        throw err;
-      }
-    },
-    enabled: isValidOrderUuid,
-    retry: false,
-  });
-
-  const {
-    data: paymentData,
-    isLoading: isLoadingPayment,
-    isError: isErrorPayment,
-    error: errorPayment,
-    refetch: refetchPayment,
-  } = useQuery<PaymentResponse | null>({
-    queryKey: ['payment-order', idOrder],
-    queryFn: async () => {
-      try {
-        const res = await api.get<PaymentResponse[]>(
-          `/api/payments/order/${idOrder}`
-        );
-        return parseValidPayment(res.data);
-      } catch (err) {
-        if (
-          axios.isAxiosError(err) &&
-          (err.response?.status === 404 ||
-            err.response?.status === 400 ||
-            err.response?.status === 403)
-        ) {
-          return null;
-        }
-        throw err;
-      }
-    },
-    enabled: isValidOrderUuid,
-    retry: false,
-  });
-
-  const activeOrder =
-    !isValidOrderUuid || orderResult?.notFound
-      ? null
-      : (orderData ?? cachedOrder ?? null);
-  const delivery = !isValidOrderUuid ? null : (deliveryData ?? null);
-  const payment =
-    !isValidOrderUuid || orderResult?.notFound
-      ? null
-      : (paymentData ?? cachedPayment ?? null);
-
-  const handleRefreshAll = useCallback(() => {
-    if (!isValidOrderUuid) return;
+      return;
+    }
     refetchOrder();
     refetchDelivery();
     refetchPayment();
     queryClient.invalidateQueries({
       queryKey: DELIVERY_PLANNING_KEYS.trackingAll,
     });
-  }, [isValidOrderUuid, refetchOrder, refetchDelivery, refetchPayment, queryClient]);
+  }, [
+    isValidOrderUuid,
+    shouldResolveShortId,
+    refetchShortOrderId,
+    refetchOrder,
+    refetchDelivery,
+    refetchPayment,
+    queryClient,
+  ]);
+
+  const handleRefreshAll = useCallback(() => {
+    setPayError(null);
+    setIsSnapScriptError(false);
+    refreshOrderQueries();
+  }, [refreshOrderQueries, setPayError]);
 
   const syncPaymentStatusFromBackend = useCallback(
     async (
@@ -410,6 +610,11 @@ function OrderStatusContent() {
       trigger: 'success' | 'pending' | 'error' | 'manual' = 'manual'
     ) => {
       if (!targetPayment.idPayment) return;
+      if (isPaymentSettled || isSettledPaymentStatus(targetPayment.status)) {
+        setPayError(null);
+        refreshOrderQueries();
+        return;
+      }
       setIsSyncingPayment(true);
       setPayError(null);
       try {
@@ -420,16 +625,17 @@ function OrderStatusContent() {
         if (synced) {
           setCreatedPayment(synced);
         }
-        const statusUpper = (synced?.status || '').toUpperCase();
-        if (statusUpper === 'LUNAS') {
+        const statusUpper = (synced?.status || '').trim().toUpperCase();
+        if (isSettledPaymentStatus(statusUpper)) {
+          setPayError(null);
           setPayNotice(
             'Pembayaran berhasil diverifikasi Midtrans! Status pesanan telah diperbarui menjadi Lunas.'
           );
-        } else if (statusUpper === 'EXPIRED') {
+        } else if (statusUpper === 'EXPIRED' || statusUpper === 'KEDALUWARSA') {
           setPayError(
             'Batas waktu pembayaran telah kedaluwarsa. Pesanan dibatalkan secara otomatis.'
           );
-        } else if (statusUpper === 'GAGAL') {
+        } else if (isFailedOrExpiredPaymentStatus(statusUpper)) {
           setPayError(
             'Pembayaran gagal atau dibatalkan oleh gateway pembayaran.'
           );
@@ -448,7 +654,7 @@ function OrderStatusContent() {
             'Status transaksi masih Menunggu Pembayaran di Midtrans. Selesaikan pembayaran terlebih dahulu lalu cek kembali.'
           );
         }
-        handleRefreshAll();
+        refreshOrderQueries();
       } catch (err) {
         setPayError(
           getErrorMessage(
@@ -460,11 +666,19 @@ function OrderStatusContent() {
         setIsSyncingPayment(false);
       }
     },
-    [handleRefreshAll]
+    [isPaymentSettled, refreshOrderQueries, setPayError, setPayNotice]
   );
 
   const launchMidtransSnapDirect = useCallback(
     async (targetPayment: PaymentResponse) => {
+      if (
+        isPaymentSettled ||
+        isSettledPaymentStatus(targetPayment.status) ||
+        isFailedOrExpiredPaymentStatus(targetPayment.status)
+      ) {
+        setPayError(null);
+        return;
+      }
       if (!targetPayment.idPayment) {
         setPayError('Data pembayaran belum lengkap. Silakan muat ulang halaman.');
         return;
@@ -528,55 +742,107 @@ function OrderStatusContent() {
           },
         });
       } catch (err) {
-        setPayError(
-          getErrorMessage(
-            err,
-            'Gagal membuka jendela pembayaran online. Silakan coba lagi.'
-          )
+        const errMessage = getErrorMessage(
+          err,
+          'Gagal membuka jendela pembayaran online. Silakan coba lagi.'
         );
+        if (/\b(lunas|paid|settlement|completed)\b/i.test(errMessage)) {
+          setPayError(null);
+          const refreshed = await refetchPayment();
+          refetchOrder();
+          refetchDelivery();
+          queryClient.invalidateQueries({
+            queryKey: DELIVERY_PLANNING_KEYS.trackingAll,
+          });
+          if (isSettledPaymentStatus(refreshed.data?.status)) {
+            setPayNotice(
+              'Pembayaran pesanan ini sudah Lunas dan terverifikasi.'
+            );
+          }
+          return;
+        }
+        setPayError(errMessage);
       } finally {
         setIsOpeningMidtrans(false);
       }
     },
     [
+      isPaymentSettled,
       isSnapScriptError,
       handleRetryLoadSnapScript,
       syncPaymentStatusFromBackend,
+      refetchPayment,
+      refetchOrder,
+      refetchDelivery,
+      queryClient,
+      setPayError,
+      setPayNotice,
     ]
   );
 
-  const isPaymentSettled =
-    payment?.status === 'LUNAS' ||
-    payment?.status === 'PAID' ||
-    payment?.status === 'SUCCESS';
-  const isPaymentFailedOrExpired =
-    payment?.status === 'EXPIRED' || payment?.status === 'GAGAL';
-  const isPaymentFinal = isPaymentSettled || isPaymentFailedOrExpired;
-
-  // Hanya buka popup pembayaran otomatis jika diarahkan dari checkout (?pay=1)
+  // Bersihkan query ?pay=1 dari URL jika status pembayaran sudah final (mis. LUNAS)
   useEffect(() => {
     if (
       shouldAutoLaunchPay &&
-      isSnapReady &&
-      payment &&
-      !isPaymentFinal &&
-      !hasAutoLaunchedRef.current
+      isValidOrderUuid &&
+      !isLoadingOrder &&
+      !isLoadingPayment &&
+      isPaymentFinal
     ) {
-      hasAutoLaunchedRef.current = true;
-      launchMidtransSnapDirect(payment);
+      lastAutoLaunchedOrderIdRef.current = idOrder;
+      router.replace(`/orders/${idOrder}`, { scroll: false });
     }
   }, [
     shouldAutoLaunchPay,
-    isSnapReady,
-    payment,
+    isValidOrderUuid,
+    isLoadingOrder,
+    isLoadingPayment,
     isPaymentFinal,
+    idOrder,
+    router,
+  ]);
+
+  // Hanya buka popup pembayaran otomatis jika diarahkan dari checkout (?pay=1)
+  // dan data terbaru dari server mengonfirmasi pembayaran belum final (PENDING).
+  useEffect(() => {
+    if (
+      shouldAutoLaunchPay &&
+      isValidOrderUuid &&
+      isSnapReady &&
+      !isLoadingOrder &&
+      !isFetchingOrder &&
+      !isLoadingPayment &&
+      !isFetchingPayment &&
+      paymentData &&
+      !isSettledPaymentStatus(paymentData.status) &&
+      !isFailedOrExpiredPaymentStatus(paymentData.status) &&
+      !isPaymentFinal &&
+      lastAutoLaunchedOrderIdRef.current !== idOrder
+    ) {
+      lastAutoLaunchedOrderIdRef.current = idOrder;
+      launchMidtransSnapDirect(paymentData);
+    }
+  }, [
+    shouldAutoLaunchPay,
+    isValidOrderUuid,
+    isSnapReady,
+    isLoadingOrder,
+    isFetchingOrder,
+    isLoadingPayment,
+    isFetchingPayment,
+    paymentData,
+    isPaymentFinal,
+    idOrder,
     launchMidtransSnapDirect,
   ]);
 
   const handleCreateAndOpenMidtrans = async (
     metodePay: 'QRIS' | 'TRANSFER'
   ) => {
-    if (!idOrder) return;
+    if (!idOrder || isPaymentSettled) {
+      setPayError(null);
+      return;
+    }
     setPayError(null);
     setIsCreatingPay(true);
     try {
@@ -588,7 +854,9 @@ function OrderStatusContent() {
       if (created) {
         setCreatedPayment(created);
         await refetchPayment();
-        await launchMidtransSnapDirect(created);
+        if (!isSettledPaymentStatus(created.status)) {
+          await launchMidtransSnapDirect(created);
+        }
       }
     } catch (error) {
       setPayError(
@@ -646,15 +914,17 @@ function OrderStatusContent() {
   };
 
   const isLoading =
-    isValidOrderUuid &&
-    (isLoadingDelivery || isLoadingPayment || (isLoadingOrder && !cachedOrder));
+    isResolvingShortId ||
+    (isValidOrderUuid &&
+      (isLoadingDelivery || isLoadingPayment || (isLoadingOrder && !cachedOrder)));
   const isOrderNotFound =
-    !isValidOrderUuid ||
-    (!isLoading &&
-      !activeOrder &&
-      !delivery &&
-      !payment &&
-      Boolean(orderResult?.notFound));
+    !isResolvingShortId &&
+    (!isValidOrderUuid ||
+      (!isLoading &&
+        !activeOrder &&
+        !delivery &&
+        !payment &&
+        Boolean(orderResult?.notFound)));
   const currentStatus = delivery?.statusDelivery || '';
 
   const subtotalBarang = activeOrder?.items?.length
@@ -740,10 +1010,10 @@ function OrderStatusContent() {
               {BRAND_NAME} • Detail &amp; Pelacakan Pesanan
             </p>
             <h1
-              title={idOrder}
+              title={decodedIdOrder || idOrder}
               className="font-heading text-2xl sm:text-3xl font-extrabold text-[#171725] mt-1 tabular-nums"
             >
-              Pesanan #{idOrder.slice(0, 8).toUpperCase()}
+              Pesanan #{displayShortOrderId}
             </h1>
           </div>
 
@@ -805,7 +1075,7 @@ function OrderStatusContent() {
                 <p className="text-sm text-[#4B5068] leading-relaxed">
                   Nomor pesanan{' '}
                   <strong className="font-mono text-[#171725] tabular-nums">
-                    #{idOrder.slice(0, 8).toUpperCase()}
+                    #{displayShortOrderId}
                   </strong>{' '}
                   tidak ditemukan atau tidak terdaftar pada akun Anda. Periksa
                   kembali nomor pesanan lalu coba lagi.
@@ -943,34 +1213,73 @@ function OrderStatusContent() {
                       <CreditCard className="w-4 h-4 text-[#4737FF]" />
                       <span>Pembayaran Online</span>
                     </h2>
-                    {payment && (
+                    {(payment || isPaymentSettled) && (
                       <span
                         className={`px-3 py-1 rounded-full text-xs font-bold ${
                           isPaymentSettled
                             ? 'bg-[#ECFDF5] text-[#0F5132]'
-                            : 'bg-orange-50 text-[#C2410C]'
+                            : isPaymentFailedOrExpired
+                              ? 'bg-[#FEF2F2] text-[#B91C1C]'
+                              : 'bg-orange-50 text-[#C2410C]'
                         }`}
                       >
-                        {getPaymentStatusLabel(payment.status)}
+                        {isPaymentSettled
+                          ? 'Lunas'
+                          : getPaymentStatusLabel(payment?.status)}
                       </span>
                     )}
                   </div>
 
-                  {payError && (
+                  {payError && !isPaymentSettled && (
                     <div className="flex items-start gap-2 rounded-xl bg-red-50 border border-[#E5484D]/30 p-3 text-sm text-[#B91C1C] font-medium">
                       <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>{payError}</span>
                     </div>
                   )}
 
-                  {payNotice && (
-                    <div className="flex items-start gap-2 rounded-xl bg-[#ECFDF5] border border-[#159A68]/30 p-3 text-sm text-[#0F5132] font-semibold">
-                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                      <span>{payNotice}</span>
+                  {isPaymentSettled ? (
+                    <div className="flex items-start gap-2.5 rounded-xl bg-[#ECFDF5] border border-[#159A68]/30 p-3.5 text-sm text-[#0F5132]">
+                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#159A68]" />
+                      <div>
+                        <p className="font-bold">Pembayaran Lunas</p>
+                        <p className="text-xs text-[#0F5132]/90 mt-0.5">
+                          {payNotice ||
+                            'Pembayaran untuk pesanan ini telah diterima dan terverifikasi.'}
+                        </p>
+                      </div>
                     </div>
+                  ) : (
+                    payNotice && (
+                      <div className="flex items-start gap-2 rounded-xl bg-[#ECFDF5] border border-[#159A68]/30 p-3 text-sm text-[#0F5132] font-semibold">
+                        <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span>{payNotice}</span>
+                      </div>
+                    )
                   )}
 
                   {!payment ? (
+                    isPaymentSettled ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                        <div className="p-3.5 rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0]">
+                          <span className="text-[#5F6479] block text-xs">
+                            Status Pembayaran
+                          </span>
+                          <span className="font-extrabold text-[#0F5132] block mt-0.5">
+                            Lunas
+                          </span>
+                        </div>
+                        <div className="p-3.5 rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0]">
+                          <span className="text-[#5F6479] block text-xs">
+                            Total Tagihan
+                          </span>
+                          <span className="font-extrabold text-[#4737FF] text-base block mt-0.5 tabular-nums">
+                            {formatRupiah(
+                              activeOrder?.totalTagihan || totalTagihanAkhir
+                            )}
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
                     <div className="rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0] p-5 text-center space-y-3">
                       {isOngkirPendingAdmin ? (
                         <p className="text-sm text-[#C2410C] font-semibold">
@@ -1036,6 +1345,7 @@ function OrderStatusContent() {
                         </>
                       )}
                     </div>
+                    )
                   ) : (
                     <div className="space-y-3 text-sm">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1075,7 +1385,9 @@ function OrderStatusContent() {
                           <span className="font-semibold text-[#171725] tabular-nums">
                             {payment.paidAt
                               ? formatWaktuSingkat(payment.paidAt)
-                              : 'Menunggu Pembayaran'}
+                              : isPaymentSettled
+                                ? 'Sudah Dibayar'
+                                : 'Menunggu Pembayaran'}
                           </span>
                         </div>
                         <div>

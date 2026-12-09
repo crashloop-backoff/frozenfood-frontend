@@ -818,235 +818,50 @@ function AdminProductsContent() {
             </div>
           )}
 
-          {!isLoading && !isError && filteredProducts.length === 0 && (
-            <div className="rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0] p-8 text-center space-y-3">
-              <Snowflake className="w-9 h-9 text-[#4737FF] mx-auto" />
-              <div className="space-y-1">
-                <p className="text-sm font-bold text-[#171725]">
-                  {products.length === 0
-                    ? 'Belum Ada Produk di Katalog'
-                    : 'Produk Tidak Ditemukan'}
-                </p>
-                <p className="text-sm text-[#4B5068]">
-                  {products.length === 0
-                    ? 'Tambahkan produk pertama untuk mulai menjual di katalog toko.'
-                    : trimmedProductSearch
-                      ? `Tidak ada produk yang cocok dengan kata kunci "${trimmedProductSearch}".`
-                      : 'Tidak ada produk yang sesuai dengan kategori atau status yang dipilih.'}
-                </p>
-              </div>
-              {products.length === 0 ? (
-                <button
-                  type="button"
-                  onClick={handleOpenCreateProduct}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Tambah Produk Pertama</span>
-                </button>
-              ) : (
-                hasActiveProductFilter && (
-                  <button
-                    type="button"
-                    onClick={resetProductFilters}
-                    className="min-h-[40px] inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold cursor-pointer"
-                  >
-                    Reset Filter
-                  </button>
-                )
-              )}
-            </div>
-          )}
-
-          {!isLoading && !isError && filteredProducts.length > 0 && (
+          {!isLoading && !isError && (
             <>
               {/* Mobile Card-List Produk (< md) */}
-              <div className="space-y-3 md:hidden">
-                {paginatedProducts.map((product) => {
-                  const stock = getProductStock(product);
-                  const isActive = product.isActive ?? true;
-                  const imgSrc = resolveProductImageUrl(product.gambar);
-                  const hasModal =
-                    product.hargaModal !== null &&
-                    product.hargaModal !== undefined;
-                  const nilaiKeuntungan = hasModal
-                    ? (product.hargaEceran || 0) -
-                      (product.hargaModal as number)
-                    : null;
-                  const marginPct =
-                    nilaiKeuntungan !== null && (product.hargaEceran || 0) > 0
-                      ? (nilaiKeuntungan / (product.hargaEceran || 1)) * 100
-                      : null;
-
-                  return (
-                    <article
-                      key={product.idProduk}
-                      className="rounded-2xl border border-[#E6E8F0] bg-[#F8FAFF]/60 p-4 space-y-3"
-                    >
-                      <div className="flex items-start gap-3">
-                        <div className="w-12 h-12 rounded-xl bg-[#E7EFFF] overflow-hidden shrink-0 flex items-center justify-center text-[#4737FF] border border-[#E6E8F0]">
-                          {imgSrc ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={imgSrc}
-                              alt={product.namaProduk}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <Snowflake className="w-5 h-5" />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-white border border-[#E6E8F0] text-[#4B5068]">
-                              {product.idProduk}
-                            </span>
-                            <span className="px-2 py-0.5 rounded-md bg-[#E7EFFF] text-[#4737FF] text-xs font-bold">
-                              {product.kategori}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-                                isActive
-                                  ? 'bg-[#ECFDF5] text-[#0F5132]'
-                                  : 'bg-slate-200 text-[#4B5068]'
-                              }`}
-                            >
-                              {isActive ? 'Aktif' : 'Nonaktif'}
-                            </span>
-                          </div>
-                          <h3 className="text-sm font-bold text-[#171725] mt-1 break-words">
-                            {product.namaProduk}
-                          </h3>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2.5 text-xs bg-white rounded-xl border border-[#E6E8F0] p-3 tabular-nums">
-                        <div>
-                          <span className="text-[#5F6479] block">
-                            Harga Eceran
-                          </span>
-                          <span className="text-sm font-extrabold text-[#4737FF]">
-                            {formatRupiah(product.hargaEceran)}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-[#5F6479] block">
-                            Stok Online
-                          </span>
-                          <span
-                            className={`text-sm font-extrabold ${
-                              stock > 0 ? 'text-[#0F5132]' : 'text-[#B91C1C]'
-                            }`}
-                          >
-                            {stock} unit
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-[#5F6479] block">
-                            Harga Modal
-                          </span>
-                          {hasModal ? (
-                            <span className="font-bold text-[#171725]">
-                              {formatRupiah(product.hargaModal as number)}
-                            </span>
-                          ) : (
-                            <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-[#C2410C] font-semibold">
-                              Belum diisi
-                            </span>
-                          )}
-                        </div>
-                        <div>
-                          <span className="text-[#5F6479] block">
-                            Margin Perkiraan
-                          </span>
-                          {nilaiKeuntungan !== null ? (
-                            <span
-                              className={`font-bold ${
-                                nilaiKeuntungan < 0
-                                  ? 'text-[#B91C1C]'
-                                  : marginPct !== null && marginPct < 10
-                                    ? 'text-[#92400E]'
-                                    : 'text-[#0F5132]'
-                              }`}
-                            >
-                              {formatRupiah(nilaiKeuntungan)} (
-                              {formatMarginPersen(marginPct)})
-                            </span>
-                          ) : (
-                            <span className="text-[#5F6479]">-</span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#4B5068]">
-                        <span>
-                          {formatWeightDisplay(product.berat)}
-                          {product.volume ? ` • ${product.volume} ml` : ''}
-                        </span>
-                        {product.tieringPrices &&
-                          product.tieringPrices.length > 0 && (
-                            <span className="font-bold text-[#0F5132] tabular-nums">
-                              {product.tieringPrices.length} Aturan Grosir
-                            </span>
-                          )}
-                      </div>
-
-                      <div className="pt-2 border-t border-[#E6E8F0] grid grid-cols-2 gap-2">
+              <div className="md:hidden">
+                {filteredProducts.length === 0 ? (
+                  <div className="rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0] p-8 text-center space-y-3">
+                    <Snowflake className="w-9 h-9 text-[#4737FF] mx-auto" />
+                    <div className="space-y-1">
+                      <p className="text-sm font-bold text-[#171725]">
+                        {products.length === 0
+                          ? 'Belum Ada Produk di Katalog'
+                          : 'Produk Tidak Ditemukan'}
+                      </p>
+                      <p className="text-sm text-[#4B5068]">
+                        {products.length === 0
+                          ? 'Tambahkan produk pertama untuk mulai menjual di katalog toko.'
+                          : trimmedProductSearch
+                            ? `Tidak ada produk yang cocok dengan kata kunci "${trimmedProductSearch}".`
+                            : 'Tidak ada produk yang sesuai dengan kategori atau status yang dipilih.'}
+                      </p>
+                    </div>
+                    {products.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={handleOpenCreateProduct}
+                        className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Tambah Produk Pertama</span>
+                      </button>
+                    ) : (
+                      hasActiveProductFilter && (
                         <button
                           type="button"
-                          onClick={() => setTieringTargetProduct(product)}
-                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#4737FF]/30 bg-[#E7EFFF] hover:bg-[#D1CDFF] text-[#4737FF] text-xs font-bold cursor-pointer"
+                          onClick={resetProductFilters}
+                          className="min-h-[40px] inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold cursor-pointer"
                         >
-                          <Tag className="w-3.5 h-3.5" />
-                          <span>Grosir</span>
+                          Reset Filter
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenCreateBatch(product.idProduk)}
-                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#F75C03]/35 bg-[#FFEDD5] hover:bg-[#FED7AA] text-[#C2410C] text-xs font-bold cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Batch</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditProduct(product)}
-                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E6E8F0] bg-white hover:border-[#4737FF] text-[#171725] text-xs font-bold cursor-pointer"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteProductTarget(product)}
-                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-[#B91C1C] text-xs font-bold cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Hapus</span>
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-
-              {/* Desktop Table Produk (>= md) */}
-              <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-[#E6E8F0] text-[#4B5068] uppercase tracking-wider text-xs">
-                      <th className="py-3 px-3 font-bold">Produk</th>
-                      <th className="py-3 px-3 font-bold">Kategori</th>
-                      <th className="py-3 px-3 font-bold">Harga Eceran</th>
-                      <th className="py-3 px-3 font-bold">Harga Modal</th>
-                      <th className="py-3 px-3 font-bold">Margin</th>
-                      <th className="py-3 px-3 font-bold">Berat</th>
-                      <th className="py-3 px-3 font-bold">Stok</th>
-                      <th className="py-3 px-3 font-bold">Status</th>
-                      <th className="py-3 px-3 font-bold text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E6E8F0] text-sm">
+                      )
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
                     {paginatedProducts.map((product) => {
                       const stock = getProductStock(product);
                       const isActive = product.isActive ?? true;
@@ -1065,186 +880,466 @@ function AdminProductsContent() {
                           : null;
 
                       return (
-                        <tr
+                        <article
                           key={product.idProduk}
-                          className="hover:bg-[#F8FAFF] transition-colors"
+                          className="rounded-2xl border border-[#E6E8F0] bg-[#F8FAFF]/60 p-4 space-y-3"
                         >
-                          <td className="py-3.5 px-3">
-                            <div className="flex items-center gap-3">
-                              <div className="w-11 h-11 rounded-xl bg-[#E7EFFF] overflow-hidden shrink-0 flex items-center justify-center text-[#4737FF] border border-[#E6E8F0]">
-                                {imgSrc ? (
-                                  // eslint-disable-next-line @next/next/no-img-element
-                                  <img
-                                    src={imgSrc}
-                                    alt={product.namaProduk}
-                                    className="w-full h-full object-cover"
-                                  />
-                                ) : (
-                                  <Snowflake className="w-4 h-4" />
-                                )}
-                              </div>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-[#F1F3F8] text-[#4B5068]">
-                                    {product.idProduk}
-                                  </span>
-                                  <p className="font-bold text-[#171725]">
-                                    {product.namaProduk}
-                                  </p>
-                                </div>
-                                {product.deskripsiProduk && (
-                                  <p className="text-xs text-[#5F6479] line-clamp-1 max-w-xs mt-0.5">
-                                    {product.deskripsiProduk}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-                          </td>
-
-                          <td className="py-3.5 px-3 whitespace-nowrap">
-                            <span className="px-2.5 py-1 rounded-lg bg-[#E7EFFF] text-[#4737FF] text-xs font-bold">
-                              {product.kategori}
-                            </span>
-                          </td>
-
-                          <td className="py-3.5 px-3 whitespace-nowrap tabular-nums">
-                            <div className="font-extrabold text-[#4737FF]">
-                              {formatRupiah(product.hargaEceran)}
-                            </div>
-                            {product.isClearance && product.hargaClearance && (
-                              <div className="mt-1 inline-flex items-center px-2 py-0.5 rounded bg-[#FFEDD5] text-[#C2410C] text-xs font-bold">
-                                Promo: {formatRupiah(product.hargaClearance)} (-
-                                {product.diskonPersen}%)
-                              </div>
-                            )}
-                            {product.tieringPrices &&
-                              product.tieringPrices.length > 0 && (
-                                <div className="mt-0.5 text-xs font-bold text-[#0F5132]">
-                                  {product.tieringPrices.length} Aturan Grosir
-                                </div>
+                          <div className="flex items-start gap-3">
+                            <div className="w-12 h-12 rounded-xl bg-[#E7EFFF] overflow-hidden shrink-0 flex items-center justify-center text-[#4737FF] border border-[#E6E8F0]">
+                              {imgSrc ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={imgSrc}
+                                  alt={product.namaProduk}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <Snowflake className="w-5 h-5" />
                               )}
-                          </td>
-
-                          <td className="py-3.5 px-3 whitespace-nowrap font-semibold text-[#171725] tabular-nums">
-                            {hasModal ? (
-                              formatRupiah(product.hargaModal as number)
-                            ) : (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-[#C2410C] text-xs font-semibold">
-                                Belum diisi
-                              </span>
-                            )}
-                          </td>
-
-                          <td className="py-3.5 px-3 whitespace-nowrap tabular-nums">
-                            {nilaiKeuntungan !== null ? (
-                              <div className="space-y-0.5">
-                                <div
-                                  className={
-                                    nilaiKeuntungan < 0
-                                      ? 'text-[#B91C1C] font-bold'
-                                      : marginPct !== null && marginPct < 10
-                                        ? 'text-[#C2410C] font-bold'
-                                        : 'text-[#0F5132] font-bold'
-                                  }
-                                >
-                                  {formatRupiah(nilaiKeuntungan)}
-                                </div>
-                                <div
-                                  className={`text-xs font-semibold ${
-                                    marginPct !== null && marginPct < 0
-                                      ? 'text-[#B91C1C]'
-                                      : marginPct !== null && marginPct < 10
-                                        ? 'text-[#C2410C]'
-                                        : 'text-[#4B5068]'
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-white border border-[#E6E8F0] text-[#4B5068]">
+                                  {product.idProduk}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-md bg-[#E7EFFF] text-[#4737FF] text-xs font-bold">
+                                  {product.kategori}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+                                    isActive
+                                      ? 'bg-[#ECFDF5] text-[#0F5132]'
+                                      : 'bg-slate-200 text-[#4B5068]'
                                   }`}
                                 >
-                                  {formatMarginPersen(marginPct)}
-                                </div>
+                                  {isActive ? 'Aktif' : 'Nonaktif'}
+                                </span>
                               </div>
-                            ) : (
-                              <span className="text-[#5F6479]">-</span>
-                            )}
-                          </td>
-
-                          <td className="py-3.5 px-3 whitespace-nowrap text-xs text-[#4B5068] font-medium tabular-nums">
-                            {formatWeightDisplay(product.berat)}
-                            {product.volume ? ` • ${product.volume} ml` : ''}
-                          </td>
-
-                          <td className="py-3.5 px-3 whitespace-nowrap tabular-nums">
-                            <span
-                              className={`font-bold ${
-                                stock > 0 ? 'text-[#0F5132]' : 'text-[#B91C1C]'
-                              }`}
-                            >
-                              {stock} unit
-                            </span>
-                          </td>
-
-                          <td className="py-3.5 px-3 whitespace-nowrap">
-                            <span
-                              className={`px-2.5 py-1 rounded-full text-xs font-bold ${
-                                isActive
-                                  ? 'bg-[#ECFDF5] text-[#0F5132]'
-                                  : 'bg-[#F1F3F8] text-[#4B5068]'
-                              }`}
-                            >
-                              {isActive ? 'Aktif' : 'Nonaktif'}
-                            </span>
-                          </td>
-
-                          <td className="py-3.5 px-3 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setTieringTargetProduct(product)}
-                                className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[#4737FF]/30 bg-[#E7EFFF] hover:bg-[#D1CDFF] text-[#4737FF] text-xs font-bold cursor-pointer"
-                              >
-                                <Tag className="w-3.5 h-3.5" />
-                                <span>Grosir</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleOpenCreateBatch(product.idProduk)
-                                }
-                                className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[#F75C03]/35 bg-[#FFEDD5] hover:bg-[#FED7AA] text-[#C2410C] text-xs font-bold cursor-pointer"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                                <span>Batch</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditProduct(product)}
-                                className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[#E6E8F0] bg-white hover:border-[#4737FF] text-[#171725] text-xs font-bold cursor-pointer"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                                <span>Edit</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeleteProductTarget(product)}
-                                className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-[#B91C1C] text-xs font-bold cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>Hapus</span>
-                              </button>
+                              <h3 className="text-sm font-bold text-[#171725] mt-1 break-words">
+                                {product.namaProduk}
+                              </h3>
                             </div>
-                          </td>
-                        </tr>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2.5 text-xs bg-white rounded-xl border border-[#E6E8F0] p-3 tabular-nums">
+                            <div>
+                              <span className="text-[#5F6479] block">
+                                Harga Eceran
+                              </span>
+                              <span className="text-sm font-extrabold text-[#4737FF]">
+                                {formatRupiah(product.hargaEceran)}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-[#5F6479] block">
+                                Stok Online
+                              </span>
+                              <span
+                                className={`text-sm font-extrabold ${
+                                  stock > 0 ? 'text-[#0F5132]' : 'text-[#B91C1C]'
+                                }`}
+                              >
+                                {stock} unit
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-[#5F6479] block">
+                                Harga Modal
+                              </span>
+                              {hasModal ? (
+                                <span className="font-bold text-[#171725]">
+                                  {formatRupiah(product.hargaModal as number)}
+                                </span>
+                              ) : (
+                                <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-[#C2410C] font-semibold">
+                                  Belum diisi
+                                </span>
+                              )}
+                            </div>
+                            <div>
+                              <span className="text-[#5F6479] block">
+                                Margin Perkiraan
+                              </span>
+                              {nilaiKeuntungan !== null ? (
+                                <span
+                                  className={`font-bold ${
+                                    nilaiKeuntungan < 0
+                                      ? 'text-[#B91C1C]'
+                                      : marginPct !== null && marginPct < 10
+                                        ? 'text-[#92400E]'
+                                        : 'text-[#0F5132]'
+                                  }`}
+                                >
+                                  {formatRupiah(nilaiKeuntungan)} (
+                                  {formatMarginPersen(marginPct)})
+                                </span>
+                              ) : (
+                                <span className="text-[#5F6479]">-</span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#4B5068]">
+                            <span>
+                              {formatWeightDisplay(product.berat)}
+                              {product.volume ? ` • ${product.volume} ml` : ''}
+                            </span>
+                            {product.tieringPrices &&
+                              product.tieringPrices.length > 0 && (
+                                <span className="font-bold text-[#0F5132] tabular-nums">
+                                  {product.tieringPrices.length} Aturan Grosir
+                                </span>
+                              )}
+                          </div>
+
+                          <div className="pt-2 border-t border-[#E6E8F0] grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setTieringTargetProduct(product)}
+                              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#4737FF]/30 bg-[#E7EFFF] hover:bg-[#D1CDFF] text-[#4737FF] text-xs font-bold cursor-pointer"
+                            >
+                              <Tag className="w-3.5 h-3.5" />
+                              <span>Grosir</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleOpenCreateBatch(product.idProduk)
+                              }
+                              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#F75C03]/35 bg-[#FFEDD5] hover:bg-[#FED7AA] text-[#C2410C] text-xs font-bold cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Batch</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditProduct(product)}
+                              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E6E8F0] bg-white hover:border-[#4737FF] text-[#171725] text-xs font-bold cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteProductTarget(product)}
+                              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-[#B91C1C] text-xs font-bold cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Hapus</span>
+                            </button>
+                          </div>
+                        </article>
                       );
                     })}
+                  </div>
+                )}
+              </div>
+
+              {/* Desktop Table Produk (>= md) */}
+              <div className="hidden md:block overflow-x-auto">
+                <table
+                  className="w-full min-w-[1080px] table-fixed text-left border-collapse"
+                  style={{ tableLayout: 'fixed' }}
+                >
+                  <colgroup>
+                    <col style={{ width: '19%' }} />
+                    <col style={{ width: '8%' }} />
+                    <col style={{ width: '10%' }} />
+                    <col style={{ width: '9%' }} />
+                    <col style={{ width: '8.5%' }} />
+                    <col style={{ width: '9%' }} />
+                    <col style={{ width: '6%' }} />
+                    <col style={{ width: '6.5%' }} />
+                    <col style={{ width: '24%' }} />
+                  </colgroup>
+                  <thead>
+                    <tr className="border-b border-[#E6E8F0] text-[#4B5068] uppercase tracking-wider text-xs">
+                      <th className="py-3 px-2.5 font-bold text-left">Produk</th>
+                      <th className="py-3 px-2.5 font-bold text-left">
+                        Kategori
+                      </th>
+                      <th className="py-3 px-2.5 font-bold text-left">
+                        Harga Eceran
+                      </th>
+                      <th className="py-3 px-2.5 font-bold text-left">
+                        Harga Modal
+                      </th>
+                      <th className="py-3 px-2.5 font-bold text-left">Margin</th>
+                      <th className="py-3 px-2.5 font-bold text-left">Berat</th>
+                      <th className="py-3 px-2.5 font-bold text-left">Stok</th>
+                      <th className="py-3 px-2.5 font-bold text-left">Status</th>
+                      <th className="py-3 px-2.5 font-bold text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E6E8F0] text-sm">
+                    {paginatedProducts.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="py-10 px-6 text-center">
+                          <div className="max-w-md mx-auto space-y-3">
+                            <Snowflake className="w-9 h-9 text-[#4737FF] mx-auto" />
+                            <div className="space-y-1">
+                              <p className="text-sm font-bold text-[#171725]">
+                                {products.length === 0
+                                  ? 'Belum Ada Produk di Katalog'
+                                  : 'Produk Tidak Ditemukan'}
+                              </p>
+                              <p className="text-sm text-[#4B5068]">
+                                {products.length === 0
+                                  ? 'Tambahkan produk pertama untuk mulai menjual di katalog toko.'
+                                  : trimmedProductSearch
+                                    ? `Tidak ada produk yang cocok dengan kata kunci "${trimmedProductSearch}".`
+                                    : 'Tidak ada produk yang sesuai dengan kategori atau status yang dipilih.'}
+                              </p>
+                            </div>
+                            {products.length === 0 ? (
+                              <button
+                                type="button"
+                                onClick={handleOpenCreateProduct}
+                                className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
+                              >
+                                <Plus className="w-4 h-4" />
+                                <span>Tambah Produk Pertama</span>
+                              </button>
+                            ) : (
+                              hasActiveProductFilter && (
+                                <button
+                                  type="button"
+                                  onClick={resetProductFilters}
+                                  className="min-h-[40px] inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold cursor-pointer"
+                                >
+                                  Reset Filter
+                                </button>
+                              )
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ) : (
+                      paginatedProducts.map((product) => {
+                        const stock = getProductStock(product);
+                        const isActive = product.isActive ?? true;
+                        const imgSrc = resolveProductImageUrl(product.gambar);
+                        const hasModal =
+                          product.hargaModal !== null &&
+                          product.hargaModal !== undefined;
+                        const nilaiKeuntungan = hasModal
+                          ? (product.hargaEceran || 0) -
+                            (product.hargaModal as number)
+                          : null;
+                        const marginPct =
+                          nilaiKeuntungan !== null &&
+                          (product.hargaEceran || 0) > 0
+                            ? (nilaiKeuntungan / (product.hargaEceran || 1)) *
+                              100
+                            : null;
+
+                        return (
+                          <tr
+                            key={product.idProduk}
+                            className="hover:bg-[#F8FAFF] transition-colors"
+                          >
+                            <td className="py-3.5 px-2.5">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="w-11 h-11 rounded-xl bg-[#E7EFFF] overflow-hidden shrink-0 flex items-center justify-center text-[#4737FF] border border-[#E6E8F0]">
+                                  {imgSrc ? (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img
+                                      src={imgSrc}
+                                      alt={product.namaProduk}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    <Snowflake className="w-4 h-4" />
+                                  )}
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <span className="inline-block font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-[#F1F3F8] text-[#4B5068] whitespace-nowrap">
+                                    {product.idProduk}
+                                  </span>
+                                  <p
+                                    className="font-bold text-[#171725] leading-snug line-clamp-2 break-words mt-0.5"
+                                    title={product.namaProduk}
+                                  >
+                                    {product.namaProduk}
+                                  </p>
+                                  {product.deskripsiProduk && (
+                                    <p
+                                      className="text-xs text-[#5F6479] truncate mt-0.5"
+                                      title={product.deskripsiProduk}
+                                    >
+                                      {product.deskripsiProduk}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+
+                            <td className="py-3.5 px-2.5 whitespace-nowrap">
+                              <span
+                                className="inline-block max-w-full truncate whitespace-nowrap px-2 py-1 rounded-lg bg-[#E7EFFF] text-[#4737FF] text-xs font-bold align-middle"
+                                title={product.kategori}
+                              >
+                                {product.kategori}
+                              </span>
+                            </td>
+
+                            <td className="py-3.5 px-2.5 tabular-nums">
+                              <div className="font-extrabold text-[#4737FF] whitespace-nowrap">
+                                {formatRupiah(product.hargaEceran)}
+                              </div>
+                              {product.isClearance && product.hargaClearance && (
+                                <div className="mt-1 inline-block max-w-full px-1.5 py-0.5 rounded bg-[#FFEDD5] text-[#C2410C] text-[11px] font-bold leading-tight break-words">
+                                  Promo: {formatRupiah(product.hargaClearance)}{' '}
+                                  (-{product.diskonPersen}%)
+                                </div>
+                              )}
+                              {product.tieringPrices &&
+                                product.tieringPrices.length > 0 && (
+                                  <div className="mt-0.5 text-xs font-bold text-[#0F5132] leading-snug">
+                                    {product.tieringPrices.length} Aturan Grosir
+                                  </div>
+                                )}
+                            </td>
+
+                            <td className="py-3.5 px-2.5 whitespace-nowrap font-semibold text-[#171725] tabular-nums">
+                              {hasModal ? (
+                                <span className="whitespace-nowrap">
+                                  {formatRupiah(product.hargaModal as number)}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-[#C2410C] text-xs font-semibold whitespace-nowrap">
+                                  Belum diisi
+                                </span>
+                              )}
+                            </td>
+
+                            <td className="py-3.5 px-2.5 tabular-nums">
+                              {nilaiKeuntungan !== null ? (
+                                <div className="space-y-0.5">
+                                  <div
+                                    className={`whitespace-nowrap ${
+                                      nilaiKeuntungan < 0
+                                        ? 'text-[#B91C1C] font-bold'
+                                        : marginPct !== null && marginPct < 10
+                                          ? 'text-[#C2410C] font-bold'
+                                          : 'text-[#0F5132] font-bold'
+                                    }`}
+                                  >
+                                    {formatRupiah(nilaiKeuntungan)}
+                                  </div>
+                                  <div
+                                    className={`text-xs font-semibold whitespace-nowrap ${
+                                      marginPct !== null && marginPct < 0
+                                        ? 'text-[#B91C1C]'
+                                        : marginPct !== null && marginPct < 10
+                                          ? 'text-[#C2410C]'
+                                          : 'text-[#4B5068]'
+                                    }`}
+                                  >
+                                    {formatMarginPersen(marginPct)}
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-[#5F6479] whitespace-nowrap">
+                                  -
+                                </span>
+                              )}
+                            </td>
+
+                            <td className="py-3.5 px-2.5 text-xs text-[#4B5068] font-medium tabular-nums">
+                              <div className="whitespace-nowrap">
+                                {formatWeightDisplay(product.berat)}
+                              </div>
+                              {product.volume ? (
+                                <div className="text-[11px] text-[#5F6479] whitespace-nowrap mt-0.5">
+                                  {product.volume} ml
+                                </div>
+                              ) : null}
+                            </td>
+
+                            <td className="py-3.5 px-2.5 whitespace-nowrap tabular-nums">
+                              <span
+                                className={`text-xs font-bold whitespace-nowrap ${
+                                  stock > 0
+                                    ? 'text-[#0F5132]'
+                                    : 'text-[#B91C1C]'
+                                }`}
+                              >
+                                {stock} unit
+                              </span>
+                            </td>
+
+                            <td className="py-3.5 px-2.5 whitespace-nowrap">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold whitespace-nowrap ${
+                                  isActive
+                                    ? 'bg-[#ECFDF5] text-[#0F5132]'
+                                    : 'bg-[#F1F3F8] text-[#4B5068]'
+                                }`}
+                              >
+                                {isActive ? 'Aktif' : 'Nonaktif'}
+                              </span>
+                            </td>
+
+                            <td className="py-3.5 px-2.5 text-right whitespace-nowrap">
+                              <div className="flex items-center justify-end gap-1.5 flex-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setTieringTargetProduct(product)
+                                  }
+                                  className="min-h-[32px] inline-flex items-center gap-1 px-2 py-1 rounded-xl border border-[#4737FF]/30 bg-[#E7EFFF] hover:bg-[#D1CDFF] text-[#4737FF] text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                                >
+                                  <Tag className="w-3 h-3 shrink-0" />
+                                  <span>Grosir</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleOpenCreateBatch(product.idProduk)
+                                  }
+                                  className="min-h-[32px] inline-flex items-center gap-1 px-2 py-1 rounded-xl border border-[#F75C03]/35 bg-[#FFEDD5] hover:bg-[#FED7AA] text-[#C2410C] text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                                >
+                                  <Plus className="w-3 h-3 shrink-0" />
+                                  <span>Batch</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditProduct(product)}
+                                  className="min-h-[32px] inline-flex items-center gap-1 px-2 py-1 rounded-xl border border-[#E6E8F0] bg-white hover:border-[#4737FF] text-[#171725] text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                                >
+                                  <Pencil className="w-3 h-3 shrink-0" />
+                                  <span>Edit</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteProductTarget(product)
+                                  }
+                                  className="min-h-[32px] inline-flex items-center gap-1 px-2 py-1 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-[#B91C1C] text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3 shrink-0" />
+                                  <span>Hapus</span>
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>
 
-              <TablePagination
-                currentPage={safeProductPage}
-                totalItems={filteredProducts.length}
-                pageSize={PRODUCTS_PAGE_SIZE}
-                itemLabel="produk"
-                onPageChange={setProductPage}
-              />
+              {filteredProducts.length > 0 && (
+                <TablePagination
+                  currentPage={safeProductPage}
+                  totalItems={filteredProducts.length}
+                  pageSize={PRODUCTS_PAGE_SIZE}
+                  itemLabel="produk"
+                  onPageChange={setProductPage}
+                />
+              )}
             </>
           )}
         </section>

@@ -14,10 +14,19 @@ import {
   AlertCircle,
   FileText,
   LogIn,
+  Info,
+  X,
 } from 'lucide-react';
 import { api } from '@/lib/axios';
 import { BRAND_NAME } from '@/lib/brand';
-import { formatRupiah, formatWaktuSingkat, getErrorMessage } from '@/lib/utils';
+import {
+  formatRupiah,
+  formatWaktuSingkat,
+  getErrorMessage,
+  isSettledPaymentStatus,
+  normalizeOrderQuery,
+  UUID_REGEX,
+} from '@/lib/utils';
 import { OrderResponse } from '@/types/api';
 import { useAuthStore } from '@/store/auth-store';
 import ShopSidebar from '@/components/shop/sidebar';
@@ -25,9 +34,9 @@ import ShopSidebar from '@/components/shop/sidebar';
 const emptySubscribe = () => () => {};
 
 function getOrderStatusLabel(status: string): string {
-  const s = (status || '').toUpperCase();
+  const s = (status || '').trim().toUpperCase();
   if (s === 'PENDING' || s === 'MENUNGGU_PEMBAYARAN') return 'Menunggu Pembayaran';
-  if (s === 'LUNAS' || s === 'DIBAYAR') return 'Sudah Dibayar';
+  if (isSettledPaymentStatus(s)) return 'Sudah Dibayar';
   if (s === 'DIPROSES') return 'Sedang Diproses';
   if (s === 'DIKIRIM') return 'Sedang Dikirim';
   if (s === 'SELESAI') return 'Selesai';
@@ -41,8 +50,8 @@ function getOrderStatusLabel(status: string): string {
 }
 
 function getOrderStatusBadge(status: string): string {
-  const s = (status || '').toUpperCase();
-  if (s === 'LUNAS' || s === 'DIBAYAR' || s === 'SELESAI') {
+  const s = (status || '').trim().toUpperCase();
+  if (isSettledPaymentStatus(s) || s === 'SELESAI') {
     return 'bg-[#ECFDF5] text-[#0F5132] border border-[#159A68]/30';
   }
   if (s === 'DIPROSES' || s === 'DIKIRIM') {
@@ -64,6 +73,7 @@ export default function OrdersHistoryPage() {
   );
   const [trackOrderId, setTrackOrderId] = useState('');
   const [trackError, setTrackError] = useState<string | null>(null);
+  const [trackInfo, setTrackInfo] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
 
   const activeUser = mounted ? user : null;
@@ -83,12 +93,29 @@ export default function OrdersHistoryPage() {
     enabled: Boolean(activeUser),
   });
 
+  const cleanQuery = useMemo(
+    () => normalizeOrderQuery(trackOrderId),
+    [trackOrderId]
+  );
+
   const filteredOrders = useMemo(() => {
-    if (statusFilter === 'ALL') return myOrders;
-    return myOrders.filter(
-      (o) => (o.status || '').toUpperCase() === statusFilter
-    );
-  }, [myOrders, statusFilter]);
+    return myOrders.filter((order) => {
+      const matchesStatus =
+        statusFilter === 'ALL' ||
+        (order.status || '').toUpperCase() === statusFilter;
+      if (!matchesStatus) return false;
+      if (!cleanQuery) return true;
+
+      const orderIdLower = (order.idOrder || '').toLowerCase();
+      if (orderIdLower.includes(cleanQuery)) return true;
+
+      return Boolean(
+        order.items?.some((item) =>
+          (item.namaProduk || '').toLowerCase().includes(cleanQuery)
+        )
+      );
+    });
+  }, [myOrders, statusFilter, cleanQuery]);
 
   const statusTabs = useMemo(() => {
     const unique = Array.from(
@@ -100,12 +127,55 @@ export default function OrdersHistoryPage() {
   const handleTrackById = (e: React.FormEvent) => {
     e.preventDefault();
     setTrackError(null);
-    const cleanId = trackOrderId.trim().replace(/^#/, '');
-    if (!cleanId) {
+    setTrackInfo(null);
+
+    const query = normalizeOrderQuery(trackOrderId);
+    if (!query) {
       setTrackError('Masukkan nomor pesanan yang ingin dilacak.');
       return;
     }
-    router.push(`/orders/${encodeURIComponent(cleanId)}`);
+
+    // 1. Prioritaskan exact UUID di daftar pesanan lokal
+    const exactMatch = myOrders.find(
+      (o) => (o.idOrder || '').toLowerCase() === query
+    );
+    if (exactMatch) {
+      router.push(`/orders/${exactMatch.idOrder}`);
+      return;
+    }
+
+    // 2. Cari kecocokan prefix nomor pesanan di daftar pesanan lokal
+    const prefixMatches = myOrders.filter((o) =>
+      (o.idOrder || '').toLowerCase().startsWith(query)
+    );
+
+    if (prefixMatches.length === 1) {
+      router.push(`/orders/${prefixMatches[0].idOrder}`);
+      return;
+    }
+
+    if (prefixMatches.length > 1) {
+      if (statusFilter !== 'ALL') {
+        const visiblePrefixMatches = prefixMatches.filter(
+          (o) => (o.status || '').toUpperCase() === statusFilter
+        );
+        if (visiblePrefixMatches.length < prefixMatches.length) {
+          setStatusFilter('ALL');
+        }
+      }
+      setTrackInfo(
+        `Ditemukan ${prefixMatches.length} pesanan yang cocok. Silakan pilih pesanan yang dimaksud dari daftar di bawah.`
+      );
+      return;
+    }
+
+    // 3. Jika tidak ada di daftar lokal, hanya redirect bila format UUID penuh valid
+    if (UUID_REGEX.test(query)) {
+      router.push(`/orders/${encodeURIComponent(query)}`);
+      return;
+    }
+
+    setTrackError('Nomor pesanan tidak ditemukan pada riwayat akun Anda.');
   };
 
   return (
@@ -156,10 +226,28 @@ export default function OrdersHistoryPage() {
                 <input
                   type="text"
                   value={trackOrderId}
-                  onChange={(e) => setTrackOrderId(e.target.value)}
-                  placeholder="Masukkan nomor pesanan Anda..."
-                  className="w-full min-h-[44px] rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-10 pr-4 py-2.5 text-base sm:text-sm font-mono text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus:outline-none transition-colors"
+                  onChange={(e) => {
+                    setTrackOrderId(e.target.value);
+                    setTrackError(null);
+                    setTrackInfo(null);
+                  }}
+                  placeholder="Cari nomor pesanan (mis. #E04EB640) atau nama produk..."
+                  className="w-full min-h-[44px] rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-10 pr-10 py-2.5 text-base sm:text-sm font-mono text-[#171725] placeholder:font-sans placeholder:text-[#5F6479] focus:border-[#4737FF] focus:outline-none transition-colors"
                 />
+                {trackOrderId && (
+                  <button
+                    type="button"
+                    aria-label="Hapus pencarian"
+                    onClick={() => {
+                      setTrackOrderId('');
+                      setTrackError(null);
+                      setTrackInfo(null);
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-[#5F6479] hover:text-[#171725] hover:bg-[#E6E8F0]/60 transition-colors cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
               </div>
               <button
                 type="submit"
@@ -170,10 +258,24 @@ export default function OrdersHistoryPage() {
               </button>
             </form>
 
+            {trackInfo && (
+              <div
+                role="status"
+                className="mt-3 flex items-start gap-2 rounded-xl bg-[#EFF6FF] border border-[#2563EB]/25 px-3.5 py-2.5 text-xs text-[#1D4ED8] font-medium"
+              >
+                <Info className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{trackInfo}</span>
+              </div>
+            )}
+
             {trackError && (
-              <p className="mt-2 text-xs text-[#B91C1C] font-medium">
-                {trackError}
-              </p>
+              <div
+                role="alert"
+                className="mt-3 flex items-start gap-2 rounded-xl bg-[#FEF2F2] border border-[#E5484D]/30 px-3.5 py-2.5 text-xs text-[#B91C1C] font-medium"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{trackError}</span>
+              </div>
             )}
           </section>
 
@@ -249,23 +351,55 @@ export default function OrdersHistoryPage() {
               </button>
             </div>
           ) : filteredOrders.length === 0 ? (
-            <div className="ff-card bg-white p-10 text-center my-4">
-              <ShoppingBag className="w-10 h-10 text-[#4737FF]/60 mx-auto mb-3" />
-              <h3 className="font-heading text-base font-bold text-[#171725] mb-1">
-                Belum Ada Riwayat Pesanan
-              </h3>
-              <p className="text-sm text-[#4B5068] mb-5">
-                Anda belum memiliki riwayat pesanan pada kategori ini. Mari mulai
-                belanja produk frozen food pilihan Anda.
-              </p>
-              <Link
-                href="/"
-                className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-bold shadow-sm shadow-[#F75C03]/25 transition-all"
-              >
-                <span>Belanja Sekarang</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-            </div>
+            cleanQuery && myOrders.length > 0 ? (
+              <div className="ff-card bg-white p-10 text-center my-4">
+                <Search className="w-10 h-10 text-[#4737FF]/60 mx-auto mb-3" />
+                <h3 className="font-heading text-base font-bold text-[#171725] mb-1">
+                  Pesanan Tidak Ditemukan
+                </h3>
+                <p className="text-sm text-[#4B5068] mb-5">
+                  Tidak ada pesanan yang cocok dengan kata kunci{' '}
+                  <strong className="font-mono text-[#171725]">
+                    {trackOrderId.trim()}
+                  </strong>
+                  {statusFilter !== 'ALL'
+                    ? ` pada status ${getOrderStatusLabel(statusFilter)}`
+                    : ''}
+                  .
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrackOrderId('');
+                    setTrackError(null);
+                    setTrackInfo(null);
+                    setStatusFilter('ALL');
+                  }}
+                  className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white border border-[#E6E8F0] hover:bg-[#F8FAFF] text-[#171725] text-sm font-semibold transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4 text-[#4737FF]" />
+                  <span>Reset Pencarian</span>
+                </button>
+              </div>
+            ) : (
+              <div className="ff-card bg-white p-10 text-center my-4">
+                <ShoppingBag className="w-10 h-10 text-[#4737FF]/60 mx-auto mb-3" />
+                <h3 className="font-heading text-base font-bold text-[#171725] mb-1">
+                  Belum Ada Riwayat Pesanan
+                </h3>
+                <p className="text-sm text-[#4B5068] mb-5">
+                  Anda belum memiliki riwayat pesanan pada kategori ini. Mari
+                  mulai belanja produk frozen food pilihan Anda.
+                </p>
+                <Link
+                  href="/"
+                  className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-bold shadow-sm shadow-[#F75C03]/25 transition-all"
+                >
+                  <span>Belanja Sekarang</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              </div>
+            )
           ) : (
             <div className="space-y-4">
               {filteredOrders.map((order) => {

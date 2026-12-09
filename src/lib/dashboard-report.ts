@@ -1,4 +1,13 @@
 import type {
+  Alignment,
+  Borders,
+  CellValue,
+  FillPattern,
+  Font,
+  Worksheet,
+} from 'exceljs';
+import { BRAND_NAME } from '@/lib/brand';
+import type {
   LaporanPenjualanResponse,
   OmzetHarianItem,
   ProdukTerlarisItem,
@@ -267,23 +276,9 @@ export function computeKpiDelta(
   return { direction: 'flat', pct: 0, label: '0%' };
 }
 
-function escapeCsvCell(value: string | number | null | undefined): string {
-  if (typeof value === 'number') {
-    return Number.isFinite(value) ? String(value) : '';
-  }
-  const raw = value === null || value === undefined ? '' : String(value);
-  const safe = raw !== '-' && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  if (/[",\r\n]/.test(safe)) {
-    return `"${safe.replace(/"/g, '""')}"`;
-  }
-  return safe;
-}
+export type ExcelJsModule = typeof import('exceljs');
 
-function csvRow(cells: (string | number | null | undefined)[]): string {
-  return cells.map(escapeCsvCell).join(',');
-}
-
-export interface DashboardCsvPayload {
+export interface DashboardExcelPayload {
   dari: string;
   sampai: string;
   omzet: ReportResponse;
@@ -292,129 +287,489 @@ export interface DashboardCsvPayload {
   topProducts: ProdukTerlarisItem[];
 }
 
-export function buildDashboardCsvContent({
-  dari,
-  sampai,
-  omzet,
-  sales,
-  harian,
-  topProducts,
-}: DashboardCsvPayload): string {
+const EXCEL_MIME_TYPE =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const TOTAL_REPORT_COLUMNS = 7;
+const MIN_COLUMN_WIDTH = 12;
+const MIN_DATE_COLUMN_WIDTH = 14;
+const TEXT_COLUMN_BUFFER = 4;
+
+const FONT_BASE: Partial<Font> = {
+  name: 'Calibri',
+  size: 11,
+  color: { argb: 'FF171725' },
+};
+
+const FONT_TITLE: Partial<Font> = {
+  ...FONT_BASE,
+  size: 14,
+  bold: true,
+};
+
+const FONT_SECTION: Partial<Font> = {
+  ...FONT_BASE,
+  size: 12,
+  bold: true,
+};
+
+const FONT_BOLD: Partial<Font> = {
+  ...FONT_BASE,
+  bold: true,
+};
+
+const HEADER_FILL: FillPattern = {
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb: 'FFEEF2FF' },
+};
+
+const ZEBRA_FILL: FillPattern = {
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb: 'FFF8FAFC' },
+};
+
+const THIN_BORDER_SIDE = {
+  style: 'thin' as const,
+  color: { argb: 'FFCBD5E1' },
+};
+
+const TABLE_CELL_BORDER: Partial<Borders> = {
+  top: THIN_BORDER_SIDE,
+  left: THIN_BORDER_SIDE,
+  bottom: THIN_BORDER_SIDE,
+  right: THIN_BORDER_SIDE,
+};
+
+const HEADER_BOTTOM_BORDER: Partial<Borders> = {
+  top: THIN_BORDER_SIDE,
+  left: THIN_BORDER_SIDE,
+  bottom: { style: 'thin', color: { argb: 'FF94A3B8' } },
+  right: THIN_BORDER_SIDE,
+};
+
+const NUM_FMT_INTEGER = '#,##0';
+const NUM_FMT_DECIMAL = '0.00';
+const NUM_FMT_TEXT = '@';
+
+function getCellDisplayLength(
+  value: CellValue,
+  numFmt?: string,
+  font?: Partial<Font>
+): number {
+  if (value === null || value === undefined) return 0;
+
+  let baseLength = 0;
+
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return 0;
+    if (numFmt === NUM_FMT_DECIMAL) {
+      baseLength = value.toFixed(2).length;
+    } else if (numFmt === NUM_FMT_INTEGER) {
+      baseLength = Math.round(value).toLocaleString('id-ID').length;
+    } else {
+      baseLength = String(value).length;
+    }
+  } else if (typeof value === 'string') {
+    if (value.length === 0) return 0;
+    baseLength = Math.max(
+      ...value.split(/\r?\n/).map((line) => line.length)
+    );
+  } else if (value instanceof Date) {
+    baseLength = 10;
+  } else {
+    baseLength = String(value).length;
+  }
+
+  if (baseLength === 0) return 0;
+
+  const sizeScale = font?.size && font.size > 11 ? font.size / 11 : 1;
+  const boldScale = font?.bold ? 1.08 : 1;
+
+  return Math.ceil(baseLength * sizeScale * boldScale);
+}
+
+function styleTableHeaderRow(
+  worksheet: Worksheet,
+  rowNumber: number,
+  columnCount: number,
+  alignments: Partial<Alignment>[]
+): void {
+  const row = worksheet.getRow(rowNumber);
+  row.height = 22;
+  for (let col = 1; col <= columnCount; col += 1) {
+    const cell = row.getCell(col);
+    cell.font = FONT_BOLD;
+    cell.fill = HEADER_FILL;
+    cell.border = HEADER_BOTTOM_BORDER;
+    cell.alignment = {
+      vertical: 'middle',
+      horizontal: alignments[col - 1]?.horizontal ?? 'left',
+    };
+  }
+}
+
+function styleDataRow(
+  worksheet: Worksheet,
+  rowNumber: number,
+  columnCount: number,
+  options: {
+    alignments: Partial<Alignment>[];
+    numFmts?: (string | undefined)[];
+    striped?: boolean;
+  }
+): void {
+  const row = worksheet.getRow(rowNumber);
+  row.height = 20;
+  for (let col = 1; col <= columnCount; col += 1) {
+    const cell = row.getCell(col);
+    cell.font = FONT_BASE;
+    cell.border = TABLE_CELL_BORDER;
+    if (options.striped) {
+      cell.fill = ZEBRA_FILL;
+    }
+    cell.alignment = {
+      vertical: 'middle',
+      horizontal: options.alignments[col - 1]?.horizontal ?? 'left',
+    };
+    const fmt = options.numFmts?.[col - 1];
+    if (fmt) {
+      cell.numFmt = fmt;
+    }
+  }
+}
+
+function autoFitWorksheetColumns(
+  worksheet: Worksheet,
+  columnCount: number,
+  dateColumnIndices: ReadonlySet<number>,
+  mergedTitleRowNumbers: ReadonlySet<number>
+): void {
+  for (let col = 1; col <= columnCount; col += 1) {
+    let maxLength = 0;
+
+    worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+      if (mergedTitleRowNumbers.has(rowNumber)) return;
+      const cell = row.getCell(col);
+      if (cell.isMerged) return;
+      const displayLength = getCellDisplayLength(
+        cell.value,
+        cell.numFmt,
+        cell.font
+      );
+      if (displayLength > maxLength) {
+        maxLength = displayLength;
+      }
+    });
+
+    const minWidth = dateColumnIndices.has(col)
+      ? MIN_DATE_COLUMN_WIDTH
+      : MIN_COLUMN_WIDTH;
+    worksheet.getColumn(col).width = Math.max(
+      minWidth,
+      maxLength + TEXT_COLUMN_BUFFER
+    );
+  }
+}
+
+export async function buildDashboardExcelBuffer(
+  ExcelJS: ExcelJsModule,
+  { dari, sampai, omzet, sales, harian, topProducts }: DashboardExcelPayload
+): Promise<ArrayBuffer> {
   const unpaidOrders = Math.max(
     0,
     (sales.jumlahPesanan ?? 0) - (omzet.jumlahTransaksiLunas ?? 0)
   );
 
-  const lines: string[] = [];
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = BRAND_NAME;
+  workbook.created = new Date();
 
-  lines.push(csvRow(['Ringkasan Laporan Omzet & Penjualan']));
-  lines.push(csvRow(['Periode', formatRentangTanggal(dari, sampai)]));
-  lines.push(csvRow(['Tanggal Mulai', dari]));
-  lines.push(csvRow(['Tanggal Akhir', sampai]));
-  lines.push('');
-  lines.push(csvRow(['Metrik', 'Nilai']));
-  lines.push(
-    csvRow(['Omzet / Penjualan (Rp)', Math.round(omzet.totalOmzet ?? 0)])
-  );
-  lines.push(csvRow(['HPP Total (Rp)', Math.round(omzet.hppTotal ?? 0)]));
-  lines.push(csvRow(['Laba Kotor (Rp)', Math.round(omzet.labaKotor ?? 0)]));
-  lines.push(
-    csvRow([
-      'Margin Kotor (%)',
-      typeof omzet.marginPersen === 'number'
-        ? Number(omzet.marginPersen.toFixed(2))
-        : '-',
-    ])
-  );
-  lines.push(csvRow(['Item Tanpa Modal', omzet.jumlahItemTanpaModal ?? 0]));
-  lines.push(
-    csvRow([
-      'Status Modal',
-      omzet.modalEstimasi || (omzet.jumlahItemTanpaModal ?? 0) > 0
-        ? 'Estimasi / Belum Lengkap'
-        : 'Aktual',
-    ])
-  );
-  lines.push(csvRow(['Transaksi Lunas', omzet.jumlahTransaksiLunas ?? 0]));
-  lines.push(
-    csvRow([
-      'Rata-rata per Transaksi (Rp)',
-      Math.round(omzet.rataRataTransaksi ?? 0),
-    ])
-  );
-  lines.push(csvRow(['Unit Terjual', sales.totalUnitTerjual ?? 0]));
-  lines.push(csvRow(['Omzet B2C (Rp)', Math.round(omzet.totalOmzetB2C ?? 0)]));
-  lines.push(csvRow(['Omzet B2B (Rp)', Math.round(omzet.totalOmzetB2B ?? 0)]));
-  lines.push(csvRow(['Pesanan Masuk', sales.jumlahPesanan ?? 0]));
-  lines.push(csvRow(['Pesanan Belum Lunas', unpaidOrders]));
-
-  lines.push('');
-  lines.push(csvRow(['Tren Harian (Penjualan & Laba Kotor)']));
-  lines.push(
-    csvRow([
-      'Tanggal',
-      'Omzet / Penjualan (Rp)',
-      'Laba Kotor (Rp)',
-      'Jumlah Transaksi',
-      'Omzet B2C (Rp)',
-      'Omzet B2B (Rp)',
-      'Unit Terjual',
-    ])
-  );
-  for (const row of harian) {
-    lines.push(
-      csvRow([
-        row.tanggal,
-        Math.round(row.omzetBersih ?? 0),
-        Math.round(row.labaKotor ?? 0),
-        row.jumlahTransaksi ?? 0,
-        Math.round(row.omzetB2C ?? 0),
-        Math.round(row.omzetB2B ?? 0),
-        row.unitTerjual ?? 0,
-      ])
-    );
-  }
-
-  lines.push('');
-  lines.push(csvRow(['Produk Terlaris (Top 5)']));
-  lines.push(
-    csvRow([
-      'Peringkat',
-      'ID Produk',
-      'Nama Produk',
-      'Unit Terjual',
-      'Omzet (Rp)',
-      'Laba Kotor (Rp)',
-      'Margin (%)',
-    ])
-  );
-  topProducts.slice(0, 5).forEach((item, idx) => {
-    lines.push(
-      csvRow([
-        idx + 1,
-        item.idProduk,
-        item.namaProduk,
-        item.totalUnitTerjual ?? 0,
-        Math.round(item.totalPenjualan ?? 0),
-        typeof item.labaKotor === 'number' ? Math.round(item.labaKotor) : '-',
-        typeof item.marginPersen === 'number'
-          ? Number(item.marginPersen.toFixed(2))
-          : '-',
-      ])
-    );
+  const worksheet = workbook.addWorksheet('Laporan Omzet', {
+    views: [{ showGridLines: true }],
   });
 
-  // UTF-8 BOM agar Excel membaca karakter & pemisah dengan benar
-  return '\uFEFF' + lines.join('\r\n');
+  const mergedTitleRows = new Set<number>();
+
+  // === Bagian 1: Ringkasan Laporan Omzet & Penjualan ===
+  const titleRow = worksheet.addRow(['Ringkasan Laporan Omzet & Penjualan']);
+  titleRow.height = 24;
+  titleRow.getCell(1).font = FONT_TITLE;
+  titleRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'left' };
+  worksheet.mergeCells(titleRow.number, 1, titleRow.number, TOTAL_REPORT_COLUMNS);
+  mergedTitleRows.add(titleRow.number);
+
+  const metaRows: { label: string; value: string; isDate?: boolean }[] = [
+    { label: 'Periode', value: formatRentangTanggal(dari, sampai) },
+    { label: 'Tanggal Mulai', value: dari, isDate: true },
+    { label: 'Tanggal Akhir', value: sampai, isDate: true },
+  ];
+
+  for (const meta of metaRows) {
+    const row = worksheet.addRow([meta.label, meta.value]);
+    row.height = 20;
+    row.getCell(1).font = FONT_BOLD;
+    row.getCell(1).alignment = { vertical: 'middle', horizontal: 'left' };
+    row.getCell(2).font = FONT_BASE;
+    row.getCell(2).alignment = { vertical: 'middle', horizontal: 'left' };
+    if (meta.isDate) {
+      row.getCell(2).numFmt = NUM_FMT_TEXT;
+    }
+  }
+
+  worksheet.addRow([]);
+
+  // === Bagian 2: Metrik & Nilai ===
+  const metricHeaderRow = worksheet.addRow(['Metrik', 'Nilai']);
+  styleTableHeaderRow(worksheet, metricHeaderRow.number, 2, [
+    { horizontal: 'left' },
+    { horizontal: 'right' },
+  ]);
+
+  const marginKotorValue: number | string =
+    typeof omzet.marginPersen === 'number' && Number.isFinite(omzet.marginPersen)
+      ? Number(omzet.marginPersen.toFixed(2))
+      : '-';
+
+  const metricRows: { label: string; value: number | string; numFmt?: string }[] = [
+    {
+      label: 'Omzet / Penjualan (Rp)',
+      value: Math.round(omzet.totalOmzet ?? 0),
+      numFmt: NUM_FMT_INTEGER,
+    },
+    {
+      label: 'HPP Total (Rp)',
+      value: Math.round(omzet.hppTotal ?? 0),
+      numFmt: NUM_FMT_INTEGER,
+    },
+    {
+      label: 'Laba Kotor (Rp)',
+      value: Math.round(omzet.labaKotor ?? 0),
+      numFmt: NUM_FMT_INTEGER,
+    },
+    {
+      label: 'Margin Kotor (%)',
+      value: marginKotorValue,
+      numFmt: typeof marginKotorValue === 'number' ? NUM_FMT_DECIMAL : undefined,
+    },
+    {
+      label: 'Item Tanpa Modal',
+      value: omzet.jumlahItemTanpaModal ?? 0,
+      numFmt: NUM_FMT_INTEGER,
+    },
+    {
+      label: 'Status Modal',
+      value:
+        omzet.modalEstimasi || (omzet.jumlahItemTanpaModal ?? 0) > 0
+          ? 'Estimasi / Belum Lengkap'
+          : 'Aktual',
+    },
+    {
+      label: 'Transaksi Lunas',
+      value: omzet.jumlahTransaksiLunas ?? 0,
+      numFmt: NUM_FMT_INTEGER,
+    },
+    {
+      label: 'Rata-rata per Transaksi (Rp)',
+      value: Math.round(omzet.rataRataTransaksi ?? 0),
+      numFmt: NUM_FMT_INTEGER,
+    },
+    {
+      label: 'Unit Terjual',
+      value: sales.totalUnitTerjual ?? 0,
+      numFmt: NUM_FMT_INTEGER,
+    },
+    {
+      label: 'Omzet B2C (Rp)',
+      value: Math.round(omzet.totalOmzetB2C ?? 0),
+      numFmt: NUM_FMT_INTEGER,
+    },
+    {
+      label: 'Omzet B2B (Rp)',
+      value: Math.round(omzet.totalOmzetB2B ?? 0),
+      numFmt: NUM_FMT_INTEGER,
+    },
+    {
+      label: 'Pesanan Masuk',
+      value: sales.jumlahPesanan ?? 0,
+      numFmt: NUM_FMT_INTEGER,
+    },
+    {
+      label: 'Pesanan Belum Lunas',
+      value: unpaidOrders,
+      numFmt: NUM_FMT_INTEGER,
+    },
+  ];
+
+  metricRows.forEach((metric, index) => {
+    const row = worksheet.addRow([metric.label, metric.value]);
+    styleDataRow(worksheet, row.number, 2, {
+      alignments: [{ horizontal: 'left' }, { horizontal: 'right' }],
+      numFmts: [undefined, metric.numFmt],
+      striped: index % 2 === 1,
+    });
+  });
+
+  worksheet.addRow([]);
+
+  // === Bagian 3: Tren Harian (Penjualan & Laba Kotor) ===
+  const dailyTitleRow = worksheet.addRow(['Tren Harian (Penjualan & Laba Kotor)']);
+  dailyTitleRow.height = 22;
+  dailyTitleRow.getCell(1).font = FONT_SECTION;
+  dailyTitleRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'left' };
+  worksheet.mergeCells(
+    dailyTitleRow.number,
+    1,
+    dailyTitleRow.number,
+    TOTAL_REPORT_COLUMNS
+  );
+  mergedTitleRows.add(dailyTitleRow.number);
+
+  const dailyHeaderRow = worksheet.addRow([
+    'Tanggal',
+    'Omzet / Penjualan (Rp)',
+    'Laba Kotor (Rp)',
+    'Jumlah Transaksi',
+    'Omzet B2C (Rp)',
+    'Omzet B2B (Rp)',
+    'Unit Terjual',
+  ]);
+  const dailyAlignments: Partial<Alignment>[] = [
+    { horizontal: 'left' },
+    { horizontal: 'right' },
+    { horizontal: 'right' },
+    { horizontal: 'right' },
+    { horizontal: 'right' },
+    { horizontal: 'right' },
+    { horizontal: 'right' },
+  ];
+  styleTableHeaderRow(
+    worksheet,
+    dailyHeaderRow.number,
+    TOTAL_REPORT_COLUMNS,
+    dailyAlignments
+  );
+
+  harian.forEach((item, index) => {
+    const row = worksheet.addRow([
+      item.tanggal,
+      Math.round(item.omzetBersih ?? 0),
+      Math.round(item.labaKotor ?? 0),
+      item.jumlahTransaksi ?? 0,
+      Math.round(item.omzetB2C ?? 0),
+      Math.round(item.omzetB2B ?? 0),
+      item.unitTerjual ?? 0,
+    ]);
+    styleDataRow(worksheet, row.number, TOTAL_REPORT_COLUMNS, {
+      alignments: dailyAlignments,
+      numFmts: [
+        NUM_FMT_TEXT,
+        NUM_FMT_INTEGER,
+        NUM_FMT_INTEGER,
+        NUM_FMT_INTEGER,
+        NUM_FMT_INTEGER,
+        NUM_FMT_INTEGER,
+        NUM_FMT_INTEGER,
+      ],
+      striped: index % 2 === 1,
+    });
+  });
+
+  worksheet.addRow([]);
+
+  // === Bagian 4: Produk Terlaris (Top 5) ===
+  const topTitleRow = worksheet.addRow(['Produk Terlaris (Top 5)']);
+  topTitleRow.height = 22;
+  topTitleRow.getCell(1).font = FONT_SECTION;
+  topTitleRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'left' };
+  worksheet.mergeCells(
+    topTitleRow.number,
+    1,
+    topTitleRow.number,
+    TOTAL_REPORT_COLUMNS
+  );
+  mergedTitleRows.add(topTitleRow.number);
+
+  const topHeaderRow = worksheet.addRow([
+    'Peringkat',
+    'ID Produk',
+    'Nama Produk',
+    'Unit Terjual',
+    'Omzet (Rp)',
+    'Laba Kotor (Rp)',
+    'Margin (%)',
+  ]);
+  const topAlignments: Partial<Alignment>[] = [
+    { horizontal: 'center' },
+    { horizontal: 'left' },
+    { horizontal: 'left' },
+    { horizontal: 'right' },
+    { horizontal: 'right' },
+    { horizontal: 'right' },
+    { horizontal: 'right' },
+  ];
+  styleTableHeaderRow(
+    worksheet,
+    topHeaderRow.number,
+    TOTAL_REPORT_COLUMNS,
+    topAlignments
+  );
+
+  topProducts.slice(0, 5).forEach((item, index) => {
+    const labaKotorVal: number | string =
+      typeof item.labaKotor === 'number' && Number.isFinite(item.labaKotor)
+        ? Math.round(item.labaKotor)
+        : '-';
+    const marginVal: number | string =
+      typeof item.marginPersen === 'number' && Number.isFinite(item.marginPersen)
+        ? Number(item.marginPersen.toFixed(2))
+        : '-';
+
+    const row = worksheet.addRow([
+      index + 1,
+      item.idProduk,
+      item.namaProduk,
+      item.totalUnitTerjual ?? 0,
+      Math.round(item.totalPenjualan ?? 0),
+      labaKotorVal,
+      marginVal,
+    ]);
+    styleDataRow(worksheet, row.number, TOTAL_REPORT_COLUMNS, {
+      alignments: topAlignments,
+      numFmts: [
+        NUM_FMT_INTEGER,
+        NUM_FMT_TEXT,
+        NUM_FMT_TEXT,
+        NUM_FMT_INTEGER,
+        NUM_FMT_INTEGER,
+        typeof labaKotorVal === 'number' ? NUM_FMT_INTEGER : undefined,
+        typeof marginVal === 'number' ? NUM_FMT_DECIMAL : undefined,
+      ],
+      striped: index % 2 === 1,
+    });
+  });
+
+  // Auto-fit seluruh lebar kolom (kolom 1 & 2 memuat sel tanggal sehingga minimal lebar 14)
+  autoFitWorksheetColumns(
+    worksheet,
+    TOTAL_REPORT_COLUMNS,
+    new Set([1, 2]),
+    mergedTitleRows
+  );
+
+  return workbook.xlsx.writeBuffer();
 }
 
-export function triggerCsvDownload(payload: DashboardCsvPayload): void {
-  const csv = buildDashboardCsvContent(payload);
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+export function triggerExcelBlobDownload(
+  buffer: BlobPart,
+  dari: string,
+  sampai: string
+): void {
+  const blob = new Blob([buffer], { type: EXCEL_MIME_TYPE });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `laporan-omzet-${payload.dari}-sd-${payload.sampai}.csv`;
+  link.download = `laporan-omzet-${dari}-sd-${sampai}.xlsx`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

@@ -154,6 +154,16 @@ export default function AdminCustomersPage() {
 
   const trimmedSearch = searchQuery.trim();
   const hasActiveFilter = Boolean(trimmedSearch) || accountFilter !== 'ALL';
+  const emptyStateTitle =
+    customers.length === 0
+      ? 'Belum Ada Pelanggan Terdaftar'
+      : 'Data Pelanggan Tidak Ditemukan';
+  const emptyStateDescription =
+    customers.length === 0
+      ? 'Akun pelanggan retail maupun mitra usaha yang mendaftar akan tampil di sini.'
+      : trimmedSearch
+        ? `Tidak ada pelanggan yang cocok dengan kata kunci "${trimmedSearch}".`
+        : `Tidak ada pelanggan untuk kategori ${accountFilter === 'B2B' ? 'B2B Mitra' : 'B2C Retail'}.`;
 
   const resetFilters = () => {
     setSearchQuery('');
@@ -372,127 +382,33 @@ export default function AdminCustomersPage() {
           </div>
         )}
 
-        {!isLoading && !isError && filteredCustomers.length === 0 && (
-          <div className="rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0] p-8 text-center space-y-3">
-            <Users className="w-8 h-8 text-[#4737FF] mx-auto" />
-            <div className="space-y-1">
-              <p className="text-sm font-bold text-[#171725]">
-                {customers.length === 0
-                  ? 'Belum Ada Pelanggan Terdaftar'
-                  : 'Data Pelanggan Tidak Ditemukan'}
-              </p>
-              <p className="text-sm text-[#4B5068]">
-                {customers.length === 0
-                  ? 'Akun pelanggan retail maupun mitra usaha yang mendaftar akan tampil di sini.'
-                  : trimmedSearch
-                    ? `Tidak ada pelanggan yang cocok dengan kata kunci "${trimmedSearch}".`
-                    : `Tidak ada pelanggan untuk kategori ${accountFilter === 'B2B' ? 'B2B Mitra' : 'B2C Retail'}.`}
-              </p>
-            </div>
-            {hasActiveFilter && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="min-h-[40px] inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
-              >
-                Reset Filter
-              </button>
-            )}
-          </div>
-        )}
-
-        {!isLoading && !isError && filteredCustomers.length > 0 && (
+        {!isLoading && !isError && (
           <>
             {/* Mobile Card-List (< md) */}
-            <div className="space-y-3 md:hidden">
-              {paginatedCustomers.map((c) => {
-                const id = getCustomerId(c);
-                const isB2B = (c.tipeAkun || '').toUpperCase() === 'B2B';
-                const phone = c.noHp || c.noTelp || '-';
-                const isDeletingThis =
-                  deleteMutation.isPending &&
-                  deleteTarget !== null &&
-                  getCustomerId(deleteTarget) === id;
-
-                return (
-                  <article
-                    key={id || c.email}
-                    className="rounded-2xl border border-[#E6E8F0] bg-[#F8FAFF]/60 p-4 space-y-3"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-[#171725] break-words">
-                          {c.nama}
-                        </p>
-                        {c.namaPerusahaan && (
-                          <p className="text-xs font-semibold text-[#4737FF] mt-0.5 break-words">
-                            {c.namaPerusahaan}
-                          </p>
-                        )}
-                        {id && (
-                          <p className="text-xs font-mono text-[#5F6479] mt-0.5 tabular-nums break-all">
-                            ID: {id}
-                          </p>
-                        )}
-                      </div>
-
-                      <span
-                        className={`inline-flex shrink-0 px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                          isB2B
-                            ? 'bg-[#FFEDD5] text-[#C2410C]'
-                            : 'bg-[#E7EFFF] text-[#4737FF]'
-                        }`}
-                      >
-                        {isB2B ? 'B2B Mitra' : 'B2C Retail'}
-                      </span>
-                    </div>
-
-                    <div className="space-y-1.5 text-sm text-[#4B5068]">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Mail className="w-4 h-4 text-[#5F6479] shrink-0" />
-                        <span className="truncate">{c.email}</span>
-                      </div>
-                      <div className="flex items-center gap-2 tabular-nums">
-                        <Phone className="w-4 h-4 text-[#5F6479] shrink-0" />
-                        <span>{phone}</span>
-                      </div>
-                      <div className="flex items-start gap-2">
-                        <MapPin className="w-4 h-4 text-[#5F6479] shrink-0 mt-0.5" />
-                        <span className="text-xs leading-relaxed">
-                          {c.alamat || 'Belum dilengkapi'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="pt-2 border-t border-[#E6E8F0] flex justify-end">
-                      <button
-                        type="button"
-                        disabled={!id || isDeletingThis}
-                        onClick={() => setDeleteTarget(c)}
-                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-[#B91C1C] text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>{isDeletingThis ? 'Menghapus...' : 'Hapus'}</span>
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-
-            {/* Desktop Table (>= md) */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-[#E6E8F0] text-[#4B5068] uppercase tracking-wider text-xs">
-                    <th className="py-3 px-3 font-bold">Nama Pelanggan</th>
-                    <th className="py-3 px-3 font-bold">Tipe Akun</th>
-                    <th className="py-3 px-3 font-bold">Kontak</th>
-                    <th className="py-3 px-3 font-bold">Alamat</th>
-                    <th className="py-3 px-3 font-bold text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E6E8F0] text-sm">
+            <div className="md:hidden">
+              {filteredCustomers.length === 0 ? (
+                <div className="rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0] p-8 text-center space-y-3">
+                  <Users className="w-8 h-8 text-[#4737FF] mx-auto" />
+                  <div className="space-y-1">
+                    <p className="text-sm font-bold text-[#171725]">
+                      {emptyStateTitle}
+                    </p>
+                    <p className="text-sm text-[#4B5068]">
+                      {emptyStateDescription}
+                    </p>
+                  </div>
+                  {hasActiveFilter && (
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="min-h-[40px] inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
+                    >
+                      Reset Filter
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-3">
                   {paginatedCustomers.map((c) => {
                     const id = getCustomerId(c);
                     const isB2B = (c.tipeAkun || '').toUpperCase() === 'B2B';
@@ -503,27 +419,29 @@ export default function AdminCustomersPage() {
                       getCustomerId(deleteTarget) === id;
 
                     return (
-                      <tr
+                      <article
                         key={id || c.email}
-                        className="hover:bg-[#F8FAFF] transition-colors"
+                        className="rounded-2xl border border-[#E6E8F0] bg-[#F8FAFF]/60 p-4 space-y-3"
                       >
-                        <td className="py-3.5 px-3">
-                          <p className="font-bold text-[#171725]">{c.nama}</p>
-                          {c.namaPerusahaan && (
-                            <p className="text-xs text-[#4737FF] font-semibold mt-0.5">
-                              {c.namaPerusahaan}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-[#171725] break-words">
+                              {c.nama}
                             </p>
-                          )}
-                          {id && (
-                            <p className="text-xs font-mono text-[#5F6479] mt-0.5 tabular-nums">
-                              ID: {id}
-                            </p>
-                          )}
-                        </td>
+                            {c.namaPerusahaan && (
+                              <p className="text-xs font-semibold text-[#4737FF] mt-0.5 break-words">
+                                {c.namaPerusahaan}
+                              </p>
+                            )}
+                            {id && (
+                              <p className="text-xs font-mono text-[#5F6479] mt-0.5 tabular-nums break-all">
+                                ID: {id}
+                              </p>
+                            )}
+                          </div>
 
-                        <td className="py-3.5 px-3 whitespace-nowrap">
                           <span
-                            className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                            className={`inline-flex shrink-0 px-2.5 py-0.5 rounded-full text-xs font-bold ${
                               isB2B
                                 ? 'bg-[#FFEDD5] text-[#C2410C]'
                                 : 'bg-[#E7EFFF] text-[#4737FF]'
@@ -531,54 +449,220 @@ export default function AdminCustomersPage() {
                           >
                             {isB2B ? 'B2B Mitra' : 'B2C Retail'}
                           </span>
-                        </td>
+                        </div>
 
-                        <td className="py-3.5 px-3 space-y-1">
-                          <div className="flex items-center gap-1.5 text-[#171725]">
-                            <Mail className="w-3.5 h-3.5 text-[#5F6479] shrink-0" />
-                            <span>{c.email}</span>
+                        <div className="space-y-1.5 text-sm text-[#4B5068]">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <Mail className="w-4 h-4 text-[#5F6479] shrink-0" />
+                            <span className="truncate">{c.email}</span>
                           </div>
-                          <div className="flex items-center gap-1.5 text-xs text-[#4B5068] tabular-nums">
-                            <Phone className="w-3.5 h-3.5 text-[#5F6479] shrink-0" />
+                          <div className="flex items-center gap-2 tabular-nums">
+                            <Phone className="w-4 h-4 text-[#5F6479] shrink-0" />
                             <span>{phone}</span>
                           </div>
-                        </td>
-
-                        <td className="py-3.5 px-3 max-w-xs">
-                          <div className="flex items-start gap-1.5 text-[#4B5068]">
-                            <MapPin className="w-3.5 h-3.5 text-[#5F6479] shrink-0 mt-0.5" />
-                            <span className="line-clamp-2 text-xs leading-relaxed">
+                          <div className="flex items-start gap-2">
+                            <MapPin className="w-4 h-4 text-[#5F6479] shrink-0 mt-0.5" />
+                            <span className="text-xs leading-relaxed">
                               {c.alamat || 'Belum dilengkapi'}
                             </span>
                           </div>
-                        </td>
+                        </div>
 
-                        <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                        <div className="pt-2 border-t border-[#E6E8F0] flex justify-end">
                           <button
                             type="button"
                             disabled={!id || isDeletingThis}
                             onClick={() => setDeleteTarget(c)}
-                            className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-[#B91C1C] text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                            className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-[#B91C1C] text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             <span>
                               {isDeletingThis ? 'Menghapus...' : 'Hapus'}
                             </span>
                           </button>
-                        </td>
-                      </tr>
+                        </div>
+                      </article>
                     );
                   })}
+                </div>
+              )}
+            </div>
+
+            {/* Desktop Table (>= md) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="table-fixed w-full min-w-[880px] text-left border-collapse">
+                <colgroup>
+                  <col className="w-[28%]" />
+                  <col className="w-[14%]" />
+                  <col className="w-[25%]" />
+                  <col className="w-[20%]" />
+                  <col className="w-[13%]" />
+                </colgroup>
+                <thead>
+                  <tr className="border-b border-[#E6E8F0] text-[#4B5068] uppercase tracking-wider text-xs">
+                    <th className="py-3 px-3 font-bold text-left whitespace-nowrap">
+                      Nama Pelanggan
+                    </th>
+                    <th className="py-3 px-3 font-bold text-left whitespace-nowrap">
+                      Tipe Akun
+                    </th>
+                    <th className="py-3 px-3 font-bold text-left whitespace-nowrap">
+                      Kontak
+                    </th>
+                    <th className="py-3 px-3 font-bold text-left whitespace-nowrap">
+                      Alamat
+                    </th>
+                    <th className="py-3 px-3 font-bold text-right whitespace-nowrap">
+                      Aksi
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E6E8F0] text-sm">
+                  {paginatedCustomers.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-10 px-6 text-center">
+                        <div className="max-w-md mx-auto space-y-3">
+                          <Users className="w-8 h-8 text-[#4737FF] mx-auto" />
+                          <div className="space-y-1">
+                            <p className="text-sm font-bold text-[#171725]">
+                              {emptyStateTitle}
+                            </p>
+                            <p className="text-sm text-[#4B5068]">
+                              {emptyStateDescription}
+                            </p>
+                          </div>
+                          {hasActiveFilter && (
+                            <button
+                              type="button"
+                              onClick={resetFilters}
+                              className="min-h-[40px] inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer"
+                            >
+                              Reset Filter
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ) : (
+                    paginatedCustomers.map((c) => {
+                      const id = getCustomerId(c);
+                      const isB2B = (c.tipeAkun || '').toUpperCase() === 'B2B';
+                      const phone = c.noHp || c.noTelp || '-';
+                      const addressText = c.alamat || 'Belum dilengkapi';
+                      const isDeletingThis =
+                        deleteMutation.isPending &&
+                        deleteTarget !== null &&
+                        getCustomerId(deleteTarget) === id;
+
+                      return (
+                        <tr
+                          key={id || c.email}
+                          className="hover:bg-[#F8FAFF] transition-colors"
+                        >
+                          <td className="py-3.5 px-3">
+                            <p
+                              className="font-bold text-[#171725] truncate"
+                              title={c.nama}
+                            >
+                              {c.nama}
+                            </p>
+                            {c.namaPerusahaan && (
+                              <p
+                                className="text-xs text-[#4737FF] font-semibold mt-0.5 truncate"
+                                title={c.namaPerusahaan}
+                              >
+                                {c.namaPerusahaan}
+                              </p>
+                            )}
+                            {id && (
+                              <p
+                                className="text-xs font-mono text-[#5F6479] mt-0.5 tabular-nums truncate"
+                                title={id}
+                              >
+                                ID: {id}
+                              </p>
+                            )}
+                          </td>
+
+                          <td className="py-3.5 px-3 text-left whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold whitespace-nowrap ${
+                                isB2B
+                                  ? 'bg-[#FFEDD5] text-[#C2410C]'
+                                  : 'bg-[#E7EFFF] text-[#4737FF]'
+                              }`}
+                            >
+                              {isB2B ? 'B2B Mitra' : 'B2C Retail'}
+                            </span>
+                          </td>
+
+                          <td className="py-3.5 px-3">
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex items-center gap-1.5 min-w-0 text-[#171725]">
+                                <Mail className="w-3.5 h-3.5 text-[#5F6479] shrink-0" />
+                                <span
+                                  className="truncate min-w-0"
+                                  title={c.email}
+                                >
+                                  {c.email}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 min-w-0 text-xs text-[#4B5068] tabular-nums">
+                                <Phone className="w-3.5 h-3.5 text-[#5F6479] shrink-0" />
+                                <span
+                                  className="whitespace-nowrap truncate"
+                                  title={phone}
+                                >
+                                  {phone}
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+
+                          <td className="py-3.5 px-3">
+                            <div className="flex items-start gap-1.5 min-w-0 text-[#4B5068]">
+                              <MapPin className="w-3.5 h-3.5 text-[#5F6479] shrink-0 mt-0.5" />
+                              <span
+                                className="line-clamp-2 break-words text-xs leading-relaxed min-w-0"
+                                title={addressText}
+                              >
+                                {addressText}
+                              </span>
+                            </div>
+                          </td>
+
+                          <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                disabled={!id || isDeletingThis}
+                                onClick={() => setDeleteTarget(c)}
+                                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-[#B91C1C] text-xs font-bold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>
+                                  {isDeletingThis ? 'Menghapus...' : 'Hapus'}
+                                </span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
-            <TablePagination
-              currentPage={safeCustomerPage}
-              totalItems={filteredCustomers.length}
-              pageSize={CUSTOMERS_PAGE_SIZE}
-              itemLabel="pelanggan"
-              onPageChange={setCustomerPage}
-            />
+
+            {filteredCustomers.length > 0 && (
+              <TablePagination
+                currentPage={safeCustomerPage}
+                totalItems={filteredCustomers.length}
+                pageSize={CUSTOMERS_PAGE_SIZE}
+                itemLabel="pelanggan"
+                onPageChange={setCustomerPage}
+              />
+            )}
           </>
         )}
       </section>
