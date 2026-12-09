@@ -155,16 +155,16 @@ function ShopSidebarContent() {
         <Link
           href="/"
           onClick={() => setIsMobileOpen(false)}
-          className="flex items-center gap-2.5 min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] rounded-lg"
+          className="flex items-center gap-2.5 min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white rounded-lg"
         >
-          <div className="w-8 h-8 rounded-xl bg-[#4737FF] text-white flex items-center justify-center shrink-0 shadow-xs">
+          <div className="w-8 h-8 rounded-xl bg-white/15 border border-white/25 text-white flex items-center justify-center shrink-0 shadow-xs">
             <Snowflake className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <span className="font-heading text-sm font-bold text-[#171725] block leading-tight truncate">
+            <span className="font-heading text-sm font-bold text-white block leading-tight truncate">
               {BRAND_NAME}
             </span>
-            <span className="max-[359px]:hidden text-xs font-medium text-[#5F6479] block leading-tight truncate">
+            <span className="max-[359px]:hidden text-xs font-medium text-indigo-100 block leading-tight truncate">
               Segar Beku -18°C
             </span>
           </div>
@@ -179,7 +179,7 @@ function ShopSidebarContent() {
                 ? `Keranjang belanja (${cartProductCount} produk)`
                 : 'Keranjang belanja'
             }
-            className="relative min-w-[44px] min-h-[44px] px-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white inline-flex items-center justify-center gap-1.5 text-xs font-bold shadow-2xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+            className="relative min-w-[44px] min-h-[44px] px-2.5 rounded-xl bg-[#D04500] hover:bg-[#B83D00] border border-white/25 text-white inline-flex items-center justify-center gap-1.5 text-xs font-bold shadow-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
             <ShoppingBag className="w-4 h-4 shrink-0" />
             {cartProductCount > 0 && (
@@ -198,9 +198,9 @@ function ShopSidebarContent() {
                 : 'Tampilkan Menu Navigasi'
             }
             title="Tampilkan Menu Navigasi"
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-[#E6E8F0] text-[#171725] hover:text-[#4737FF] hover:border-[#4737FF]/40 text-xs font-semibold transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-semibold transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
-            <Menu className="w-4 h-4 text-[#4737FF] shrink-0" />
+            <Menu className="w-4 h-4 text-white shrink-0" />
             <span>Menu</span>
           </button>
         </div>

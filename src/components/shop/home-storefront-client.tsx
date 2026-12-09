@@ -3,6 +3,7 @@
 import React, {
   useState,
   useMemo,
+  useEffect,
   useRef,
   useSyncExternalStore,
 } from 'react';
@@ -25,6 +26,8 @@ import {
   Flame,
   ChevronLeft,
   ChevronRight,
+  Pause,
+  Play,
 } from 'lucide-react';
 import { api } from '@/lib/axios';
 import { BRAND_NAME } from '@/lib/brand';
@@ -116,24 +119,67 @@ export default function HomeStorefrontClient({
   const [expandedFilterKey, setExpandedFilterKey] = useState<string | null>(
     null
   );
+  const [isDealsHoverPaused, setIsDealsHoverPaused] = useState(false);
+  const [isDealsUserPaused, setIsDealsUserPaused] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const [activeDealIndex, setActiveDealIndex] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const syncPreference = () => setPrefersReducedMotion(mq.matches);
+    syncPreference();
+    mq.addEventListener('change', syncPreference);
+    return () => mq.removeEventListener('change', syncPreference);
+  }, []);
 
   const dealsSliderRef = useRef<HTMLDivElement>(null);
+
+  const getDealStepWidth = (slider: HTMLDivElement) => {
+    const firstCard = slider.firstElementChild as HTMLElement | null;
+    if (firstCard && firstCard.offsetWidth > 0) {
+      return firstCard.offsetWidth + 14;
+    }
+    return Math.max(280, Math.round(slider.clientWidth * 0.85));
+  };
 
   const scrollDealsSlider = (direction: 'left' | 'right') => {
     const slider = dealsSliderRef.current;
     if (!slider) return;
-    const step = Math.max(280, Math.round(slider.clientWidth * 0.85));
+    const step = getDealStepWidth(slider);
     if (direction === 'right') {
       const isAtEnd =
-        slider.scrollLeft + slider.clientWidth >= slider.scrollWidth - 24;
+        slider.scrollLeft + slider.clientWidth >= slider.scrollWidth - 20;
       if (isAtEnd) {
         slider.scrollTo({ left: 0, behavior: 'smooth' });
       } else {
         slider.scrollBy({ left: step, behavior: 'smooth' });
       }
     } else {
-      slider.scrollBy({ left: -step, behavior: 'smooth' });
+      const isAtStart = slider.scrollLeft <= 12;
+      if (isAtStart) {
+        slider.scrollTo({ left: slider.scrollWidth, behavior: 'smooth' });
+      } else {
+        slider.scrollBy({ left: -step, behavior: 'smooth' });
+      }
     }
+  };
+
+  const scrollDealsToIndex = (index: number) => {
+    const slider = dealsSliderRef.current;
+    if (!slider) return;
+    const step = getDealStepWidth(slider);
+    slider.scrollTo({ left: index * step, behavior: 'smooth' });
+    setActiveDealIndex(index);
+  };
+
+  const handleDealsScroll = () => {
+    const slider = dealsSliderRef.current;
+    if (!slider) return;
+    const step = getDealStepWidth(slider);
+    if (step <= 0) return;
+    const nextIndex = Math.round(slider.scrollLeft / step);
+    setActiveDealIndex((prev) => (prev === nextIndex ? prev : nextIndex));
   };
 
   const {
@@ -260,6 +306,32 @@ export default function HomeStorefrontClient({
       : null;
   }, [fefoDealProducts]);
 
+  const isDealsAutoPaused =
+    isDealsUserPaused || isDealsHoverPaused || prefersReducedMotion;
+
+  useEffect(() => {
+    if (isDealsAutoPaused || fefoDealProducts.length <= 1) return;
+    const timer = setInterval(() => {
+      const slider = dealsSliderRef.current;
+      if (!slider) return;
+      if (slider.scrollWidth <= slider.clientWidth + 8) return;
+      const firstCard = slider.firstElementChild as HTMLElement | null;
+      const step =
+        firstCard && firstCard.offsetWidth > 0
+          ? firstCard.offsetWidth + 14
+          : Math.max(280, Math.round(slider.clientWidth * 0.85));
+      const isAtEnd =
+        slider.scrollLeft + slider.clientWidth >= slider.scrollWidth - 20;
+      if (isAtEnd) {
+        slider.scrollTo({ left: 0, behavior: 'smooth' });
+      } else {
+        slider.scrollBy({ left: step, behavior: 'smooth' });
+      }
+    }, 4200);
+
+    return () => clearInterval(timer);
+  }, [isDealsAutoPaused, fefoDealProducts.length]);
+
   const filteredProducts = useMemo(() => {
     return activeProducts.filter((product) => {
       const matchesCat =
@@ -322,8 +394,8 @@ export default function HomeStorefrontClient({
     <div className="max-w-[1360px] w-full min-w-0 mx-auto space-y-5 sm:space-y-6 max-md:pb-[88px]">
       <IncompleteProfileBanner />
 
-      {/* Header Bar Pencarian, Foto Profil & Keranjang */}
-      <div className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-3.5 sm:p-4 max-md:bg-transparent max-md:border-0 max-md:shadow-none max-md:p-0 max-md:rounded-none flex flex-wrap items-center justify-between gap-3">
+      {/* Header Bar Pencarian, Foto Profil & Keranjang (Selaras Tema Indigo-Violet) */}
+      <div className="bg-[linear-gradient(115deg,#312E81_0%,#4737FF_52%,#6D28D9_100%)] rounded-2xl border border-white/15 shadow-md shadow-indigo-950/15 p-3.5 sm:p-4 max-md:bg-none max-md:bg-transparent max-md:border-0 max-md:shadow-none max-md:p-0 max-md:rounded-none flex flex-wrap items-center justify-between gap-3">
         <div className="relative flex-1 min-w-[220px] max-w-xl max-md:min-w-0 max-md:w-full max-md:max-w-none">
           <Search className="w-4 h-4 text-[#5F6479] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
@@ -340,13 +412,13 @@ export default function HomeStorefrontClient({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Cari bakso, nugget, dimsum, sosis premium..."
-            className="max-md:hidden w-full min-h-[44px] sm:min-h-[40px] rounded-xl border border-[#E6E8F0] bg-slate-50 focus:bg-white pl-10 pr-3.5 py-2 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus-visible:outline-2 focus-visible:outline-[#4737FF] transition-colors"
+            className="max-md:hidden w-full min-h-[44px] sm:min-h-[40px] rounded-xl border border-white/25 bg-white/95 focus:bg-white pl-10 pr-3.5 py-2 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] shadow-xs focus:border-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white transition-colors"
           />
         </div>
 
         <div className="max-md:hidden flex items-center gap-2.5">
           {mounted && user && (
-            <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-[#E6E8F0] text-sm">
+            <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-white/15 border border-white/25 text-sm text-white">
               <CustomerAvatar
                 user={user as unknown as Record<string, unknown>}
                 size="sm"
@@ -354,13 +426,13 @@ export default function HomeStorefrontClient({
               />
               <Link
                 href="/profile"
-                className="hidden sm:flex items-center gap-1.5 hover:text-[#4737FF] transition-colors"
+                className="hidden sm:flex items-center gap-1.5 hover:text-indigo-100 transition-colors"
               >
-                <span className="text-[#4B5068]">Halo,</span>
-                <strong className="font-semibold text-[#171725]">
+                <span className="text-indigo-100">Halo,</span>
+                <strong className="font-semibold text-white">
                   {user.nama}
                 </strong>
-                <span className="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200/70 text-[#3730A3] text-xs font-bold">
+                <span className="px-2 py-0.5 rounded-md bg-white text-[#3730A3] text-xs font-bold">
                   {user.tipeAkun}
                 </span>
               </Link>
@@ -374,7 +446,7 @@ export default function HomeStorefrontClient({
                 ? `Keranjang belanja (${cartProductCount} produk)`
                 : 'Keranjang belanja'
             }
-            className="max-md:hidden min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#D04500] hover:bg-[#B83D00] text-white text-sm font-semibold shadow-sm shadow-[#D04500]/20 active:scale-[0.98] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+            className="max-md:hidden min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#D04500] hover:bg-[#B83D00] border border-white/20 text-white text-sm font-semibold shadow-sm shadow-black/20 active:scale-[0.98] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
             <ShoppingBag className="w-4 h-4 text-white" />
             <span>Keranjang</span>
@@ -393,60 +465,100 @@ export default function HomeStorefrontClient({
       {/* Strip Keunggulan Utama (Server Component Slot) */}
       {benefitsSlot}
 
-      {/* FOOD DEALS: Panel gelap bersih dengan kartu horizontal ringkas */}
+      {/* FOOD DEALS: Panel gelap selaras tema hero + auto-slide seperti banner */}
       {fefoDealProducts.length > 0 && (
         <section
           id="fefo-deals"
-          className="relative overflow-hidden max-md:scroll-mt-[72px] rounded-[20px] border border-white/10 bg-gradient-to-br from-indigo-950 via-indigo-800 to-violet-700 shadow-lg shadow-indigo-950/20 text-white p-4 md:p-6 space-y-4 min-w-0"
+          aria-label="Promo hemat pilihan"
+          onMouseEnter={() => setIsDealsHoverPaused(true)}
+          onMouseLeave={() => setIsDealsHoverPaused(false)}
+          className="relative overflow-hidden max-md:scroll-mt-[72px] rounded-[20px] border border-white/15 bg-[linear-gradient(125deg,#1E1B4B_0%,#3730A3_45%,#5B21B6_82%,#6D28D9_100%)] shadow-xl shadow-indigo-950/20 text-white p-4 md:p-6 space-y-4 min-w-0"
         >
+          {/* Sorotan radial halus di sudut & hairline atas */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full bg-[radial-gradient(circle,rgba(255,122,47,0.22)_0%,transparent_70%)]"
+            className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full bg-[radial-gradient(circle,rgba(247,92,3,0.28)_0%,transparent_68%)]"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-24 -left-24 h-64 w-64 rounded-full bg-[radial-gradient(circle,rgba(129,140,248,0.2)_0%,transparent_70%)]"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/35 to-transparent"
           />
 
-          <div className="relative flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <Flame
-                  className="w-5 h-5 text-[#FF7A2F] shrink-0"
-                  aria-hidden="true"
-                />
-                <h2 className="font-heading text-[22px] font-bold tracking-tight leading-tight text-white">
+          <div className="relative flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                aria-hidden="true"
+                className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#F75C03] to-[#D04500] border border-white/20 shadow-md shadow-orange-950/30 flex items-center justify-center text-white shrink-0"
+              >
+                <Flame className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-heading text-xl md:text-[22px] font-extrabold tracking-tight leading-tight text-white">
                   {hasRealPromo
                     ? 'Promo Hemat Pilihan'
                     : 'Stok Terbatas Pilihan'}
                 </h2>
-              </div>
-              {nearestExpFormatted && (
-                <p className="text-[13px] text-white/70 mt-1 tabular-nums truncate">
-                  Batch FEFO • kedaluwarsa terdekat {nearestExpFormatted}
+                <p className="text-xs md:text-[13px] text-indigo-100/90 mt-0.5 tabular-nums truncate">
+                  {nearestExpFormatted
+                    ? `Batch FEFO • kedaluwarsa terdekat ${nearestExpFormatted}`
+                    : 'Stok pilihan rantai dingin -18°C siap kirim hari ini'}
                 </p>
-              )}
+              </div>
             </div>
 
-            <div className="hidden md:flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => scrollDealsSlider('left')}
-                aria-label="Geser produk promo ke kiri"
-                className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => scrollDealsSlider('right')}
-                aria-label="Geser produk promo ke kanan"
-                className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
+            {fefoDealProducts.length > 1 && (
+              <div className="hidden md:flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsDealsUserPaused((prev) => !prev)}
+                  aria-pressed={isDealsUserPaused}
+                  aria-label={
+                    isDealsUserPaused
+                      ? 'Putar otomatis promo'
+                      : 'Jeda otomatis promo'
+                  }
+                  className="h-9 px-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 inline-flex items-center justify-center gap-1.5 text-white text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                >
+                  {isDealsUserPaused || prefersReducedMotion ? (
+                    <>
+                      <Play className="w-3.5 h-3.5 shrink-0" />
+                      <span>Putar</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pause className="w-3.5 h-3.5 shrink-0" />
+                      <span>Jeda</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollDealsSlider('left')}
+                  aria-label="Geser produk promo ke kiri"
+                  className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollDealsSlider('right')}
+                  aria-label="Geser produk promo ke kanan"
+                  className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
           </div>
 
           <div
             ref={dealsSliderRef}
-            className="relative flex items-stretch gap-3.5 overflow-x-auto snap-x snap-mandatory scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+            onScroll={handleDealsScroll}
+            className="relative flex items-stretch gap-3.5 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-0.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
           >
             {fefoDealProducts.map(
               ({
@@ -478,11 +590,11 @@ export default function HomeStorefrontClient({
                 return (
                   <article
                     key={product.idProduk}
-                    className="w-[85%] max-w-[340px] md:w-[calc((100%-0.875rem)/2)] lg:w-[calc((100%-1.75rem)/3)] md:max-w-none shrink-0 snap-start group flex flex-row items-center gap-3 rounded-2xl bg-white p-2.5 md:p-3 shadow-xs text-[#171725]"
+                    className="w-[85%] max-w-[340px] md:w-[calc((100%-0.875rem)/2)] lg:w-[calc((100%-1.75rem)/3)] md:max-w-none shrink-0 snap-start group flex flex-row items-center gap-3 rounded-2xl bg-white p-2.5 md:p-3 border border-white/80 shadow-md shadow-indigo-950/20 hover:shadow-lg motion-safe:hover:-translate-y-0.5 transition-all duration-200 motion-reduce:transition-none motion-reduce:transform-none text-[#171725]"
                   >
                     <Link
                       href={`/products/${product.idProduk}`}
-                      className="relative w-24 h-24 md:w-[116px] md:h-[116px] shrink-0 rounded-xl overflow-hidden bg-slate-100 block"
+                      className="relative w-24 h-24 md:w-[116px] md:h-[116px] shrink-0 rounded-xl overflow-hidden bg-slate-100 block ring-1 ring-slate-200/70"
                     >
                       <DealProductImage
                         key={`${product.idProduk}-${imgUrl ?? 'none'}`}
@@ -491,7 +603,7 @@ export default function HomeStorefrontClient({
                       />
 
                       {hasItemPromo && (
-                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-[#D04500] text-white text-[11px] font-bold leading-none shadow-xs tabular-nums pointer-events-none">
+                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-[#D04500] text-white text-[11px] font-bold leading-none shadow-sm tabular-nums pointer-events-none">
                           -{discountPct}%
                         </span>
                       )}
@@ -500,20 +612,20 @@ export default function HomeStorefrontClient({
                     <div className="flex flex-1 min-w-0 flex-col justify-between gap-1.5">
                       <Link
                         href={`/products/${product.idProduk}`}
-                        className="font-heading text-[14px] font-semibold text-[#171725] hover:text-[#4737FF] line-clamp-2 block leading-[1.25]"
+                        className="font-heading text-[14px] font-semibold text-[#171725] hover:text-[#4737FF] line-clamp-2 block leading-[1.25] transition-colors"
                       >
                         {product.namaProduk}
                       </Link>
 
                       {displayStock > 0 && (
                         <div className="flex items-center gap-2">
-                          <div className="flex-1 h-1 rounded-full bg-orange-100 overflow-hidden">
+                          <div className="flex-1 h-1.5 rounded-full bg-orange-100 overflow-hidden">
                             <div
-                              className="h-full rounded-full bg-[#D04500]"
+                              className="h-full rounded-full bg-gradient-to-r from-[#F75C03] to-[#D04500]"
                               style={{ width: `${progressPercent}%` }}
                             />
                           </div>
-                          <span className="text-xs font-medium text-[#5F6479] whitespace-nowrap shrink-0 tabular-nums">
+                          <span className="text-xs font-semibold text-[#C2410C] whitespace-nowrap shrink-0 tabular-nums">
                             Sisa {displayStock} pack
                           </span>
                         </div>
@@ -538,7 +650,7 @@ export default function HomeStorefrontClient({
                           className={`w-full justify-center h-9 px-3 rounded-xl text-xs font-semibold transition-all duration-150 active:scale-[0.98] cursor-pointer inline-flex items-center gap-1.5 text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
                             isAdded
                               ? 'bg-[#0F5132] border border-transparent shadow-2xs'
-                              : 'bg-[#D04500] hover:bg-[#B83D00] shadow-sm shadow-[#D04500]/20'
+                              : 'bg-[#D04500] hover:bg-[#B83D00] shadow-sm shadow-[#D04500]/25'
                           }`}
                         >
                           <ShoppingBag className="w-3.5 h-3.5 text-white shrink-0" />
@@ -563,6 +675,64 @@ export default function HomeStorefrontClient({
               }
             )}
           </div>
+
+          {fefoDealProducts.length > 1 && (
+            <div className="relative pt-2.5 border-t border-white/15 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                {fefoDealProducts.map((item, idx) => {
+                  const safeActive = Math.min(
+                    activeDealIndex,
+                    fefoDealProducts.length - 1
+                  );
+                  const isCurrent = safeActive === idx;
+                  return (
+                    <button
+                      key={item.product.idProduk}
+                      type="button"
+                      onClick={() => scrollDealsToIndex(idx)}
+                      aria-label={`Pilih promo ${idx + 1}: ${item.product.namaProduk}`}
+                      aria-current={isCurrent ? 'true' : undefined}
+                      className="min-w-[32px] min-h-[32px] max-md:min-w-[44px] max-md:min-h-[44px] inline-flex items-center justify-center rounded-lg hover:bg-white/10 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-white shrink-0"
+                    >
+                      <span
+                        className={`h-2 rounded-full transition-all ${
+                          isCurrent
+                            ? 'w-6 bg-[#FF7A2F]'
+                            : 'w-2 bg-white/35 hover:bg-white/65'
+                        }`}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex md:hidden items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsDealsUserPaused((prev) => !prev)}
+                  aria-pressed={isDealsUserPaused}
+                  aria-label={
+                    isDealsUserPaused
+                      ? 'Putar otomatis promo'
+                      : 'Jeda otomatis promo'
+                  }
+                  className="h-11 px-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 inline-flex items-center justify-center gap-1.5 text-white text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
+                >
+                  {isDealsUserPaused || prefersReducedMotion ? (
+                    <>
+                      <Play className="w-3.5 h-3.5 shrink-0" />
+                      <span>Putar</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pause className="w-3.5 h-3.5 shrink-0" />
+                      <span>Jeda</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       )}
 
