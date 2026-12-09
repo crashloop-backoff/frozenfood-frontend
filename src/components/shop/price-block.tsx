@@ -1,6 +1,7 @@
 import React from 'react';
 import { ProductCatalogResponse } from '@/types/api';
-import { cn, formatRupiah } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+import { formatRupiah } from '@/lib/format';
 
 export interface ProductPromoInfo {
   isClearance: boolean;
@@ -168,7 +169,7 @@ export function PriceBlock({
   const finalPriceSizeClass =
     size === 'sm'
       ? 'text-base font-bold'
-      : 'text-base md:@[220px]:text-lg font-bold';
+      : 'text-base sm:text-[17px] font-bold';
 
   const alignClass =
     align === 'right' ? 'items-end justify-end' : 'items-start justify-start';
@@ -176,7 +177,7 @@ export function PriceBlock({
   return (
     <div
       className={cn(
-        'w-full flex flex-col gap-0.5 md:gap-1',
+        'w-full flex flex-col gap-0.5',
         align === 'right' && 'items-end',
         className
       )}
@@ -184,19 +185,16 @@ export function PriceBlock({
       {hasPromo && promo.originalPrice !== null ? (
         <div
           className={cn(
-            'w-full flex flex-wrap items-center gap-1.5 min-h-0 md:min-h-[20px]',
+            'w-full flex flex-wrap items-center gap-1.5 min-h-0 sm:min-h-[18px]',
             align === 'right' && 'justify-end'
           )}
         >
-          <span className="text-[11px] md:text-xs md:@[220px]:text-[13px] leading-tight text-[#5F6479] line-through font-medium tabular-nums">
+          <span className="text-xs leading-tight text-[var(--ff-text-tertiary)] line-through font-normal tabular-nums">
             {formatRupiah(promo.originalPrice)}
-          </span>
-          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-orange-50 text-[#C2410C] border border-orange-200/80 text-[11px] md:text-xs font-semibold leading-none tabular-nums">
-            -{promo.discountPercent}%
           </span>
         </div>
       ) : reservePromoSpace ? (
-        <div className="max-md:hidden w-full min-h-[20px]" aria-hidden="true" />
+        <div className="max-md:hidden w-full min-h-[18px]" aria-hidden="true" />
       ) : null}
 
       <div
@@ -207,7 +205,11 @@ export function PriceBlock({
       >
         <span
           className={`${finalPriceSizeClass} tabular-nums leading-tight ${
-            isOutOfStock ? 'text-[#5F6479]' : 'text-[#171725] tracking-tight'
+            isOutOfStock
+              ? 'text-[var(--ff-text-tertiary)]'
+              : hasPromo
+                ? 'text-[var(--ff-deal-text)]'
+                : 'text-[var(--ff-text-primary)]'
           }`}
         >
           {formatRupiah(promo.effectivePrice)}

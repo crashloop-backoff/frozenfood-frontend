@@ -2,6 +2,13 @@ import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import axios from 'axios';
 import { ProductCatalogResponse } from '@/types/api';
+import {
+  formatRupiah,
+  formatTanggal,
+  formatTanggalWaktuWib,
+} from '@/lib/format';
+
+export { formatRupiah };
 
 const NAMA_BULAN_PENDEK = [
   'Jan',
@@ -234,27 +241,12 @@ export function evaluateCartItemPricing(
   };
 }
 
-export function formatRupiah(nominal: number): string {
-  const safeNominal =
-    typeof nominal === 'number' && !Number.isNaN(nominal) ? nominal : 0;
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(safeNominal);
-}
-
 export function formatTanggalIndo(dateInput?: string | Date | null): string {
-  if (!dateInput) return '-';
-  const date = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
-  if (Number.isNaN(date.getTime())) return String(dateInput);
-  return new Intl.DateTimeFormat('id-ID', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  }).format(date);
+  return formatTanggal(dateInput, {
+    shortMonth: false,
+    includeYear: true,
+    includeWeekday: true,
+  });
 }
 
 /**
@@ -307,19 +299,7 @@ export function formatEstimasiTiba(
  * Contoh: "2026-11-08T11:35:00.351328" -> "8 Nov 2026, 11.35 WIB"
  */
 export function formatWaktuSingkat(raw?: string | null): string {
-  if (!raw) return '-';
-  const trimmed = raw.trim();
-  const isoMatch = trimmed.match(
-    /^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})/
-  );
-  if (isoMatch) {
-    const [, year, monthStr, dayStr, hour, minute] = isoMatch;
-    const dayNum = parseInt(dayStr, 10);
-    const monthIdx = parseInt(monthStr, 10) - 1;
-    const monthName = NAMA_BULAN_PENDEK[monthIdx] || monthStr;
-    return `${dayNum} ${monthName} ${year}, ${hour}.${minute} WIB`;
-  }
-  return trimmed.replace(/:\d{2}(\.\d+)?$/, '');
+  return formatTanggalWaktuWib(raw);
 }
 
 export function formatDateTimeId(raw?: string | null): string {

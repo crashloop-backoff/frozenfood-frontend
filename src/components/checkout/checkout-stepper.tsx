@@ -37,23 +37,23 @@ export function CheckoutStepper({
                 disabled={!step.accessible}
                 aria-current={isActive ? 'step' : undefined}
                 onClick={() => onSelectStep(step.id)}
-                className={`w-full min-h-[48px] px-3 py-2.5 rounded-2xl border text-left flex items-center gap-2.5 transition-all ${
+                className={`w-full min-h-[48px] px-3 py-2.5 rounded-[12px] border text-left flex items-center gap-2.5 transition-[background-color,border-color,color] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ff-primary)] ${
                   isActive
-                    ? 'bg-[#4737FF] border-[#4737FF] text-white shadow-sm shadow-[#4737FF]/25 cursor-pointer'
+                    ? 'bg-[var(--ff-primary)] border-[var(--ff-primary)] text-white cursor-pointer'
                     : isDone
                       ? 'bg-[#ECFDF5] border-[#159A68]/35 text-[#0F5132] hover:border-[#159A68] cursor-pointer'
                       : step.accessible
-                        ? 'bg-white border-[#E6E8F0] text-[#171725] hover:border-[#4737FF] cursor-pointer'
-                        : 'bg-[#F8FAFF] border-[#E6E8F0] text-[#5F6479] opacity-75 cursor-not-allowed'
+                        ? 'bg-[var(--ff-surface)] border-[var(--ff-border)] text-[var(--ff-text-primary)] hover:border-[var(--ff-primary)] cursor-pointer'
+                        : 'bg-[var(--ff-bg)] border-[var(--ff-border)] text-[var(--ff-text-tertiary)] opacity-75 cursor-not-allowed'
                 }`}
               >
                 <span
-                  className={`w-7 h-7 rounded-full text-xs font-extrabold flex items-center justify-center shrink-0 ${
+                  className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 tabular-nums ${
                     isActive
-                      ? 'bg-white text-[#4737FF]'
+                      ? 'bg-white text-[var(--ff-primary)]'
                       : isDone
-                        ? 'bg-[#159A68] text-white'
-                        : 'bg-[#E6E8F0] text-[#4B5068]'
+                        ? 'bg-[var(--ff-success)] text-white'
+                        : 'bg-[var(--ff-border)] text-[var(--ff-text-secondary)]'
                   }`}
                 >
                   {isDone ? (
@@ -62,7 +62,7 @@ export function CheckoutStepper({
                     step.id
                   )}
                 </span>
-                <span className="text-xs sm:text-sm font-bold leading-tight truncate">
+                <span className="text-xs sm:text-sm font-semibold leading-tight truncate">
                   {step.label}
                 </span>
               </button>

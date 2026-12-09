@@ -22,7 +22,6 @@ import {
   AlertCircle,
   MapPin,
   User,
-  FileText,
   Package,
   Info,
   QrCode,
@@ -31,21 +30,21 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/axios';
 import { readCachedOrderSession } from '@/lib/session';
-import {
-  BRAND_NAME,
-  ENABLE_DEMO_TOOLS,
-} from '@/lib/brand';
+import { ENABLE_DEMO_TOOLS } from '@/lib/brand';
 import {
   getMetodeDelivInfo,
   getPelaksanaInfo,
   getSumberRuteInfo,
 } from '@/lib/label-pengiriman';
 import {
-  formatRupiah,
   formatEstimasiTiba,
-  formatWaktuSingkat,
   getErrorMessage,
 } from '@/lib/utils';
+import {
+  formatRupiah,
+  formatTanggalWaktuWib,
+  getWibYmdFromMs,
+} from '@/lib/format';
 import { useAuthStore } from '@/store/auth-store';
 import {
   DeliveryResponse,
@@ -54,6 +53,10 @@ import {
   SnapTokenResponse,
 } from '@/types/api';
 import ShopSidebar from '@/components/shop/sidebar';
+import { ShopHeader } from '@/components/shop/shop-header';
+import { PageHeading } from '@/components/shop/page-heading';
+import { StatusPill } from '@/components/shop/status-pill';
+import { EmptyState } from '@/components/shop/empty-state';
 import { DeliveryTrackingCard } from '@/components/orders/delivery-tracking-card';
 import { DELIVERY_PLANNING_KEYS } from '@/hooks/use-delivery-planning';
 
@@ -111,15 +114,6 @@ function parseValidPayment(raw: unknown): PaymentResponse | null {
   };
 }
 
-function getPaymentStatusLabel(status?: string | null): string {
-  const s = (status || '').toUpperCase();
-  if (s === 'LUNAS' || s === 'PAID' || s === 'SUCCESS') return 'Lunas';
-  if (s === 'PENDING' || s === 'MENUNGGU') return 'Menunggu Pembayaran';
-  if (s === 'EXPIRED' || s === 'KEDALUWARSA') return 'Kedaluwarsa';
-  if (s === 'GAGAL' || s === 'FAILED' || s === 'DIBATALKAN') return 'Gagal / Dibatalkan';
-  return status || 'Menunggu Pembayaran';
-}
-
 function getPaymentMethodLabel(metode?: string | null): string {
   const m = (metode || '').toUpperCase();
   if (m === 'TRANSFER') return 'Transfer Virtual Account';
@@ -149,15 +143,6 @@ const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emptySubscribe = () => () => {};
 
-function getTodayWibYmd(): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Jakarta',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date());
-}
-
 function OrderStatusContent() {
   const params = useParams<{ id: string }>();
   const searchParams = useSearchParams();
@@ -172,7 +157,13 @@ function OrderStatusContent() {
     () => false
   );
 
-  const todayYmd = useMemo(() => (mounted ? getTodayWibYmd() : ''), [mounted]);
+  const [todayYmd, setTodayYmd] = useState<string>('');
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      setTodayYmd(getWibYmdFromMs(Date.now()));
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
   const cachedSession = useMemo(
     () =>
       mounted && isValidOrderUuid
@@ -563,8 +554,12 @@ function OrderStatusContent() {
       !hasAutoLaunchedRef.current
     ) {
       hasAutoLaunchedRef.current = true;
-      launchMidtransSnapDirect(payment);
+      const timer = window.setTimeout(() => {
+        void launchMidtransSnapDirect(payment);
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
+    return undefined;
   }, [
     shouldAutoLaunchPay,
     isSnapReady,
@@ -691,66 +686,72 @@ function OrderStatusContent() {
     : null;
 
   const isDeliveryCancelled = currentStatus === 'DIBATALKAN';
+  const normalizedOrderStatus = (activeOrder?.status || '').toUpperCase();
+  const isDeliveredOrCompleted =
+    currentStatus === 'TERKIRIM' || normalizedOrderStatus === 'SELESAI';
 
   return (
     <div className="lezzat-shell">
-      <ShopSidebar />
+      <ShopSidebar hideMobileTopbar />
 
       <main className="lezzat-main">
-        <div className="max-w-5xl mx-auto">
-          {/* Top Action Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+        <ShopHeader />
+
+        <div className="max-w-5xl mx-auto pt-4 sm:pt-5">
+          {/* Breadcrumb / Back link */}
+          <div className="mb-3">
             <Link
               href="/orders"
-              className="min-h-[40px] inline-flex items-center gap-2 text-sm font-bold text-[#4B5068] hover:text-[#4737FF] transition-colors"
+              className="min-h-[44px] inline-flex items-center gap-2 text-sm font-semibold text-[var(--ff-text-secondary)] hover:text-[var(--ff-primary)] transition-colors rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)]"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Kembali ke Riwayat Pesanan</span>
             </Link>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleRefreshAll}
-                className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#E6E8F0] hover:bg-[#F1F3F8] text-[#171725] text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
-              >
-                <RefreshCw className="w-3.5 h-3.5 text-[#4737FF]" />
-                <span>Muat Ulang Status</span>
-              </button>
-
-              {!isOrderNotFound && (
+          {/* Page Heading + Single Primary Action (Unduh Nota PDF) */}
+          <PageHeading
+            title={`Pesanan #${idOrder.slice(0, 8).toUpperCase()}`}
+            description={
+              activeOrder?.createdAt
+                ? `Dibuat pada ${formatTanggalWaktuWib(activeOrder.createdAt)}`
+                : 'Pantau status pengiriman, pembayaran, dan rincian pesanan Anda.'
+            }
+            className="mb-6"
+            action={
+              <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
-                  onClick={handleDownloadNota}
-                  disabled={isDownloadingNota}
-                  className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-60 text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer"
+                  onClick={handleRefreshAll}
+                  className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-white border border-[var(--ff-border)] hover:border-[var(--ff-primary)] text-[var(--ff-text-primary)] hover:text-[var(--ff-primary)] text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)]"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>
-                    {isDownloadingNota ? 'Mengunduh PDF...' : 'Unduh Nota PDF'}
-                  </span>
+                  <RefreshCw className="w-4 h-4 text-[var(--ff-primary)]" />
+                  <span>Muat ulang</span>
                 </button>
-              )}
-            </div>
-          </div>
 
-          {/* Page Title */}
-          <div className="mb-6">
-            <p className="ff-eyebrow text-[#4737FF]">
-              {BRAND_NAME} • Detail &amp; Pelacakan Pesanan
-            </p>
-            <h1
-              title={idOrder}
-              className="font-heading text-2xl sm:text-3xl font-extrabold text-[#171725] mt-1 tabular-nums"
-            >
-              Pesanan #{idOrder.slice(0, 8).toUpperCase()}
-            </h1>
-          </div>
+                {!isOrderNotFound && (
+                  <button
+                    type="button"
+                    onClick={handleDownloadNota}
+                    disabled={isDownloadingNota}
+                    className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] disabled:opacity-60 text-white text-sm font-semibold active:scale-[0.98] transition-[background-color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] focus-visible:ring-offset-2"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>
+                      {isDownloadingNota
+                        ? 'Mengunduh PDF...'
+                        : 'Unduh Nota PDF'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            }
+          />
 
           {notaError && (
             <div
               role="alert"
-              className="mb-6 flex items-start gap-2.5 rounded-2xl border border-[#E5484D]/30 bg-red-50 p-4 text-sm text-[#B91C1C] font-medium"
+              className="mb-6 flex items-start gap-2.5 rounded-[12px] border border-[var(--ff-danger)]/30 bg-[#FEF2F2] p-4 text-sm text-[var(--ff-danger-text)] font-medium"
             >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{notaError}</span>
@@ -758,77 +759,73 @@ function OrderStatusContent() {
           )}
 
           {isLoading && (
-            <div className="space-y-6 animate-pulse">
-              <div className="ff-card bg-white p-6 h-44" />
+            <div className="space-y-6">
+              <div className="ff-card bg-white p-6 space-y-4">
+                <div className="h-5 w-44 rounded ff-shimmer" />
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="h-14 rounded-[10px] ff-shimmer" />
+                  <div className="h-14 rounded-[10px] ff-shimmer" />
+                  <div className="h-14 rounded-[10px] ff-shimmer" />
+                  <div className="h-14 rounded-[10px] ff-shimmer" />
+                </div>
+              </div>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="ff-card bg-white p-6 h-64" />
-                <div className="ff-card bg-white p-6 h-64" />
+                <div className="ff-card bg-white p-6 h-60 ff-shimmer" />
+                <div className="ff-card bg-white p-6 h-60 ff-shimmer" />
               </div>
             </div>
           )}
 
           {!isLoading && (isErrorDelivery || isErrorPayment) && (
-            <div className="ff-card bg-white p-8 border border-[#E5484D]/30 text-center max-w-lg mx-auto my-8">
-              <AlertCircle className="w-10 h-10 text-[#B91C1C] mx-auto mb-3" />
-              <h2 className="font-heading text-base font-bold text-[#171725] mb-1">
-                Gagal Memuat Data Pesanan
-              </h2>
-              <p className="text-sm text-[#4B5068] mb-5">
-                {getErrorMessage(
-                  errorDelivery || errorPayment,
-                  'Terjadi kesalahan saat menghubungi server.'
-                )}
-              </p>
-              <button
-                type="button"
-                onClick={handleRefreshAll}
-                className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer"
-              >
-                <RefreshCw className="w-4 h-4" />
-                <span>Coba Muat Ulang</span>
-              </button>
-            </div>
-          )}
-
-          {!isLoading && !isErrorDelivery && !isErrorPayment && isOrderNotFound && (
-            <div
-              role="status"
-              className="ff-card bg-white p-8 border border-[#E6E8F0] text-center max-w-lg mx-auto my-8 space-y-4"
-            >
-              <div className="w-12 h-12 rounded-2xl bg-[#FFF7ED] border border-[#FED7AA] text-[#C2410C] flex items-center justify-center mx-auto">
-                <Package className="w-6 h-6" />
-              </div>
-              <div className="space-y-1.5">
-                <h2 className="font-heading text-lg font-extrabold text-[#171725]">
-                  Pesanan Tidak Ditemukan
-                </h2>
-                <p className="text-sm text-[#4B5068] leading-relaxed">
-                  Nomor pesanan{' '}
-                  <strong className="font-mono text-[#171725] tabular-nums">
-                    #{idOrder.slice(0, 8).toUpperCase()}
-                  </strong>{' '}
-                  tidak ditemukan atau tidak terdaftar pada akun Anda. Periksa
-                  kembali nomor pesanan lalu coba lagi.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                <Link
-                  href="/orders"
-                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                  <span>Kembali ke Riwayat Pesanan</span>
-                </Link>
+            <EmptyState
+              tone="danger"
+              icon={<AlertCircle className="w-6 h-6" />}
+              title="Gagal memuat data pesanan"
+              description={getErrorMessage(
+                errorDelivery || errorPayment,
+                'Terjadi kesalahan saat menghubungi server.'
+              )}
+              className="my-8"
+              actions={
                 <button
                   type="button"
                   onClick={handleRefreshAll}
-                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#E6E8F0] bg-white hover:bg-[#F8FAFF] text-[#171725] text-sm font-semibold transition-colors cursor-pointer"
+                  className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white text-sm font-semibold active:scale-[0.98] transition-[background-color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] focus-visible:ring-offset-2"
                 >
-                  <RefreshCw className="w-4 h-4 text-[#4737FF]" />
-                  <span>Coba Muat Ulang</span>
+                  <RefreshCw className="w-4 h-4" />
+                  <span>Coba muat ulang</span>
                 </button>
-              </div>
-            </div>
+              }
+            />
+          )}
+
+          {!isLoading && !isErrorDelivery && !isErrorPayment && isOrderNotFound && (
+            <EmptyState
+              tone="warning"
+              icon={<Package className="w-6 h-6" />}
+              title="Pesanan tidak ditemukan"
+              description={`Nomor pesanan #${idOrder.slice(0, 8).toUpperCase()} tidak ditemukan atau tidak terdaftar pada akun Anda. Periksa kembali nomor pesanan lalu coba lagi.`}
+              className="my-8"
+              actions={
+                <>
+                  <Link
+                    href="/orders"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white text-sm font-semibold active:scale-[0.98] transition-[background-color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] focus-visible:ring-offset-2"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    <span>Kembali ke riwayat pesanan</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={handleRefreshAll}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] border border-[var(--ff-border)] bg-white hover:border-[var(--ff-primary)] text-[var(--ff-text-primary)] text-sm font-semibold transition-colors cursor-pointer"
+                  >
+                    <RefreshCw className="w-4 h-4 text-[var(--ff-primary)]" />
+                    <span>Coba muat ulang</span>
+                  </button>
+                </>
+              }
+            />
           )}
 
           {!isLoading &&
@@ -840,6 +837,7 @@ function OrderStatusContent() {
               <DeliveryTrackingCard
                 idDelivery={delivery?.idDelivery}
                 delivery={delivery}
+                orderStatus={activeOrder?.status}
                 onRefresh={handleRefreshAll}
               />
 
@@ -847,90 +845,104 @@ function OrderStatusContent() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {/* Kartu Detail Pengiriman */}
                 <section className="ff-card bg-white p-5 sm:p-6 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E6E8F0]">
-                    <h2 className="font-heading text-base font-extrabold text-[#171725] flex items-center gap-2">
-                      <MapPin className="w-4 h-4 text-[#4737FF]" />
-                      <span>Detail Pengiriman</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--ff-border)]">
+                    <h2 className="font-heading text-base font-bold text-[var(--ff-text-primary)] flex items-center gap-2">
+                      <MapPin className="w-4 h-4 text-[var(--ff-primary)]" />
+                      <span>Detail pengiriman</span>
                     </h2>
-                    {delivery && (
-                      <span className="px-2.5 py-1 rounded-md bg-[#E7EFFF] text-[#4737FF] text-xs font-bold">
-                        {getMetodeDelivInfo(delivery.metodeDeliv).label}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-2">
+                      {delivery && !isDeliveredOrCompleted && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-[var(--ff-pill-indigo)] text-[var(--ff-primary)] text-xs font-semibold">
+                          {getMetodeDelivInfo(delivery.metodeDeliv).label}
+                        </span>
+                      )}
+                      {delivery?.statusDelivery && (
+                        <StatusPill
+                          status={delivery.statusDelivery}
+                          domain="delivery"
+                        />
+                      )}
+                    </div>
                   </div>
 
                   {!delivery ? (
-                    <div className="rounded-2xl bg-[#F8FAFF] p-5 text-center text-sm text-[#5F6479]">
+                    <div className="rounded-[10px] bg-[var(--ff-bg)] p-5 text-center text-sm text-[var(--ff-text-muted)]">
                       Belum ada pengiriman untuk pesanan ini.
                     </div>
                   ) : (
                     <div className="space-y-3 text-sm">
-                      <div className="p-3.5 rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0]">
-                        <span className="text-[#5F6479] block text-xs mb-0.5">
-                          Alamat Tujuan
+                      <div className="p-3.5 rounded-[10px] bg-[var(--ff-bg)] border border-[var(--ff-border)]">
+                        <span className="text-[var(--ff-text-muted)] block text-xs mb-0.5">
+                          Alamat tujuan
                         </span>
-                        <p className="font-bold text-[#171725]">
+                        <p className="font-semibold text-[var(--ff-text-primary)]">
                           {delivery.alamatTujuan}
                         </p>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="p-3.5 rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0]">
-                          <span className="text-[#5F6479] block text-xs">
-                            Jarak Pengiriman
+                        <div className="p-3.5 rounded-[10px] bg-[var(--ff-bg)] border border-[var(--ff-border)]">
+                          <span className="text-[var(--ff-text-muted)] block text-xs">
+                            Jarak pengiriman
                           </span>
-                          <span className="font-extrabold text-[#171725] text-sm tabular-nums block mt-0.5">
+                          <span className="font-bold text-[var(--ff-text-primary)] text-sm tabular-nums block mt-0.5">
                             {delivery.jarak} km
                           </span>
-                          <span className="block text-xs text-[#5F6479] mt-0.5">
+                          <span className="block text-xs text-[var(--ff-text-muted)] mt-0.5">
                             {delivery.sumberJarak
                               ? getSumberRuteInfo(delivery.sumberJarak).label
                               : '-'}
                           </span>
                         </div>
 
-                        <div className="p-3.5 rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0]">
-                          <span className="text-[#5F6479] block text-xs">
-                            Layanan &amp; Ongkir
+                        <div className="p-3.5 rounded-[10px] bg-[var(--ff-bg)] border border-[var(--ff-border)]">
+                          <span className="text-[var(--ff-text-muted)] block text-xs">
+                            Layanan &amp; ongkir
                           </span>
                           {isOngkirPendingAdmin ? (
-                            <span className="font-bold text-[#C2410C] block mt-0.5">
+                            <span className="font-semibold text-[var(--ff-accent-text)] block mt-0.5">
                               Menunggu konfirmasi admin
                             </span>
                           ) : (
-                            <span className="font-extrabold text-[#4737FF] text-sm block mt-0.5 tabular-nums">
+                            <span className="font-bold text-[var(--ff-text-primary)] text-sm block mt-0.5 tabular-nums">
                               {delivery.ongkir === 0
-                                ? 'GRATIS'
+                                ? 'Gratis'
                                 : formatRupiah(delivery.ongkir)}
                             </span>
                           )}
-                          <span className="block text-xs text-[#5F6479] mt-0.5">
+                          <span className="block text-xs text-[var(--ff-text-muted)] mt-0.5">
                             {getPelaksanaInfo(delivery.pelaksana).label}
                           </span>
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="p-3.5 rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0]">
-                          <span className="text-[#5F6479] block text-xs mb-1">
-                            Nama Pengantar / Kurir
+                      <div
+                        className={`grid grid-cols-1 ${
+                          !isDeliveredOrCompleted ? 'sm:grid-cols-2' : ''
+                        } gap-3`}
+                      >
+                        <div className="p-3.5 rounded-[10px] bg-[var(--ff-bg)] border border-[var(--ff-border)]">
+                          <span className="text-[var(--ff-text-muted)] block text-xs mb-1">
+                            Nama pengantar / kurir
                           </span>
-                          <span className="font-bold text-[#171725] flex items-center gap-1.5">
-                            <User className="w-3.5 h-3.5 text-[#4737FF] shrink-0" />
+                          <span className="font-semibold text-[var(--ff-text-primary)] flex items-center gap-1.5">
+                            <User className="w-3.5 h-3.5 text-[var(--ff-primary)] shrink-0" />
                             <span>
                               {delivery.namaPengantar || 'Belum ditugaskan'}
                             </span>
                           </span>
                         </div>
 
-                        <div className="p-3.5 rounded-2xl bg-[#E7EFFF] border border-[#D1CDFF]">
-                          <span className="text-[#4737FF] font-bold block text-xs mb-1">
-                            Estimasi Tiba (WIB)
-                          </span>
-                          <span className="font-extrabold text-sm sm:text-base text-[#171725] block leading-tight tabular-nums">
-                            {formattedEstimasi || 'Menunggu jadwal'}
-                          </span>
-                        </div>
+                        {!isDeliveredOrCompleted && (
+                          <div className="p-3.5 rounded-[10px] bg-[var(--ff-pill-indigo)] border border-[var(--ff-primary-border)]">
+                            <span className="text-[var(--ff-primary)] font-semibold block text-xs mb-1">
+                              Estimasi tiba (WIB)
+                            </span>
+                            <span className="font-bold text-sm sm:text-base text-[var(--ff-text-primary)] block leading-tight tabular-nums">
+                              {formattedEstimasi || 'Menunggu jadwal'}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
@@ -938,62 +950,54 @@ function OrderStatusContent() {
 
                 {/* Kartu Pembayaran Online */}
                 <section className="ff-card bg-white p-5 sm:p-6 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E6E8F0]">
-                    <h2 className="font-heading text-base font-extrabold text-[#171725] flex items-center gap-2">
-                      <CreditCard className="w-4 h-4 text-[#4737FF]" />
-                      <span>Pembayaran Online</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--ff-border)]">
+                    <h2 className="font-heading text-base font-bold text-[var(--ff-text-primary)] flex items-center gap-2">
+                      <CreditCard className="w-4 h-4 text-[var(--ff-primary)]" />
+                      <span>Pembayaran online</span>
                     </h2>
                     {payment && (
-                      <span
-                        className={`px-3 py-1 rounded-full text-xs font-bold ${
-                          isPaymentSettled
-                            ? 'bg-[#ECFDF5] text-[#0F5132]'
-                            : 'bg-orange-50 text-[#C2410C]'
-                        }`}
-                      >
-                        {getPaymentStatusLabel(payment.status)}
-                      </span>
+                      <StatusPill status={payment.status} domain="payment" />
                     )}
                   </div>
 
                   {payError && (
-                    <div className="flex items-start gap-2 rounded-xl bg-red-50 border border-[#E5484D]/30 p-3 text-sm text-[#B91C1C] font-medium">
+                    <div className="flex items-start gap-2 rounded-[10px] bg-[#FEF2F2] border border-[var(--ff-danger)]/30 p-3 text-sm text-[var(--ff-danger-text)] font-medium">
                       <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>{payError}</span>
                     </div>
                   )}
 
                   {payNotice && (
-                    <div className="flex items-start gap-2 rounded-xl bg-[#ECFDF5] border border-[#159A68]/30 p-3 text-sm text-[#0F5132] font-semibold">
+                    <div className="flex items-start gap-2 rounded-[10px] bg-[#ECFDF5] border border-[#159A68]/30 p-3 text-sm text-[#0F5132] font-semibold">
                       <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>{payNotice}</span>
                     </div>
                   )}
 
                   {!payment ? (
-                    <div className="rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0] p-5 text-center space-y-3">
+                    <div className="rounded-[10px] bg-[var(--ff-bg)] border border-[var(--ff-border)] p-5 text-center space-y-3">
                       {isOngkirPendingAdmin ? (
-                        <p className="text-sm text-[#C2410C] font-semibold">
+                        <p className="text-sm text-[var(--ff-accent-text)] font-semibold">
                           Ongkir sedang menunggu konfirmasi admin. Pembayaran
                           online akan aktif setelah admin menetapkan ongkir.
                         </p>
                       ) : isDeliveryCancelled ? (
-                        <p className="text-sm text-[#5F6479]">
+                        <p className="text-sm text-[var(--ff-text-muted)]">
                           Pengiriman dibatalkan. Pembayaran tidak dapat diproses.
                         </p>
                       ) : (
                         <>
-                          <p className="text-sm text-[#4B5068]">
+                          <p className="text-sm text-[var(--ff-text-secondary)]">
                             Pilih metode pembayaran untuk melanjutkan:
                           </p>
                           <div className="flex flex-wrap justify-center gap-2 pt-1">
                             <button
                               type="button"
                               onClick={() => setSelectedPayMethod('QRIS')}
-                              className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+                              className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-full text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] ${
                                 selectedPayMethod === 'QRIS'
-                                  ? 'border-[#4737FF] bg-[#4737FF] text-white shadow-xs'
-                                  : 'border-[#E6E8F0] bg-white text-[#171725]'
+                                  ? 'bg-[var(--ff-primary)] text-white'
+                                  : 'bg-white border border-[var(--ff-border)] text-[var(--ff-text-primary)] hover:border-[var(--ff-primary)]'
                               }`}
                             >
                               QRIS
@@ -1001,10 +1005,10 @@ function OrderStatusContent() {
                             <button
                               type="button"
                               onClick={() => setSelectedPayMethod('TRANSFER')}
-                              className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+                              className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-full text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] ${
                                 selectedPayMethod === 'TRANSFER'
-                                  ? 'border-[#4737FF] bg-[#4737FF] text-white shadow-xs'
-                                  : 'border-[#E6E8F0] bg-white text-[#171725]'
+                                  ? 'bg-[var(--ff-primary)] text-white'
+                                  : 'bg-white border border-[var(--ff-border)] text-[var(--ff-text-primary)] hover:border-[var(--ff-primary)]'
                               }`}
                             >
                               Transfer Virtual Account
@@ -1016,18 +1020,18 @@ function OrderStatusContent() {
                             onClick={() =>
                               handleCreateAndOpenMidtrans(selectedPayMethod)
                             }
-                            className="w-full min-h-[44px] mt-2 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] disabled:opacity-50 text-white text-sm font-bold shadow-md shadow-[#C2410C]/25 transition-all cursor-pointer"
+                            className="w-full min-h-[44px] mt-2 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] disabled:opacity-50 text-white text-sm font-semibold active:scale-[0.98] transition-[background-color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] focus-visible:ring-offset-2"
                           >
                             {isCreatingPay || isOpeningMidtrans ? (
                               <>
                                 <Loader2 className="w-4 h-4 animate-spin" />
-                                <span>Menyiapkan Pembayaran...</span>
+                                <span>Menyiapkan pembayaran...</span>
                               </>
                             ) : (
                               <>
                                 <QrCode className="w-4 h-4" />
                                 <span>
-                                  Bayar Sekarang (
+                                  Bayar sekarang (
                                   {getPaymentMethodLabel(selectedPayMethod)})
                                 </span>
                               </>
@@ -1039,67 +1043,67 @@ function OrderStatusContent() {
                   ) : (
                     <div className="space-y-3 text-sm">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="p-3.5 rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0]">
-                          <span className="text-[#5F6479] block text-xs">
-                            Metode Pembayaran
+                        <div className="p-3.5 rounded-[10px] bg-[var(--ff-bg)] border border-[var(--ff-border)]">
+                          <span className="text-[var(--ff-text-muted)] block text-xs">
+                            Metode pembayaran
                           </span>
-                          <span className="font-extrabold text-[#171725] block mt-0.5">
+                          <span className="font-bold text-[var(--ff-text-primary)] block mt-0.5">
                             {getPaymentMethodLabel(payment.metodePay)}
                           </span>
                         </div>
 
-                        <div className="p-3.5 rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0]">
-                          <span className="text-[#5F6479] block text-xs">
-                            Total Tagihan
+                        <div className="p-3.5 rounded-[10px] bg-[var(--ff-bg)] border border-[var(--ff-border)]">
+                          <span className="text-[var(--ff-text-muted)] block text-xs">
+                            Total tagihan
                           </span>
-                          <span className="font-extrabold text-[#4737FF] text-base block mt-0.5 tabular-nums">
+                          <span className="font-bold text-[var(--ff-primary)] text-base block mt-0.5 tabular-nums">
                             {formatRupiah(payment.jumlah)}
                           </span>
                         </div>
                       </div>
 
-                      <div className="p-3.5 rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0]">
-                        <span className="text-[#5F6479] block text-xs">
-                          Kode Referensi Pembayaran
+                      <div className="p-3.5 rounded-[10px] bg-[var(--ff-bg)] border border-[var(--ff-border)]">
+                        <span className="text-[var(--ff-text-muted)] block text-xs">
+                          Kode referensi pembayaran
                         </span>
-                        <span className="font-mono font-bold text-[#171725] text-xs sm:text-sm break-all block mt-0.5">
+                        <span className="font-mono font-semibold text-[var(--ff-text-primary)] text-xs sm:text-sm break-all block mt-0.5">
                           {payment.gatewayRef}
                         </span>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <span className="text-[#5F6479] block text-xs">
-                            Waktu Pembayaran
+                          <span className="text-[var(--ff-text-muted)] block text-xs">
+                            Waktu pembayaran
                           </span>
-                          <span className="font-semibold text-[#171725] tabular-nums">
+                          <span className="font-semibold text-[var(--ff-text-primary)] tabular-nums">
                             {payment.paidAt
-                              ? formatWaktuSingkat(payment.paidAt)
-                              : 'Menunggu Pembayaran'}
+                              ? formatTanggalWaktuWib(payment.paidAt)
+                              : 'Menunggu pembayaran'}
                           </span>
                         </div>
                         <div>
-                          <span className="text-[#5F6479] block text-xs">
-                            Batas Waktu Pembayaran
+                          <span className="text-[var(--ff-text-muted)] block text-xs">
+                            Batas waktu pembayaran
                           </span>
-                          <span className="font-semibold text-[#171725] tabular-nums">
+                          <span className="font-semibold text-[var(--ff-text-primary)] tabular-nums">
                             {payment.expiredAt
-                              ? formatWaktuSingkat(payment.expiredAt)
+                              ? formatTanggalWaktuWib(payment.expiredAt)
                               : '-'}
                           </span>
                         </div>
                       </div>
 
                       {!isPaymentFinal && (
-                        <div className="pt-3 border-t border-[#E6E8F0] space-y-2.5">
+                        <div className="pt-3 border-t border-[var(--ff-border)] space-y-2.5">
                           {isSnapScriptError ? (
                             <button
                               type="button"
                               onClick={handleRetryLoadSnapScript}
-                              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white font-semibold py-3 px-4 text-sm shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer"
+                              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white font-semibold py-3 px-4 text-sm active:scale-[0.98] transition-[background-color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] focus-visible:ring-offset-2"
                             >
                               <RefreshCw className="w-4 h-4" />
-                              <span>Muat Ulang Skrip Pembayaran</span>
+                              <span>Muat ulang skrip pembayaran</span>
                             </button>
                           ) : (
                             <button
@@ -1110,12 +1114,12 @@ function OrderStatusContent() {
                                 !isSnapReady
                               }
                               onClick={() => launchMidtransSnapDirect(payment)}
-                              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-60 text-white font-semibold py-3 px-4 text-sm shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer"
+                              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] disabled:opacity-60 text-white font-semibold py-3 px-4 text-sm active:scale-[0.98] transition-[background-color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] focus-visible:ring-offset-2"
                             >
                               {isOpeningMidtrans ? (
                                 <>
                                   <Loader2 className="w-4 h-4 animate-spin" />
-                                  <span>Membuka Jendela Pembayaran...</span>
+                                  <span>Membuka jendela pembayaran...</span>
                                 </>
                               ) : !isSnapReady ? (
                                 <>
@@ -1141,34 +1145,34 @@ function OrderStatusContent() {
                             onClick={() =>
                               syncPaymentStatusFromBackend(payment, 'manual')
                             }
-                            className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-white border border-[#E6E8F0] hover:bg-[#F8FAFF] disabled:opacity-60 text-[#171725] font-bold py-2.5 px-4 text-xs transition-all cursor-pointer"
+                            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-[10px] bg-white border border-[var(--ff-border)] hover:border-[var(--ff-primary)] disabled:opacity-60 text-[var(--ff-text-primary)] font-semibold py-2.5 px-4 text-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)]"
                           >
                             <RefreshCw
-                              className={`w-3.5 h-3.5 text-[#4737FF] ${
+                              className={`w-4 h-4 text-[var(--ff-primary)] ${
                                 isSyncingPayment ? 'animate-spin' : ''
                               }`}
                             />
                             <span>
                               {isSyncingPayment
                                 ? 'Memverifikasi ke Midtrans...'
-                                : 'Cek Status Pembayaran'}
+                                : 'Cek status pembayaran'}
                             </span>
                           </button>
 
                           {ENABLE_DEMO_TOOLS && (
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5F6479] px-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ff-text-muted)] px-1">
                               <a
                                 href="https://simulator.sandbox.midtrans.com"
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 font-bold text-[#1D4ED8] hover:underline"
+                                className="inline-flex items-center gap-1 font-semibold text-[var(--ff-primary)] hover:underline"
                               >
                                 <span>Simulator Midtrans Sandbox</span>
                                 <ExternalLink className="w-3.5 h-3.5" />
                               </a>
 
-                              <span className="text-[11px] text-[#5F6479]">
-                                Setelah bayar di simulator, klik Cek Status Pembayaran.
+                              <span className="text-xs text-[var(--ff-text-muted)]">
+                                Setelah bayar di simulator, klik Cek status pembayaran.
                               </span>
                             </div>
                           )}
@@ -1181,20 +1185,11 @@ function OrderStatusContent() {
 
               {/* Tabel Rincian Item & Total Keseluruhan */}
               <section className="ff-card bg-white p-5 sm:p-6">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-[#E6E8F0]">
-                  <h2 className="font-heading text-base font-extrabold text-[#171725] flex items-center gap-2">
-                    <Package className="w-4 h-4 text-[#4737FF]" />
-                    <span>Rincian Item &amp; Total Keseluruhan</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-[var(--ff-border)]">
+                  <h2 className="font-heading text-base font-bold text-[var(--ff-text-primary)] flex items-center gap-2">
+                    <Package className="w-4 h-4 text-[var(--ff-primary)]" />
+                    <span>Rincian item &amp; total keseluruhan</span>
                   </h2>
-                  <button
-                    type="button"
-                    onClick={handleDownloadNota}
-                    disabled={isDownloadingNota}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[#4737FF] hover:underline cursor-pointer"
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    <span>Unduh Nota Resmi (PDF)</span>
-                  </button>
                 </div>
 
                 {activeOrder && activeOrder.items?.length > 0 ? (
@@ -1202,23 +1197,23 @@ function OrderStatusContent() {
                     <div className="overflow-x-auto -mx-2 px-2">
                       <table className="w-full min-w-[600px] text-left text-sm">
                         <thead>
-                          <tr className="border-b border-[#E6E8F0] text-[#5F6479] uppercase tracking-wider text-xs">
-                            <th className="pb-2.5 pr-3 font-bold">
-                              Nama Produk
+                          <tr className="border-b border-[var(--ff-border)] text-[var(--ff-text-secondary)] text-[13px]">
+                            <th className="pb-2.5 pr-3 font-semibold">
+                              Nama produk
                             </th>
-                            <th className="pb-2.5 px-3 font-bold">
-                              Kode Batch
+                            <th className="pb-2.5 px-3 font-semibold">
+                              Kode batch
                             </th>
-                            <th className="pb-2.5 px-3 font-bold">
-                              Harga Satuan
+                            <th className="pb-2.5 px-3 font-semibold">
+                              Harga satuan
                             </th>
-                            <th className="pb-2.5 px-3 font-bold">Jumlah</th>
-                            <th className="pb-2.5 pl-3 font-bold text-right">
-                              Subtotal Barang
+                            <th className="pb-2.5 px-3 font-semibold">Jumlah</th>
+                            <th className="pb-2.5 pl-3 font-semibold text-right">
+                              Subtotal
                             </th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#E6E8F0]">
+                        <tbody className="divide-y divide-[var(--ff-border)]">
                           {activeOrder.items.map((item) => {
                             const hasDisc =
                               typeof item.hargaAsli === 'number' &&
@@ -1227,18 +1222,18 @@ function OrderStatusContent() {
                             return (
                               <tr key={item.idOrderItem}>
                                 <td className="py-3.5 pr-3">
-                                  <span className="font-bold text-[#171725] block">
+                                  <span className="font-semibold text-[var(--ff-text-primary)] block">
                                     {item.namaProduk}
                                   </span>
                                   {hasDisc && item.keteranganPromo && (
-                                    <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-[#FFEDD5] text-[#C2410C] text-xs font-bold">
+                                    <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-[var(--ff-accent-soft)] text-[var(--ff-accent-text)] text-xs font-semibold">
                                       {item.keteranganPromo}
                                     </span>
                                   )}
                                 </td>
                                 <td
                                   title={item.idProdBatch || undefined}
-                                  className="py-3.5 px-3 font-mono text-xs text-[#5F6479] tabular-nums whitespace-nowrap"
+                                  className="py-3.5 px-3 font-mono text-xs text-[var(--ff-text-muted)] tabular-nums whitespace-nowrap"
                                 >
                                   {item.idProdBatch &&
                                   item.idProdBatch.length > 14
@@ -1248,35 +1243,35 @@ function OrderStatusContent() {
                                 <td className="py-3.5 px-3 tabular-nums">
                                   {hasDisc ? (
                                     <div className="flex flex-col">
-                                      <span className="text-xs text-[#5F6479] line-through">
+                                      <span className="text-xs text-[var(--ff-text-muted)] line-through">
                                         {formatRupiah(item.hargaAsli!)}
                                       </span>
-                                      <span className="font-extrabold text-[#C2410C]">
+                                      <span className="font-bold text-[var(--ff-accent-text)]">
                                         {formatRupiah(item.hargaSatuanSnapshot)}
                                       </span>
                                     </div>
                                   ) : (
-                                    <span className="text-[#4B5068] font-semibold">
+                                    <span className="text-[var(--ff-text-secondary)] font-medium">
                                       {formatRupiah(item.hargaSatuanSnapshot)}
                                     </span>
                                   )}
                                 </td>
-                                <td className="py-3.5 px-3 font-bold text-[#171725] tabular-nums">
+                                <td className="py-3.5 px-3 font-semibold text-[var(--ff-text-primary)] tabular-nums">
                                   {item.quantity}
                                 </td>
                                 <td className="py-3.5 pl-3 text-right tabular-nums">
                                   {hasDisc && (
-                                    <span className="block text-xs text-[#5F6479] line-through">
+                                    <span className="block text-xs text-[var(--ff-text-muted)] line-through">
                                       {formatRupiah(
                                         item.hargaAsli! * item.quantity
                                       )}
                                     </span>
                                   )}
                                   <span
-                                    className={`font-extrabold ${
+                                    className={`font-bold ${
                                       hasDisc
-                                        ? 'text-[#C2410C]'
-                                        : 'text-[#171725]'
+                                        ? 'text-[var(--ff-accent-text)]'
+                                        : 'text-[var(--ff-text-primary)]'
                                     }`}
                                   >
                                     {formatRupiah(item.subtotalItem)}
@@ -1289,42 +1284,42 @@ function OrderStatusContent() {
                       </table>
                     </div>
 
-                    <div className="pt-3 border-t border-[#E6E8F0] space-y-2 text-sm tabular-nums">
+                    <div className="pt-3 border-t border-[var(--ff-border)] space-y-2 text-sm tabular-nums">
                       {totalHematBarang > 0 && (
                         <>
-                          <div className="flex justify-between text-[#5F6479]">
-                            <span>Total Harga Normal</span>
+                          <div className="flex justify-between text-[var(--ff-text-muted)]">
+                            <span>Total harga normal</span>
                             <span className="line-through">
                               {formatRupiah(totalHargaNormalBarang)}
                             </span>
                           </div>
-                          <div className="flex justify-between text-[#0F5132] font-bold">
-                            <span>Total Hemat (Promo &amp; Grosir)</span>
+                          <div className="flex justify-between text-[#0F5132] font-semibold">
+                            <span>Total hemat (promo &amp; grosir)</span>
                             <span>- {formatRupiah(totalHematBarang)}</span>
                           </div>
                         </>
                       )}
-                      <div className="flex justify-between text-[#4B5068]">
-                        <span>Subtotal Barang</span>
-                        <span className="font-bold text-[#171725]">
+                      <div className="flex justify-between text-[var(--ff-text-secondary)]">
+                        <span>Subtotal barang</span>
+                        <span className="font-semibold text-[var(--ff-text-primary)]">
                           {formatRupiah(subtotalBarang)}
                         </span>
                       </div>
-                      <div className="flex justify-between text-[#4B5068]">
+                      <div className="flex justify-between text-[var(--ff-text-secondary)]">
                         <span>Ongkir</span>
-                        <span className="font-bold text-[#0F5132]">
+                        <span className="font-semibold text-[#0F5132]">
                           {!delivery
                             ? 'Belum ada pengiriman'
                             : isOngkirPendingAdmin
                               ? 'Menunggu konfirmasi admin'
                               : delivery.ongkir === 0
-                                ? 'GRATIS'
+                                ? 'Gratis'
                                 : formatRupiah(delivery.ongkir)}
                         </span>
                       </div>
-                      <div className="flex flex-wrap justify-between items-center gap-2 text-base font-extrabold text-[#171725] pt-2.5 border-t border-[#E6E8F0]">
-                        <span>Total Keseluruhan</span>
-                        <span className="text-[#4737FF] text-lg">
+                      <div className="flex flex-wrap justify-between items-center gap-2 text-base font-bold text-[var(--ff-text-primary)] pt-2.5 border-t border-[var(--ff-border)]">
+                        <span>Total keseluruhan</span>
+                        <span className="text-[var(--ff-primary)] text-lg">
                           {isOngkirPendingAdmin
                             ? `${formatRupiah(subtotalBarang)} + Menunggu konfirmasi admin`
                             : formatRupiah(
@@ -1335,8 +1330,8 @@ function OrderStatusContent() {
                     </div>
                   </div>
                 ) : (
-                  <div className="flex items-start gap-2.5 rounded-2xl bg-[#E7EFFF] border border-[#D1CDFF] p-4 text-sm text-[#171725]">
-                    <Info className="w-4 h-4 text-[#4737FF] shrink-0 mt-0.5" />
+                  <div className="flex items-start gap-2.5 rounded-[10px] bg-[var(--ff-pill-indigo)] border border-[var(--ff-primary-border)] p-4 text-sm text-[var(--ff-text-primary)]">
+                    <Info className="w-4 h-4 text-[var(--ff-primary)] shrink-0 mt-0.5" />
                     <span>
                       Klik tombol <strong>Unduh Nota PDF</strong> di atas untuk
                       melihat rincian item pesanan resmi.

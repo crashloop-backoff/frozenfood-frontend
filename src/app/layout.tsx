@@ -34,8 +34,15 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="id" className={`${plusJakarta.variable} ${inter.variable}`}>
-      <body className="antialiased selection:bg-[#4737FF] selection:text-white">
+    <html
+      lang="id"
+      suppressHydrationWarning
+      className={`${plusJakarta.variable} ${inter.variable}`}
+    >
+      <body
+        suppressHydrationWarning
+        className="antialiased selection:bg-[#4737FF] selection:text-white"
+      >
         <QueryProvider>{children}</QueryProvider>
       </body>
     </html>

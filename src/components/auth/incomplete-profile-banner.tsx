@@ -53,28 +53,30 @@ export default function IncompleteProfileBanner({
   return (
     <div
       role="alert"
-      className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-orange-200 bg-orange-50/80 px-4 py-3.5 text-sm text-[#171725]"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--ff-border)] bg-[var(--ff-surface)] px-4 py-3.5 text-sm text-[var(--ff-text-primary)]"
     >
       <div className="flex items-start gap-2.5">
-        <AlertTriangle className="w-4 h-4 text-[#F75C03] shrink-0 mt-0.5" />
+        <AlertTriangle
+          className="w-4 h-4 text-[var(--ff-deal-text)] shrink-0 mt-0.5"
+          aria-hidden="true"
+        />
         <div>
-          <p className="font-bold text-[#171725]">
-            Lengkapi Alamat &amp; Nomor Telepon Anda
+          <p className="font-semibold text-[var(--ff-text-primary)]">
+            Lengkapi alamat dan nomor telepon Anda
           </p>
-          <p className="text-xs text-[#4B5068] mt-0.5 leading-relaxed">
-            Alamat pengiriman dan nomor telepon Anda belum diisi. Silakan
-            lengkapi profil terlebih dahulu agar pengiriman pesanan berjalan
-            lancar.
+          <p className="text-xs text-[var(--ff-text-secondary)] mt-0.5 leading-relaxed">
+            Alamat pengiriman dan nomor telepon belum diisi. Lengkapi profil
+            agar pengiriman pesanan berjalan lancar.
           </p>
         </div>
       </div>
 
       <Link
         href="/profile"
-        className="inline-flex items-center gap-1.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white font-semibold px-3.5 py-2.5 text-xs shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 shrink-0"
+        className="min-h-[40px] inline-flex items-center gap-1.5 rounded-[10px] bg-[var(--ff-cta)] hover:bg-[var(--ff-cta-hover)] text-white font-semibold px-4 py-2 text-xs active:scale-[0.98] transition-[background-color,transform] duration-150 shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ff-cta)]"
       >
-        <span>Lengkapi Profil</span>
-        <ArrowRight className="w-3.5 h-3.5" />
+        <span>Lengkapi profil</span>
+        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
       </Link>
     </div>
   );
