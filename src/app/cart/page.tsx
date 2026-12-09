@@ -15,9 +15,6 @@ import {
   ArrowRight,
   Flame,
   Info,
-  Layers,
-  Minus,
-  Plus,
   ShoppingBag,
   Snowflake,
   Trash2,
@@ -25,9 +22,9 @@ import {
 import { api } from '@/lib/axios';
 import {
   evaluateCartItemPricing,
-  formatRupiah,
   getProductStock,
 } from '@/lib/utils';
+import { formatAngka, formatRupiah } from '@/lib/format';
 import { useAuthStore } from '@/store/auth-store';
 import {
   CartItem,
@@ -36,9 +33,12 @@ import {
 } from '@/store/cart-store';
 import type { TipeAkun } from '@/types/api';
 import ShopSidebar from '@/components/shop/sidebar';
+import ShopHeader from '@/components/shop/shop-header';
+import PageHeading from '@/components/shop/page-heading';
+import QuantityStepper from '@/components/shop/quantity-stepper';
+import EmptyState from '@/components/shop/empty-state';
 
 const emptySubscribe = () => () => {};
-const numberFormatterId = new Intl.NumberFormat('id-ID');
 
 function resolveCartImageUrl(rawUrl?: string | null): string | null {
   if (!rawUrl || rawUrl.trim() === '') return null;
@@ -215,52 +215,53 @@ const CartItemRow = memo(function CartItemRow({
                 {product.namaProduk}
               </Link>
 
-              {/* Badge Promo FEFO / Harga Grosir & Info Stok */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {promoBadges.map((label) => {
-                  const wholesale = isWholesalePromoLabel(label);
-                  return (
-                    <span
-                      key={label}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold ${
-                        wholesale
-                          ? 'bg-[#E7EFFF] text-[#3529BF]'
-                          : 'bg-[#FFEDD5] text-[#C2410C]'
-                      }`}
-                    >
-                      {wholesale ? (
-                        <Layers className="w-3 h-3 shrink-0" />
-                      ) : (
-                        <Flame className="w-3 h-3 shrink-0" />
-                      )}
-                      <span>{label}</span>
-                    </span>
-                  );
-                })}
+              {/* Badge Promo & Info Stok / Grosir */}
+              <div className="space-y-1">
+                {promoBadges.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {promoBadges.map((label) => {
+                      const wholesale = isWholesalePromoLabel(label);
+                      return (
+                        <span
+                          key={label}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold ${
+                            wholesale
+                              ? 'bg-[var(--ff-pill-indigo-bg)] text-[var(--ff-primary-hover)]'
+                              : 'bg-[var(--ff-accent-soft)] text-[var(--ff-accent-text)]'
+                          }`}
+                        >
+                          {!wholesale && (
+                            <Flame className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          )}
+                          <span>{label}</span>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
 
-                {showWholesaleTeaser && minWholesaleTier && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-[#4B5068] text-xs font-semibold tabular-nums">
-                    <Layers className="w-3 h-3 text-[#4737FF] shrink-0" />
-                    <span>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
+                  {!isAvailable ? (
+                    <span className="font-semibold text-[var(--ff-danger-text)]">
+                      {stock <= 0 ? 'Stok habis' : 'Produk tidak tersedia'}
+                    </span>
+                  ) : stock <= 10 ? (
+                    <span className="font-semibold text-[var(--ff-danger-text)]">
+                      Sisa {formatAngka(stock)} pack
+                    </span>
+                  ) : (
+                    <span className="text-[var(--ff-text-tertiary)]">
+                      Stok {formatAngka(stock)} pack
+                    </span>
+                  )}
+
+                  {showWholesaleTeaser && minWholesaleTier && (
+                    <span className="text-[var(--ff-text-secondary)]">
                       Grosir mulai {minWholesaleTier.minQty} pcs (
                       {formatRupiah(minWholesaleTier.hargaPerUnit)})
                     </span>
-                  </span>
-                )}
-
-                {!isAvailable ? (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#FEF2F2] border border-[#E5484D]/25 text-[#B91C1C] text-xs font-bold">
-                    {stock <= 0 ? 'Stok habis' : 'Produk tidak tersedia'}
-                  </span>
-                ) : stock <= 5 ? (
-                  <span className="text-xs font-semibold text-[#B45309] tabular-nums">
-                    Sisa stok: {numberFormatterId.format(stock)} pcs
-                  </span>
-                ) : (
-                  <span className="text-xs font-medium text-[#5F6479] tabular-nums">
-                    Sisa stok: {numberFormatterId.format(stock)} pcs
-                  </span>
-                )}
+                  )}
+                </div>
               </div>
             </div>
 
@@ -321,53 +322,31 @@ const CartItemRow = memo(function CartItemRow({
             )}
           </div>
 
-          {/* Baris bawah: Stepper jumlah & Subtotal baris */}
+          {/* Baris bawah: Stepper jumlah bersama & Subtotal baris */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="inline-flex items-center rounded-xl bg-[#F8FAFF] border border-[#E6E8F0]">
-              <button
-                type="button"
-                disabled={!isAvailable || safeQty <= 1}
-                onClick={() => onUpdateQuantity(product.idProduk, safeQty - 1)}
-                aria-label={`Kurangi jumlah ${product.namaProduk}`}
-                className="w-9 h-9 rounded-l-xl inline-flex items-center justify-center text-[#4B5068] hover:text-[#4737FF] hover:bg-white disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-[#4B5068] transition-colors cursor-pointer disabled:cursor-not-allowed"
-              >
-                <Minus className="w-3.5 h-3.5" />
-              </button>
-              <span
-                aria-live="polite"
-                className="min-w-[34px] px-1.5 text-center text-sm font-extrabold text-[#171725] tabular-nums"
-              >
-                {numberFormatterId.format(safeQty)}
-              </span>
-              <button
-                type="button"
-                disabled={!isAvailable || safeQty >= stock}
-                onClick={() => onUpdateQuantity(product.idProduk, safeQty + 1)}
-                aria-label={`Tambah jumlah ${product.namaProduk}`}
-                title={
-                  isAvailable && safeQty >= stock
-                    ? `Maksimal sesuai stok tersedia (${stock})`
-                    : 'Tambah jumlah'
-                }
-                className="w-9 h-9 rounded-r-xl inline-flex items-center justify-center text-[#4B5068] hover:text-[#4737FF] hover:bg-white disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-[#4B5068] transition-colors cursor-pointer disabled:cursor-not-allowed"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            <QuantityStepper
+              value={safeQty}
+              min={1}
+              max={stock}
+              disabled={!isAvailable}
+              onChange={(nextQty) => onUpdateQuantity(product.idProduk, nextQty)}
+              itemName={product.namaProduk}
+              size="sm"
+            />
 
             <div className="text-right tabular-nums">
               {pricing.hasDiscount && (
-                <span className="block text-xs text-[#5F6479] line-through">
+                <span className="block text-xs text-[var(--ff-text-tertiary)] line-through">
                   {formatRupiah(pricing.originalSubtotal)}
                 </span>
               )}
               <span
-                className={`text-sm sm:text-base font-extrabold ${
+                className={`text-sm sm:text-base font-bold ${
                   !isAvailable
-                    ? 'text-[#5F6479]'
+                    ? 'text-[var(--ff-text-tertiary)]'
                     : pricing.hasDiscount
-                      ? 'text-[#C2410C]'
-                      : 'text-[#171725]'
+                      ? 'text-[var(--ff-accent-text)]'
+                      : 'text-[var(--ff-text-primary)]'
                 }`}
               >
                 {formatRupiah(pricing.finalSubtotal)}
@@ -476,265 +455,283 @@ export default function CartPage() {
 
   return (
     <div className="lezzat-shell">
-      <ShopSidebar />
+      <ShopSidebar hideMobileTopbar />
 
-      <main className="lezzat-main pb-24 xl:pb-10">
-        <div className="mb-4">
-          <Link
-            href="/"
-            className="min-h-[44px] inline-flex items-center gap-2 text-sm font-bold text-[#4B5068] hover:text-[#4737FF] transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Kembali ke Katalog</span>
-          </Link>
-        </div>
+      <main className="lezzat-main pb-28 xl:pb-20">
+        <ShopHeader />
 
-        <div className="mb-5">
-          <p className="text-xs font-extrabold tracking-[0.14em] text-[#4737FF] uppercase">
-            {user?.tipeAkun === 'B2B'
-              ? 'KERANJANG MITRA GROSIR'
-              : 'KERANJANG BELANJA'}
-          </p>
-          <h1 className="font-heading text-2xl sm:text-3xl font-extrabold text-[#171725] mt-1">
-            Keranjang Anda
-          </h1>
-          <p className="text-sm text-[#4B5068] mt-1 leading-relaxed">
-            Centang produk yang ingin dibeli, sesuaikan jumlah pesanan, lalu
-            lanjutkan ke halaman checkout.
-          </p>
-        </div>
-
-        {!mounted ? (
-          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start animate-pulse">
-            <div className="xl:col-span-2 ff-card bg-white p-5 space-y-4">
-              <div className="h-6 w-48 rounded-lg bg-[#E6E8F0]" />
-              <div className="h-24 rounded-xl bg-[#F1F3F8]" />
-              <div className="h-24 rounded-xl bg-[#F1F3F8]" />
-            </div>
-            <div className="ff-card bg-white p-6 space-y-4">
-              <div className="h-6 w-40 rounded-lg bg-[#E6E8F0]" />
-              <div className="h-4 w-full rounded-lg bg-[#F1F3F8]" />
-              <div className="h-12 w-full rounded-xl bg-[#E6E8F0]" />
-            </div>
-          </div>
-        ) : isAdminAccount ? (
-          <div
-            role="status"
-            className="ff-card bg-white p-8 text-center max-w-lg mx-auto my-8 space-y-4 border border-[#F59E0B]/40"
-          >
-            <div className="w-12 h-12 rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309] flex items-center justify-center mx-auto">
-              <AlertTriangle className="w-6 h-6" />
-            </div>
-            <div className="space-y-1.5">
-              <h2 className="font-heading text-xl font-extrabold text-[#171725]">
-                Akun Admin Tidak Dapat Berbelanja
-              </h2>
-              <p className="text-sm text-[#4B5068] leading-relaxed">
-                Akun bertipe <strong>ADMIN</strong> digunakan untuk mengelola
-                toko, stok, dan pengiriman. Untuk berbelanja sebagai pelanggan,
-                silakan masuk menggunakan akun <strong>B2C</strong> atau{' '}
-                <strong>B2B</strong>.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-              <Link
-                href="/admin/dashboard"
-                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold shadow-sm shadow-[#4737FF]/25 transition-all"
-              >
-                <span>Buka Panel Admin</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-              <Link
-                href="/"
-                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-[#E6E8F0] bg-white hover:bg-[#F8FAFF] text-[#171725] text-sm font-bold transition-colors"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Kembali ke Katalog</span>
-              </Link>
-            </div>
-          </div>
-        ) : displayItems.length === 0 ? (
-          <div className="ff-card bg-white p-8 sm:p-10 text-center max-w-lg mx-auto my-8 space-y-4">
-            <div className="w-14 h-14 rounded-2xl bg-[#E7EFFF] text-[#4737FF] flex items-center justify-center mx-auto">
-              <ShoppingBag className="w-7 h-7" />
-            </div>
-            <div className="space-y-1.5">
-              <h2 className="font-heading text-xl font-extrabold text-[#171725]">
-                Keranjang Belanja Masih Kosong
-              </h2>
-              <p className="text-sm text-[#4B5068] leading-relaxed">
-                Yuk jelajahi pilihan frozen food segar bersuhu -18°C di katalog
-                dan tambahkan produk favorit Anda ke keranjang.
-              </p>
-            </div>
+        <div className="max-w-[1200px] mx-auto pt-5 sm:pt-6 space-y-6">
+          <div>
             <Link
               href="/"
-              className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-sm font-bold shadow-sm shadow-[#C2410C]/25 transition-all"
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-[var(--ff-text-secondary)] hover:text-[var(--ff-primary)] transition-colors"
             >
-              <span>Belanja ke Katalog</span>
-              <ArrowRight className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <span>Kembali ke katalog</span>
             </Link>
           </div>
-        ) : (
-          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
-            {/* Kolom Kiri: Daftar Produk Keranjang */}
-            <section
-              aria-label="Daftar produk di keranjang"
-              className="xl:col-span-2 ff-card bg-white overflow-hidden"
-            >
-              {/* Toolbar Pilih Semua & Hapus Dipilih */}
-              <div className="px-4 sm:px-5 py-3.5 bg-[#F8FAFF] border-b border-[#E6E8F0] flex flex-wrap items-center justify-between gap-3">
-                <label
-                  htmlFor="cart-select-all"
-                  className={`inline-flex items-center gap-2.5 text-sm font-bold select-none ${
-                    selectionStats.selectableCount > 0
-                      ? 'text-[#171725] cursor-pointer'
-                      : 'text-[#5F6479] cursor-not-allowed'
-                  }`}
-                >
-                  <input
-                    ref={selectAllRef}
-                    id="cart-select-all"
-                    type="checkbox"
-                    checked={selectionStats.allSelectableChecked}
-                    disabled={selectionStats.selectableCount === 0}
-                    onChange={(e) => toggleSelectAll(e.target.checked)}
-                    className="w-4 h-4 rounded border-[#CBD5E1] accent-[#4737FF] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-                  />
-                  <span className="tabular-nums">
-                    Pilih Semua ({selectionStats.selectedCount}/
-                    {selectionStats.totalCount})
-                  </span>
-                </label>
 
-                {selectionStats.selectedCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => removeItems(selectionStats.selectedIds)}
-                    className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold text-[#5F6479] hover:text-[#B91C1C] hover:bg-[#FEF2F2] transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Hapus Dipilih</span>
-                  </button>
-                )}
+          <PageHeading
+            title="Keranjang belanja"
+            description="Centang produk yang ingin dibeli, sesuaikan jumlah pesanan, lalu lanjutkan ke halaman checkout."
+          />
+
+          {!mounted ? (
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
+              <div className="xl:col-span-2 ff-card p-5 space-y-4">
+                <div className="h-6 w-48 rounded ff-shimmer" />
+                <div className="h-24 rounded-[10px] ff-shimmer" />
+                <div className="h-24 rounded-[10px] ff-shimmer" />
               </div>
-
-              {/* Daftar Baris Produk */}
-              <div className="divide-y divide-[#E6E8F0]">
-                {displayItems.map((item) => (
-                  <CartItemRow
-                    key={item.product.idProduk}
-                    item={item}
-                    tipeAkun={user?.tipeAkun}
-                    onToggleSelect={toggleSelectItem}
-                    onUpdateQuantity={updateQuantity}
-                    onRemoveItem={removeItem}
-                  />
-                ))}
+              <div className="ff-card p-6 space-y-4">
+                <div className="h-6 w-40 rounded ff-shimmer" />
+                <div className="h-4 w-full rounded ff-shimmer" />
+                <div className="h-12 w-full rounded-[10px] ff-shimmer" />
               </div>
-            </section>
-
-            {/* Kolom Kanan: Kartu Ringkasan Belanja (Sticky di Desktop) */}
-            <aside
-              aria-label="Ringkasan belanja"
-              className="xl:sticky xl:top-6 ff-card bg-white p-5 sm:p-6 space-y-5"
-            >
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E6E8F0]">
-                <h2 className="font-heading text-lg font-extrabold text-[#171725]">
-                  Ringkasan Belanja
-                </h2>
-                <span className="px-2.5 py-0.5 rounded-full bg-[#E7EFFF] text-[#3529BF] text-xs font-bold tabular-nums">
-                  {summary.selectedProductCount} produk
-                </span>
-              </div>
-
-              <div className="space-y-2.5 text-sm tabular-nums">
-                <div className="flex items-center justify-between gap-2 text-[#4B5068]">
-                  <span>
-                    Subtotal
-                    {summary.selectedTotalQty > 0
-                      ? ` (${numberFormatterId.format(summary.selectedTotalQty)} pcs)`
-                      : ''}
-                  </span>
-                  <span className="font-semibold text-[#171725]">
-                    {formatRupiah(displayedSubtotal)}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#4B5068]">Total Diskon</span>
-                  <span
-                    className={
-                      summary.totalDiscount > 0
-                        ? 'font-bold text-[#0F5132]'
-                        : 'font-semibold text-[#5F6479]'
-                    }
-                  >
-                    {summary.totalDiscount > 0
-                      ? `- ${formatRupiah(summary.totalDiscount)}`
-                      : 'Rp 0'}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 text-[#4B5068]">
-                  <span>Ongkir</span>
-                  <span className="text-xs font-semibold text-[#0F5132]">
-                    Dihitung di checkout
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 text-base font-extrabold text-[#171725] pt-3 border-t border-[#E6E8F0]">
-                  <span>Estimasi Total</span>
-                  <span className="text-[#4737FF]">
-                    {formatRupiah(summary.finalSubtotal)}
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-2.5">
-                {summary.selectedProductCount > 0 ? (
+            </div>
+          ) : isAdminAccount ? (
+            <EmptyState
+              tone="warning"
+              icon={<AlertTriangle className="w-6 h-6" aria-hidden="true" />}
+              title="Akun admin tidak dapat berbelanja"
+              description="Akun bertipe ADMIN digunakan untuk mengelola toko, stok, dan pengiriman. Masuk dengan akun B2C atau B2B untuk berbelanja."
+              action={
+                <>
                   <Link
-                    href="/checkout"
-                    prefetch={false}
-                    className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white font-extrabold py-3 px-5 text-sm shadow-md shadow-[#C2410C]/25 transition-all"
+                    href="/admin/dashboard"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white text-sm font-semibold transition-colors"
                   >
-                    <span>
-                      Lanjut ke Checkout ({summary.selectedProductCount} produk)
-                    </span>
-                    <ArrowRight className="w-4 h-4 shrink-0" />
+                    <span>Buka panel admin</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </Link>
-                ) : (
-                  <>
+                  <Link
+                    href="/"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[10px] border border-[var(--ff-border)] bg-[var(--ff-surface)] hover:bg-[var(--ff-bg)] text-[var(--ff-text-primary)] text-sm font-semibold transition-colors"
+                  >
+                    <span>Kembali ke katalog</span>
+                  </Link>
+                </>
+              }
+              className="my-8"
+            />
+          ) : displayItems.length === 0 ? (
+            <EmptyState
+              icon={<ShoppingBag className="w-6 h-6" aria-hidden="true" />}
+              title="Keranjang belanja masih kosong"
+              description="Jelajahi pilihan makanan beku bersuhu -18°C di katalog dan tambahkan produk ke keranjang."
+              action={
+                <Link
+                  href="/"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white text-sm font-semibold active:scale-[0.98] transition-[background-color,transform] duration-150"
+                >
+                  <span>Belanja ke katalog</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </Link>
+              }
+              className="my-8"
+            />
+          ) : (
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
+              {/* Kolom Kiri: Daftar Produk Keranjang */}
+              <section
+                aria-label="Daftar produk di keranjang"
+                className="xl:col-span-2 ff-card overflow-hidden"
+              >
+                {/* Toolbar Pilih Semua & Hapus Dipilih */}
+                <div className="px-4 sm:px-5 py-3.5 bg-[var(--ff-bg)] border-b border-[var(--ff-border)] flex flex-wrap items-center justify-between gap-3">
+                  <label
+                    htmlFor="cart-select-all"
+                    className={`inline-flex items-center gap-2.5 text-sm font-semibold select-none ${
+                      selectionStats.selectableCount > 0
+                        ? 'text-[var(--ff-text-primary)] cursor-pointer'
+                        : 'text-[var(--ff-text-tertiary)] cursor-not-allowed'
+                    }`}
+                  >
+                    <input
+                      ref={selectAllRef}
+                      id="cart-select-all"
+                      type="checkbox"
+                      checked={selectionStats.allSelectableChecked}
+                      disabled={selectionStats.selectableCount === 0}
+                      onChange={(e) => toggleSelectAll(e.target.checked)}
+                      className="w-4 h-4 rounded border-[#CBD5E1] accent-[#4737FF] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                    />
+                    <span className="tabular-nums">
+                      Pilih semua ({selectionStats.selectedCount}/
+                      {selectionStats.totalCount})
+                    </span>
+                  </label>
+
+                  {selectionStats.selectedCount > 0 && (
                     <button
                       type="button"
-                      disabled
-                      aria-describedby="cart-checkout-helper"
-                      className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#F1F3F8] text-[#5F6479] font-extrabold py-3 px-5 text-sm cursor-not-allowed"
+                      onClick={() => removeItems(selectionStats.selectedIds)}
+                      className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-[var(--ff-text-secondary)] hover:text-[var(--ff-danger-text)] hover:bg-[#FEF2F2] transition-colors cursor-pointer"
                     >
-                      <span>Lanjut ke Checkout (0 produk)</span>
-                      <ArrowRight className="w-4 h-4 shrink-0" />
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Hapus dipilih</span>
                     </button>
-                    <p
-                      id="cart-checkout-helper"
-                      className="flex items-start gap-1.5 text-xs font-semibold text-[#92400E] bg-[#FEF3C7]/70 border border-[#D97706]/30 rounded-xl px-3 py-2 leading-snug"
-                    >
-                      <Info className="w-4 h-4 shrink-0 text-[#B45309] mt-0.5" />
-                      <span>
-                        Pilih minimal 1 produk untuk melanjutkan checkout
-                      </span>
-                    </p>
-                  </>
-                )}
-
-                <div className="pt-1 flex items-center justify-center gap-1.5 text-xs text-[#5F6479]">
-                  <Snowflake className="w-3.5 h-3.5 text-[#4737FF] shrink-0" />
-                  <span>Gratis ongkir ≤ 5 km • Dijaga beku -18°C</span>
+                  )}
                 </div>
-              </div>
-            </aside>
-          </div>
-        )}
+
+                {/* Daftar Baris Produk */}
+                <div className="divide-y divide-[var(--ff-border)]">
+                  {displayItems.map((item) => (
+                    <CartItemRow
+                      key={item.product.idProduk}
+                      item={item}
+                      tipeAkun={user?.tipeAkun}
+                      onToggleSelect={toggleSelectItem}
+                      onUpdateQuantity={updateQuantity}
+                      onRemoveItem={removeItem}
+                    />
+                  ))}
+                </div>
+              </section>
+
+              {/* Kolom Kanan: Kartu Ringkasan Belanja (Sticky di Desktop) */}
+              <aside
+                aria-label="Ringkasan belanja"
+                className="xl:sticky xl:top-20 ff-card p-5 sm:p-6 space-y-5"
+              >
+                <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--ff-border)]">
+                  <h2 className="font-heading text-base sm:text-lg font-bold text-[var(--ff-text-primary)]">
+                    Ringkasan belanja
+                  </h2>
+                  <span className="text-xs font-medium text-[var(--ff-text-tertiary)] tabular-nums">
+                    {summary.selectedProductCount} produk
+                  </span>
+                </div>
+
+                <div className="space-y-2.5 text-sm tabular-nums">
+                  <div className="flex items-center justify-between gap-2 text-[var(--ff-text-secondary)]">
+                    <span>
+                      Subtotal
+                      {summary.selectedTotalQty > 0
+                        ? ` (${formatAngka(summary.selectedTotalQty)} pcs)`
+                        : ''}
+                    </span>
+                    <span className="font-semibold text-[var(--ff-text-primary)]">
+                      {formatRupiah(displayedSubtotal)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--ff-text-secondary)]">
+                      Total diskon
+                    </span>
+                    <span
+                      className={
+                        summary.totalDiscount > 0
+                          ? 'font-semibold text-[var(--ff-success-text)]'
+                          : 'font-medium text-[var(--ff-text-tertiary)]'
+                      }
+                    >
+                      {summary.totalDiscount > 0
+                        ? `- ${formatRupiah(summary.totalDiscount)}`
+                        : 'Rp 0'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 text-[var(--ff-text-secondary)]">
+                    <span>Ongkir</span>
+                    <span className="text-xs font-medium text-[var(--ff-text-tertiary)]">
+                      Dihitung di checkout
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 text-base font-bold text-[var(--ff-text-primary)] pt-3 border-t border-[var(--ff-border)]">
+                    <span>Estimasi total</span>
+                    <span className="text-[var(--ff-primary)]">
+                      {formatRupiah(summary.finalSubtotal)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  {summary.selectedProductCount > 0 ? (
+                    <Link
+                      href="/checkout"
+                      prefetch={false}
+                      className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white font-semibold py-3 px-5 text-sm active:scale-[0.98] transition-[background-color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ff-primary)]"
+                    >
+                      <span>
+                        Lanjut ke Checkout ({summary.selectedProductCount}{' '}
+                        produk)
+                      </span>
+                      <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    </Link>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled
+                        aria-describedby="cart-checkout-helper"
+                        className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-[10px] bg-[var(--ff-bg)] text-[var(--ff-text-tertiary)] border border-[var(--ff-border)] font-semibold py-3 px-5 text-sm cursor-not-allowed"
+                      >
+                        <span>Lanjut ke Checkout (0 produk)</span>
+                        <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      </button>
+                      <p
+                        id="cart-checkout-helper"
+                        className="flex items-start gap-1.5 text-xs font-medium text-[var(--ff-accent-text)] bg-[var(--ff-accent-soft)]/70 border border-[var(--ff-accent)]/25 rounded-[10px] px-3 py-2 leading-snug"
+                      >
+                        <Info className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>
+                          Pilih minimal 1 produk untuk melanjutkan checkout.
+                        </span>
+                      </p>
+                    </>
+                  )}
+
+                  <div className="pt-1 flex items-center justify-center gap-1.5 text-xs text-[var(--ff-text-tertiary)]">
+                    <Snowflake
+                      className="w-3.5 h-3.5 text-[var(--ff-primary)] shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>Gratis ongkir ≤ 5 km · Dijaga beku -18°C</span>
+                  </div>
+                </div>
+              </aside>
+            </div>
+          )}
+        </div>
       </main>
+
+      {/* Bar Bawah Lengket Mobile/Tablet (< xl) */}
+      {mounted && !isAdminAccount && displayItems.length > 0 && (
+        <div className="xl:hidden fixed bottom-0 inset-x-0 z-30 bg-[var(--ff-surface)] border-t border-[var(--ff-border)] px-4 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-sm">
+          <div className="max-w-2xl mx-auto flex items-center justify-between gap-3">
+            <div className="min-w-0 tabular-nums">
+              <span className="text-xs text-[var(--ff-text-tertiary)] block">
+                Estimasi total ({summary.selectedProductCount} produk)
+              </span>
+              <span className="font-heading text-base font-bold text-[var(--ff-primary)] block truncate">
+                {formatRupiah(summary.finalSubtotal)}
+              </span>
+            </div>
+
+            {summary.selectedProductCount > 0 ? (
+              <Link
+                href="/checkout"
+                prefetch={false}
+                className="min-h-[44px] px-5 py-2.5 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white text-sm font-semibold inline-flex items-center gap-1.5 shrink-0 active:scale-[0.98] transition-[background-color,transform] duration-150"
+              >
+                <span>Lanjut ke Checkout</span>
+                <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="min-h-[44px] px-5 py-2.5 rounded-[10px] bg-[var(--ff-bg)] text-[var(--ff-text-tertiary)] border border-[var(--ff-border)] text-sm font-semibold shrink-0 cursor-not-allowed"
+              >
+                Pilih produk
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

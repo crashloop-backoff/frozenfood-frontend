@@ -14,9 +14,9 @@ import { isCartItemAvailable, useCartStore } from '@/store/cart-store';
 import { useAuthStore } from '@/store/auth-store';
 import {
   evaluateCartItemPricing,
-  formatRupiah,
   getProductStock,
 } from '@/lib/utils';
+import { formatRupiah } from '@/lib/format';
 import { resolveProductImageUrl } from '@/components/shop/product-card';
 
 const emptySubscribe = () => () => {};

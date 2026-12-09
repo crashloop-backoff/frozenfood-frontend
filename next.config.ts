@@ -1,7 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  allowedDevOrigins: [
+    "https://trycloudflare.com",
+    "*.trycloudflare.com",
+  ],
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

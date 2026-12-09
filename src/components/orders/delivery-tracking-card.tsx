@@ -4,7 +4,7 @@ import React from 'react';
 import axios from 'axios';
 import {
   CalendarClock,
-  CheckCircle2,
+  Check,
   Clock,
   Info,
   PackageCheck,
@@ -13,10 +13,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useDeliveryTracking } from '@/hooks/use-delivery-planning';
-import {
-  getDeliveryStatusInfo,
-  getPelaksanaInfo,
-} from '@/lib/label-pengiriman';
+import { getPelaksanaInfo } from '@/lib/label-pengiriman';
+import { StatusPill, getUnifiedStatusInfo } from '@/components/shop/status-pill';
 import type { DeliveryResponse } from '@/types/api';
 
 const NAMA_HARI = [
@@ -82,9 +80,6 @@ function parseWibParts(raw: string | null | undefined): {
   };
 }
 
-/**
- * Format "Hari, tanggal Bulan, jam WIB" (contoh: "Kamis, 26 Nov, 14.30 WIB").
- */
 function formatHariJamWib(raw: string | null | undefined): string | null {
   const p = parseWibParts(raw);
   if (!p) return null;
@@ -104,30 +99,19 @@ function formatSlotWib(
 interface DeliveryTrackingCardProps {
   idDelivery?: string | null;
   delivery?: DeliveryResponse | null;
+  orderStatus?: string | null;
   onRefresh?: () => void;
 }
 
 const UNIFIED_STEPS = [
-  {
-    key: 'DIJADWALKAN',
-    label: 'Dijadwalkan',
-  },
-  {
-    key: 'DISIAPKAN',
-    label: 'Disiapkan',
-  },
-  {
-    key: 'DALAM_PERJALANAN',
-    label: 'Sedang Diantar',
-  },
-  {
-    key: 'TERKIRIM',
-    label: 'Terkirim',
-  },
+  { key: 'DIJADWALKAN', label: 'Dijadwalkan' },
+  { key: 'DISIAPKAN', label: 'Disiapkan' },
+  { key: 'DALAM_PERJALANAN', label: 'Sedang diantar' },
+  { key: 'TERKIRIM', label: 'Terkirim' },
 ] as const;
 
 function resolveStepIndex(status: string, hasTrip: boolean): number {
-  if (status === 'TERKIRIM') return 3;
+  if (status === 'TERKIRIM' || status === 'SELESAI') return 3;
   if (status === 'DALAM_PERJALANAN') return 2;
   if (status === 'DISIAPKAN') return 1;
   if (status === 'MENUNGGU_PICKUP' || hasTrip) return 0;
@@ -137,6 +121,7 @@ function resolveStepIndex(status: string, hasTrip: boolean): number {
 export function DeliveryTrackingCard({
   idDelivery,
   delivery,
+  orderStatus,
   onRefresh,
 }: DeliveryTrackingCardProps) {
   const resolvedDeliveryId = idDelivery || delivery?.idDelivery || '';
@@ -155,18 +140,20 @@ export function DeliveryTrackingCard({
         aria-label="Status Pengiriman"
         className="ff-card bg-white p-5 sm:p-6 space-y-3"
       >
-        <div className="flex items-center gap-3 pb-3 border-b border-[#E6E8F0]">
-          <div className="w-10 h-10 rounded-xl bg-[#E7EFFF] text-[#4737FF] flex items-center justify-center shrink-0">
+        <div className="flex items-center gap-3 pb-3 border-b border-[var(--ff-border)]">
+          <div className="w-10 h-10 rounded-[10px] bg-[var(--ff-pill-indigo)] text-[var(--ff-primary)] flex items-center justify-center shrink-0">
             <Truck className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="font-heading text-base font-extrabold text-[#171725]">
-              Status Pengiriman
+            <h2 className="font-heading text-base font-bold text-[var(--ff-text-primary)]">
+              Status pengiriman
             </h2>
-            <p className="text-xs text-[#4B5068]">Belum ada pengiriman</p>
+            <p className="text-xs text-[var(--ff-text-secondary)]">
+              Belum ada pengiriman
+            </p>
           </div>
         </div>
-        <div className="rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0] p-5 text-center text-xs text-[#4B5068]">
+        <div className="rounded-[10px] bg-[var(--ff-bg)] border border-[var(--ff-border)] p-5 text-center text-sm text-[var(--ff-text-secondary)]">
           Belum ada data pengiriman untuk pesanan ini.
         </div>
       </section>
@@ -175,13 +162,13 @@ export function DeliveryTrackingCard({
 
   if (isLoading && !delivery) {
     return (
-      <section className="ff-card bg-white p-5 sm:p-6 animate-pulse space-y-3">
-        <div className="h-5 w-44 rounded-lg bg-[#F1F3F8]" />
+      <section className="ff-card bg-white p-5 sm:p-6 space-y-4">
+        <div className="h-5 w-44 rounded ff-shimmer" />
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="h-16 rounded-xl bg-[#F1F3F8]" />
-          <div className="h-16 rounded-xl bg-[#F1F3F8]" />
-          <div className="h-16 rounded-xl bg-[#F1F3F8]" />
-          <div className="h-16 rounded-xl bg-[#F1F3F8]" />
+          <div className="h-14 rounded-[10px] ff-shimmer" />
+          <div className="h-14 rounded-[10px] ff-shimmer" />
+          <div className="h-14 rounded-[10px] ff-shimmer" />
+          <div className="h-14 rounded-[10px] ff-shimmer" />
         </div>
       </section>
     );
@@ -198,12 +185,12 @@ export function DeliveryTrackingCard({
 
     return (
       <section className="ff-card bg-white p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3 text-xs sm:text-sm text-[#4B5068]">
+        <div className="flex flex-wrap items-start justify-between gap-3 text-sm text-[var(--ff-text-secondary)]">
           <div className="flex items-start gap-3">
-            <Info className="w-5 h-5 text-[#4737FF] shrink-0 mt-0.5" />
+            <Info className="w-5 h-5 text-[var(--ff-primary)] shrink-0 mt-0.5" />
             <div>
-              <h2 className="font-heading text-sm sm:text-base font-extrabold text-[#171725]">
-                Status Pengiriman
+              <h2 className="font-heading text-base font-bold text-[var(--ff-text-primary)]">
+                Status pengiriman
               </h2>
               <p className="mt-1">{friendlyMessage}</p>
             </div>
@@ -216,12 +203,12 @@ export function DeliveryTrackingCard({
               refetch();
               onRefresh?.();
             }}
-            className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-60 text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer disabled:cursor-not-allowed shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F75C03]"
+            className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-white border border-[var(--ff-border)] hover:border-[var(--ff-primary)] disabled:opacity-60 text-[var(--ff-text-primary)] hover:text-[var(--ff-primary)] text-sm font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)]"
           >
             <RefreshCw
-              className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`}
+              className={`w-4 h-4 text-[var(--ff-primary)] ${isFetching ? 'animate-spin' : ''}`}
             />
-            <span>{isFetching ? 'Memuat...' : 'Coba Lagi'}</span>
+            <span>{isFetching ? 'Memuat...' : 'Coba lagi'}</span>
           </button>
         </div>
       </section>
@@ -233,17 +220,23 @@ export function DeliveryTrackingCard({
     delivery?.statusDelivery ||
     ''
   ).toUpperCase();
-  const statusInfo = getDeliveryStatusInfo(effectiveStatus);
+  const normalizedOrderStatus = (orderStatus || '').toUpperCase();
+  const statusInfo = getUnifiedStatusInfo(effectiveStatus, 'delivery');
 
   const isCancelledOrFailed =
     effectiveStatus === 'DIBATALKAN' || effectiveStatus === 'GAGAL_KIRIM';
   const isWaitingAdminConfirm =
     effectiveStatus === 'MENUNGGU_KONFIRMASI_ADMIN';
   const isDelivered =
-    effectiveStatus === 'TERKIRIM' || Boolean(tracking?.aktualTiba);
+    effectiveStatus === 'TERKIRIM' ||
+    normalizedOrderStatus === 'SELESAI' ||
+    Boolean(tracking?.aktualTiba);
   const isInTransit = effectiveStatus === 'DALAM_PERJALANAN' && !isDelivered;
   const hasTrip = Boolean(tracking && tracking.urutanStop !== null);
-  const activeStepIndex = resolveStepIndex(effectiveStatus, hasTrip);
+  const activeStepIndex = resolveStepIndex(
+    isDelivered ? 'TERKIRIM' : effectiveStatus,
+    hasTrip
+  );
 
   const formattedEta = formatHariJamWib(
     tracking?.estimasiTiba ?? delivery?.estimasiTiba
@@ -268,28 +261,24 @@ export function DeliveryTrackingCard({
   return (
     <section
       aria-label="Status Pengiriman"
-      className="ff-card bg-white p-5 sm:p-6 space-y-4"
+      className="ff-card bg-white p-5 sm:p-6 space-y-5"
     >
       {/* Header Tunggal */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-[#E6E8F0]">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-[var(--ff-border)]">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#E7EFFF] text-[#4737FF] flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-[10px] bg-[var(--ff-pill-indigo)] text-[var(--ff-primary)] flex items-center justify-center shrink-0">
             <Truck className="w-5 h-5" />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-heading text-base font-extrabold text-[#171725]">
-                Status Pengiriman
+              <h2 className="font-heading text-base font-bold text-[var(--ff-text-primary)]">
+                Status pengiriman
               </h2>
               {effectiveStatus && (
-                <span
-                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${statusInfo.badgeClass}`}
-                >
-                  {statusInfo.label}
-                </span>
+                <StatusPill status={effectiveStatus} domain="delivery" />
               )}
             </div>
-            <p className="text-xs text-[#4B5068] mt-0.5">
+            <p className="text-xs text-[var(--ff-text-secondary)] mt-0.5">
               {isWaitingAdminConfirm
                 ? 'Menunggu penetapan ongkir & layanan kurir oleh admin'
                 : isDelivered
@@ -309,24 +298,22 @@ export function DeliveryTrackingCard({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {stopsBefore > 0 && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFEDD5] text-[#C2410C] border border-[#FDBA74] text-xs font-extrabold tabular-nums">
-              <Truck className="w-3.5 h-3.5 shrink-0" />
-              <span>{stopsBefore} pengiriman sebelum Anda</span>
-            </span>
-          )}
-        </div>
+        {stopsBefore > 0 && (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--ff-accent-soft)] text-[var(--ff-accent-text)] border border-[#FDBA74] text-xs font-semibold tabular-nums">
+            <Truck className="w-3.5 h-3.5 shrink-0" />
+            <span>{stopsBefore} pengiriman sebelum Anda</span>
+          </span>
+        )}
       </div>
 
       {/* Peringatan saat detail pelacakan gagal diperbarui namun ringkasan pengiriman tetap tersedia */}
       {isError && delivery && (
         <div
           role="alert"
-          className="rounded-xl border border-orange-200 bg-orange-50/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs text-[#9A3412]"
+          className="rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs text-[#9A3412]"
         >
           <div className="flex items-start gap-2 min-w-0">
-            <Info className="w-4 h-4 text-[#F75C03] shrink-0 mt-0.5" />
+            <Info className="w-4 h-4 text-[var(--ff-accent-text)] shrink-0 mt-0.5" />
             <p className="font-medium leading-relaxed">
               Detail pelacakan terbaru sementara gagal dimuat dari server. Data
               di bawah menampilkan ringkasan terakhir.
@@ -339,25 +326,23 @@ export function DeliveryTrackingCard({
               refetch();
               onRefresh?.();
             }}
-            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-60 text-white text-xs font-semibold shadow-sm shadow-[#F75C03]/25 transition-all cursor-pointer disabled:cursor-not-allowed shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F75C03]"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[10px] bg-white border border-[var(--ff-border)] hover:border-[var(--ff-primary)] disabled:opacity-60 text-[var(--ff-text-primary)] hover:text-[var(--ff-primary)] text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)]"
           >
             <RefreshCw
-              className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`}
+              className={`w-3.5 h-3.5 text-[var(--ff-primary)] ${isFetching ? 'animate-spin' : ''}`}
             />
-            <span>{isFetching ? 'Memuat...' : 'Coba Lagi'}</span>
+            <span>{isFetching ? 'Memuat...' : 'Coba lagi'}</span>
           </button>
         </div>
       )}
 
       {/* Status Khusus: Menunggu Konfirmasi Admin / Batal / Gagal */}
       {isWaitingAdminConfirm ? (
-        <div className="rounded-2xl border border-orange-200 bg-orange-50/80 p-4 flex items-start gap-3">
-          <Clock className="w-5 h-5 text-[#F75C03] shrink-0 mt-0.5" />
-          <div className="space-y-1 text-xs sm:text-sm">
-            <p className="font-extrabold text-[#9A3412]">
-              {statusInfo.label}
-            </p>
-            <p className="text-xs text-[#9A3412]">
+        <div className="rounded-[12px] border border-[#FED7AA] bg-[#FFF7ED] p-4 flex items-start gap-3">
+          <Clock className="w-5 h-5 text-[var(--ff-accent-text)] shrink-0 mt-0.5" />
+          <div className="space-y-1 text-sm">
+            <p className="font-semibold text-[#9A3412]">{statusInfo.label}</p>
+            <p className="text-xs text-[#9A3412] leading-relaxed">
               Admin sedang menghitung biaya ongkir dan menentukan layanan kurir
               untuk lokasi Anda. Setelah dikonfirmasi, Anda dapat melanjutkan
               pembayaran.
@@ -365,77 +350,120 @@ export function DeliveryTrackingCard({
           </div>
         </div>
       ) : isCancelledOrFailed ? (
-        <div className="rounded-2xl border border-[#E5484D]/30 bg-[#E5484D]/10 p-4 flex items-start gap-3 text-xs sm:text-sm text-[#B91C1C]">
-          <XCircle className="w-5 h-5 text-[#E5484D] shrink-0 mt-0.5" />
+        <div className="rounded-[12px] border border-[var(--ff-danger)]/30 bg-[#FEF2F2] p-4 flex items-start gap-3 text-sm text-[var(--ff-danger-text)]">
+          <XCircle className="w-5 h-5 text-[var(--ff-danger)] shrink-0 mt-0.5" />
           <div>
-            <p className="font-extrabold">
+            <p className="font-semibold">
               {effectiveStatus === 'GAGAL_KIRIM'
-                ? 'Pengiriman Gagal Dikirim'
-                : 'Pengiriman Dibatalkan'}
+                ? 'Pengiriman gagal dikirim'
+                : 'Pengiriman dibatalkan'}
             </p>
-            <p className="text-xs text-[#171725] mt-0.5">
+            <p className="text-xs text-[var(--ff-text-secondary)] mt-0.5">
               Silakan hubungi layanan pelanggan kami melalui halaman Chat jika
               membutuhkan bantuan penjadwalan ulang.
             </p>
           </div>
         </div>
       ) : (
-        /* Timeline Terpadu 4 Tahap: Dijadwalkan -> Disiapkan -> Sedang Diantar -> Terkirim */
-        <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        /* Stepper Tipis: Horizontal di >= sm, Vertikal di mobile */
+        <ol
+          aria-label="Tahapan pengiriman"
+          className="flex flex-col sm:flex-row sm:items-start gap-0 py-1"
+        >
           {UNIFIED_STEPS.map((step, idx) => {
             const done = activeStepIndex >= idx;
             const current = activeStepIndex === idx;
+            const isLast = idx === UNIFIED_STEPS.length - 1;
+            const lineCompleted = activeStepIndex > idx;
 
             let desc = '';
+            let timestamp: string | null = null;
             if (idx === 0) {
               desc = hasTrip
                 ? 'Rute kurir siap'
                 : done
-                  ? 'Menunggu kurir mengambil paket'
+                  ? 'Menunggu penjemputan'
                   : 'Menunggu penjadwalan';
             } else if (idx === 1) {
-              desc = done
-                ? 'Dikemas dalam cooler box -18°C'
-                : 'Menunggu pengemasan';
+              desc = done ? 'Dikemas suhu -18°C' : 'Menunggu pengemasan';
             } else if (idx === 2) {
               desc = isInTransit
                 ? stopsBefore > 0
-                  ? `${stopsBefore} pengiriman sebelum Anda`
-                  : 'Kurir menuju lokasi Anda'
+                  ? `${stopsBefore} stop sebelumnya`
+                  : 'Menuju lokasi Anda'
                 : done
                   ? 'Selesai diantar'
                   : 'Belum berangkat';
             } else {
               desc = isDelivered ? 'Pesanan diterima' : 'Belum tiba';
+              if (isDelivered && formattedActual) {
+                timestamp = formattedActual;
+              }
             }
 
             return (
               <li
                 key={step.key}
-                className={`rounded-2xl p-3.5 border-2 flex items-center gap-3 transition-colors ${
-                  current
-                    ? 'border-[#4737FF] bg-[#E7EFFF]/60'
-                    : done
-                      ? 'border-[#159A68]/40 bg-[#159A68]/5'
-                      : 'border-[#E6E8F0] bg-[#F8FAFF]'
-                }`}
+                className="relative flex sm:flex-col sm:flex-1 gap-3 sm:gap-2 pb-5 sm:pb-0 last:pb-0"
               >
-                <span
-                  className={`w-7 h-7 rounded-full text-xs font-extrabold flex items-center justify-center shrink-0 ${
-                    current
-                      ? 'bg-[#4737FF] text-white'
-                      : done
-                        ? 'bg-[#0F5132] text-white'
-                        : 'bg-[#E6E8F0] text-[#4B5068]'
-                  }`}
-                >
-                  {done ? <CheckCircle2 className="w-4 h-4" /> : idx + 1}
-                </span>
-                <div className="min-w-0">
-                  <p className="font-heading text-xs sm:text-sm font-extrabold text-[#171725]">
+                {/* Mobile vertical connector */}
+                {!isLast && (
+                  <span
+                    aria-hidden="true"
+                    className={`sm:hidden absolute left-[13px] top-7 bottom-0 w-0.5 ${
+                      lineCompleted
+                        ? 'bg-[var(--ff-success)]'
+                        : 'bg-[var(--ff-border)]'
+                    }`}
+                  />
+                )}
+
+                {/* Circle + Desktop horizontal connector */}
+                <div className="flex sm:w-full items-center shrink-0">
+                  <span
+                    aria-current={current ? 'step' : undefined}
+                    className={`relative z-10 w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 transition-colors ${
+                      current && !isDelivered
+                        ? 'bg-[var(--ff-primary)] text-white ring-4 ring-[var(--ff-pill-indigo)]'
+                        : done
+                          ? 'bg-[var(--ff-success)] text-white'
+                          : 'bg-white border-2 border-[var(--ff-border)] text-[var(--ff-text-muted)]'
+                    }`}
+                  >
+                    {done ? <Check className="w-3.5 h-3.5" /> : idx + 1}
+                  </span>
+
+                  {!isLast && (
+                    <span
+                      aria-hidden="true"
+                      className={`hidden sm:block flex-1 h-0.5 mx-2 rounded-full ${
+                        lineCompleted
+                          ? 'bg-[var(--ff-success)]'
+                          : 'bg-[var(--ff-border)]'
+                      }`}
+                    />
+                  )}
+                </div>
+
+                {/* Label, description, optional timestamp */}
+                <div className="min-w-0 sm:pr-3 pt-0.5 sm:pt-0">
+                  <p
+                    className={`text-[13px] font-semibold leading-snug ${
+                      current || done
+                        ? 'text-[var(--ff-text-primary)]'
+                        : 'text-[var(--ff-text-muted)]'
+                    }`}
+                  >
                     {step.label}
                   </p>
-                  <p className="text-xs text-[#4B5068]">{desc}</p>
+                  <p className="text-xs text-[var(--ff-text-secondary)] mt-0.5 leading-snug">
+                    {desc}
+                  </p>
+                  {timestamp && (
+                    <p className="text-xs font-medium text-[#0F5132] mt-0.5 tabular-nums">
+                      {timestamp}
+                    </p>
+                  )}
                 </div>
               </li>
             );
@@ -443,50 +471,63 @@ export function DeliveryTrackingCard({
         </ol>
       )}
 
-      {/* Detail Ringkas: Perkiraan Tiba & Slot Pilihan */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="rounded-2xl bg-[#E7EFFF]/70 border border-[#D1CDFF] p-3.5 space-y-1">
-          <span className="text-xs font-bold text-[#4737FF] inline-flex items-center gap-1.5">
-            {isDelivered ? (
-              <PackageCheck className="w-4 h-4" />
-            ) : (
-              <Clock className="w-4 h-4" />
+      {/* Detail Ringkas: Waktu Tiba Aktual (jika terkirim) / Perkiraan Tiba (jika belum) & Slot */}
+      {(!isDelivered || formattedActual || formattedSlot || effectiveKurir) && (
+        <div
+          className={`grid grid-cols-1 ${
+            !isDelivered || formattedActual ? 'sm:grid-cols-2' : ''
+          } gap-3`}
+        >
+          {isDelivered ? (
+            formattedActual ? (
+              <div className="rounded-[10px] bg-[#ECFDF5] border border-[#159A68]/30 p-3.5 space-y-1">
+                <span className="text-xs font-semibold text-[#0F5132] inline-flex items-center gap-1.5">
+                  <PackageCheck className="w-4 h-4" />
+                  <span>Waktu tiba aktual</span>
+                </span>
+                <p className="font-heading text-sm sm:text-base font-bold text-[var(--ff-text-primary)] tabular-nums">
+                  {formattedActual}
+                </p>
+              </div>
+            ) : null
+          ) : (
+            <div className="rounded-[10px] bg-[var(--ff-pill-indigo)] border border-[var(--ff-primary-border)] p-3.5 space-y-1">
+              <span className="text-xs font-semibold text-[var(--ff-primary)] inline-flex items-center gap-1.5">
+                <Clock className="w-4 h-4" />
+                <span>Perkiraan tiba</span>
+              </span>
+              <p className="font-heading text-sm sm:text-base font-bold text-[var(--ff-text-primary)] tabular-nums">
+                {formattedEta
+                  ? `${formattedEta}${isPerkiraan ? ' (perkiraan)' : ''}`
+                  : 'Menunggu penjadwalan'}
+              </p>
+              {formattedEta && isPerkiraan && (
+                <p className="text-xs text-[var(--ff-text-secondary)]">
+                  Diperbarui mengikuti progres pengantaran.
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className="rounded-[10px] bg-[var(--ff-bg)] border border-[var(--ff-border)] p-3.5 space-y-1">
+            <span className="text-xs font-semibold text-[var(--ff-text-secondary)] inline-flex items-center gap-1.5">
+              <CalendarClock className="w-4 h-4 text-[var(--ff-primary)]" />
+              <span>Slot waktu pilihan</span>
+            </span>
+            <p className="font-heading text-sm sm:text-base font-bold text-[var(--ff-text-primary)]">
+              {formattedSlot ?? 'Secepatnya (tanpa slot khusus)'}
+            </p>
+            {effectiveKurir && (
+              <p className="text-xs text-[var(--ff-text-muted)]">
+                Armada:{' '}
+                <strong className="text-[var(--ff-text-primary)]">
+                  {getPelaksanaInfo(effectiveKurir).label}
+                </strong>
+              </p>
             )}
-            <span>{isDelivered ? 'Waktu Tiba Aktual' : 'Perkiraan Tiba'}</span>
-          </span>
-
-          <p className="font-heading text-sm sm:text-base font-extrabold text-[#171725]">
-            {isDelivered && formattedActual
-              ? formattedActual
-              : formattedEta
-                ? `${formattedEta}${isPerkiraan ? ' (perkiraan)' : ''}`
-                : 'Menunggu penjadwalan'}
-          </p>
-
-          {!isDelivered && formattedEta && isPerkiraan && (
-            <p className="text-xs text-[#4B5068]">
-              Waktu di atas bersifat perkiraan dan diperbarui mengikuti progres
-              pengantaran.
-            </p>
-          )}
+          </div>
         </div>
-
-        <div className="rounded-2xl bg-[#F8FAFF] border border-[#E6E8F0] p-3.5 space-y-1">
-          <span className="text-xs font-bold text-[#4B5068] inline-flex items-center gap-1.5">
-            <CalendarClock className="w-4 h-4 text-[#4737FF]" />
-            <span>Slot Waktu Pilihan</span>
-          </span>
-          <p className="font-heading text-sm sm:text-base font-extrabold text-[#171725]">
-            {formattedSlot ?? 'Secepatnya (tanpa slot khusus)'}
-          </p>
-          {effectiveKurir && (
-            <p className="text-xs text-[#5F6479]">
-              Armada:{' '}
-              <strong>{getPelaksanaInfo(effectiveKurir).label}</strong>
-            </p>
-          )}
-        </div>
-      </div>
+      )}
     </section>
   );
 }
