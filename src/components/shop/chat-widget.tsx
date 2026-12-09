@@ -764,9 +764,9 @@ export default function ChatWidget({
               ? `Chat Admin (${unreadFromAdmin} pesan belum dibaca)`
               : 'Chat Admin — Tanya stok & ongkir'
           }
-          className="ff-chat-launcher fixed bottom-5 right-5 z-50 inline-flex items-center justify-center sm:justify-start gap-2.5 w-13 h-13 sm:w-auto sm:h-auto p-0 sm:px-4 sm:py-2.5 rounded-full bg-[#4737FF] hover:bg-[#3529BF] text-white shadow-xl shadow-[#4737FF]/30 border border-white/15 transition-all duration-150 motion-reduce:transition-none cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+          className="ff-chat-launcher fixed bottom-5 right-5 z-50 inline-flex items-center justify-center md:justify-start gap-2.5 w-13 h-13 md:w-auto md:h-auto p-0 md:px-4 md:py-2.5 rounded-full bg-[#4737FF] hover:bg-[#3529BF] text-white shadow-xl shadow-[#4737FF]/30 border border-white/15 transition-all duration-150 motion-reduce:transition-none cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
         >
-          <span className="relative flex items-center justify-center w-9 h-9 sm:w-8 sm:h-8 rounded-full bg-white/15 shrink-0">
+          <span className="relative flex items-center justify-center w-9 h-9 md:w-8 md:h-8 rounded-full bg-white/15 shrink-0">
             <MessageCircle className="w-5 h-5 text-white" />
             {unreadFromAdmin > 0 && (
               <span
@@ -777,7 +777,7 @@ export default function ChatWidget({
               </span>
             )}
           </span>
-          <span className="hidden sm:block text-left pr-0.5">
+          <span className="hidden md:block text-left pr-0.5">
             <span className="block font-heading text-xs font-extrabold leading-tight text-white">
               Chat Admin
             </span>

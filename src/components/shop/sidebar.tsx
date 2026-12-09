@@ -164,7 +164,7 @@ function ShopSidebarContent() {
             <span className="font-heading text-sm font-bold text-[#171725] block leading-tight truncate">
               {BRAND_NAME}
             </span>
-            <span className="text-xs font-medium text-[#5F6479] block leading-tight truncate">
+            <span className="max-[359px]:hidden text-xs font-medium text-[#5F6479] block leading-tight truncate">
               Segar Beku -18°C
             </span>
           </div>

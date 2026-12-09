@@ -394,6 +394,13 @@ body {
   z-index: 50;
 }
 
+@media (max-width: 767.98px) {
+  .ff-chat-launcher {
+    bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+    right: calc(1rem + env(safe-area-inset-right, 0px));
+  }
+}
+
 .ff-chat-launcher[data-checkout='true'] {
   bottom: 7.5rem;
 }

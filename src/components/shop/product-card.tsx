@@ -209,7 +209,7 @@ export default function ProductCard({
   };
 
   return (
-    <article className="relative @container group rounded-2xl border border-[#E6E8F0] hover:border-indigo-200 bg-white shadow-xs hover:shadow-md motion-safe:hover:-translate-y-0.5 transition-all duration-200 motion-reduce:transition-none motion-reduce:transform-none flex flex-col overflow-hidden focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#4737FF]">
+    <article className="relative min-w-0 @container group rounded-2xl border border-[#E6E8F0] hover:border-indigo-200 bg-white shadow-xs hover:shadow-md motion-safe:hover:-translate-y-0.5 transition-all duration-200 motion-reduce:transition-none motion-reduce:transform-none flex flex-col overflow-hidden focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#4737FF]">
       {/* Foto Produk 4:3 */}
       <div className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden shrink-0">
         {showImage && imageUrl ? (
@@ -255,8 +255,8 @@ export default function ProductCard({
       </div>
 
       {/* Konten Kartu */}
-      <div className="p-3.5 @[220px]:p-4 flex-1 flex flex-col justify-between gap-3 w-full">
-        <div className="space-y-2 w-full">
+      <div className="p-3 md:p-3.5 md:@[220px]:p-4 flex-1 flex flex-col justify-between gap-2 md:gap-3 w-full">
+        <div className="flex-1 flex flex-col gap-1.5 md:gap-2 w-full">
           {categoryLabel && (
             <div>
               <span className="inline-block px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200/70 text-[#3730A3] text-xs font-semibold truncate max-w-full">
@@ -265,7 +265,7 @@ export default function ProductCard({
             </div>
           )}
 
-          <h3 className="w-full font-heading text-[14px] @[220px]:text-[15px] font-semibold text-[#171725] group-hover:text-[#4737FF] transition-colors line-clamp-2 min-h-[2.55rem] leading-[1.35]">
+          <h3 className="w-full font-heading text-[13px] md:text-[14px] md:@[220px]:text-[15px] font-semibold text-[#171725] group-hover:text-[#4737FF] transition-colors line-clamp-2 min-h-0 md:min-h-[2.55rem] leading-[1.3] md:leading-[1.35]">
             <Link
               href={`/products/${product.idProduk}`}
               className="focus:outline-none after:content-[''] after:absolute after:inset-0"
@@ -274,32 +274,34 @@ export default function ProductCard({
             </Link>
           </h3>
 
-          <PriceBlock
-            product={product}
-            promoPercent={promoPercent}
-            isOutOfStock={isOutOfStock}
-            reservePromoSpace
-          />
+          <div className="max-md:mt-auto space-y-1 md:space-y-2 w-full">
+            <PriceBlock
+              product={product}
+              promoPercent={promoPercent}
+              isOutOfStock={isOutOfStock}
+              reservePromoSpace
+            />
 
-          {showLowStockLine && (
-            <p className="text-xs font-semibold text-[#C2410C] tabular-nums">
-              Sisa {stock} pack
-            </p>
-          )}
+            {showLowStockLine && (
+              <p className="text-xs font-semibold text-[#C2410C] tabular-nums">
+                Sisa {stock} pack
+              </p>
+            )}
 
-          {lowestTier && (
-            <p className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50/80 border border-indigo-200/70 text-[#3730A3] text-xs font-semibold tabular-nums max-w-full">
-              <Layers className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">
-                Mulai {formatRupiah(lowestTier.hargaPerUnit)} untuk ≥{' '}
-                {lowestTier.minQty} pcs
-              </span>
-            </p>
-          )}
+            {lowestTier && (
+              <p className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50/80 border border-indigo-200/70 text-[#3730A3] text-xs font-semibold tabular-nums max-w-full">
+                <Layers className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  Mulai {formatRupiah(lowestTier.hargaPerUnit)} untuk ≥{' '}
+                  {lowestTier.minQty} pcs
+                </span>
+              </p>
+            )}
+          </div>
         </div>
 
         {/* Dua Tombol di atas stretched-link */}
-        <div className="relative z-10 pt-2.5 border-t border-[#E6E8F0] w-full flex items-center gap-1.5 @[220px]:gap-2 mt-auto">
+        <div className="relative z-10 pt-2 md:pt-2.5 border-t border-[#E6E8F0] w-full flex items-center gap-1.5 md:@[220px]:gap-2 mt-auto">
           <button
             type="button"
             disabled={isOutOfStock}
@@ -309,7 +311,7 @@ export default function ProductCard({
                 ? `${product.namaProduk} stok habis`
                 : `Tambah ${product.namaProduk} ke keranjang`
             }
-            className={`flex-1 min-w-0 h-10 @[220px]:h-11 px-2 @[220px]:px-2.5 rounded-xl text-xs @[265px]:text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1 @[220px]:gap-1.5 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
+            className={`flex-1 min-w-0 h-11 md:h-10 md:@[220px]:h-11 px-2 md:@[220px]:px-2.5 rounded-xl text-xs md:@[265px]:text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1 md:@[220px]:gap-1.5 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
               isOutOfStock
                 ? 'bg-slate-100 text-[#5F6479] cursor-not-allowed'
                 : added
@@ -326,7 +328,7 @@ export default function ProductCard({
               </>
             ) : (
               <>
-                <ShoppingBag className="hidden @[210px]:inline-block w-3.5 h-3.5 @[265px]:w-4 @[265px]:h-4 shrink-0" />
+                <ShoppingBag className="hidden md:@[210px]:inline-block w-3.5 h-3.5 md:@[265px]:w-4 md:@[265px]:h-4 shrink-0" />
                 <span>+ Keranjang</span>
               </>
             )}
@@ -337,10 +339,10 @@ export default function ProductCard({
             onClick={handleAskProduct}
             title={`Tanya admin tentang ${product.namaProduk}`}
             aria-label="Tanya admin tentang produk ini"
-            className="h-10 w-10 @[220px]:h-11 @[228px]:w-auto @[228px]:px-2.5 @[265px]:px-3 rounded-xl bg-white border border-[#4737FF]/35 text-[#3730A3] hover:border-[#4737FF] hover:bg-indigo-50/60 text-xs @[265px]:text-sm font-semibold inline-flex items-center justify-center gap-1 @[228px]:gap-1.5 shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+            className="h-11 w-11 md:h-10 md:w-10 md:@[220px]:h-11 md:@[228px]:w-auto md:@[228px]:px-2.5 md:@[265px]:px-3 rounded-xl bg-white border border-[#4737FF]/35 text-[#3730A3] hover:border-[#4737FF] hover:bg-indigo-50/60 text-xs md:@[265px]:text-sm font-semibold inline-flex items-center justify-center gap-1 md:@[228px]:gap-1.5 shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
           >
             <MessageCircleQuestion className="w-4 h-4 shrink-0" />
-            <span className="hidden @[228px]:inline">Tanya</span>
+            <span className="hidden md:@[228px]:inline">Tanya</span>
           </button>
         </div>
       </div>

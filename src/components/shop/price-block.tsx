@@ -196,7 +196,7 @@ export function PriceBlock({
           </span>
         </div>
       ) : reservePromoSpace ? (
-        <div className="w-full min-h-[20px]" aria-hidden="true" />
+        <div className="max-md:hidden w-full min-h-[20px]" aria-hidden="true" />
       ) : null}
 
       <div

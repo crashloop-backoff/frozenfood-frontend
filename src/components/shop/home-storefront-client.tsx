@@ -398,23 +398,32 @@ export default function HomeStorefrontClient({
   const cartProductCount = mounted ? rawCartProductCount : 0;
 
   return (
-    <div className="max-w-[1360px] mx-auto space-y-5 sm:space-y-6">
+    <div className="max-w-[1360px] w-full min-w-0 mx-auto space-y-5 sm:space-y-6 max-md:pb-[88px]">
       <IncompleteProfileBanner />
 
       {/* Header Bar Pencarian, Foto Profil & Keranjang */}
-      <div className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="relative flex-1 min-w-[220px] max-w-xl">
+      <div className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-3.5 sm:p-4 max-md:bg-transparent max-md:border-0 max-md:shadow-none max-md:p-0 max-md:rounded-none flex flex-wrap items-center justify-between gap-3">
+        <div className="relative flex-1 min-w-[220px] max-w-xl max-md:min-w-0 max-md:w-full max-md:max-w-none">
           <Search className="w-4 h-4 text-[#5F6479] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
+            aria-label="Cari produk"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Cari produk"
+            className="md:hidden w-full h-[44px] rounded-xl border border-[#E6E8F0] bg-white shadow-xs pl-10 pr-3.5 py-2 text-base text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus-visible:outline-2 focus-visible:outline-[#4737FF] transition-colors"
+          />
+          <input
+            type="search"
+            aria-label="Cari produk"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Cari bakso, nugget, dimsum, sosis premium..."
-            className="w-full min-h-[44px] sm:min-h-[40px] rounded-xl border border-[#E6E8F0] bg-slate-50 focus:bg-white pl-10 pr-3.5 py-2 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus-visible:outline-2 focus-visible:outline-[#4737FF] transition-colors"
+            className="max-md:hidden w-full min-h-[44px] sm:min-h-[40px] rounded-xl border border-[#E6E8F0] bg-slate-50 focus:bg-white pl-10 pr-3.5 py-2 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus-visible:outline-2 focus-visible:outline-[#4737FF] transition-colors"
           />
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="max-md:hidden flex items-center gap-2.5">
           {mounted && user && (
             <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-[#E6E8F0] text-sm">
               <CustomerAvatar
@@ -444,7 +453,7 @@ export default function HomeStorefrontClient({
                 ? `Keranjang belanja (${cartProductCount} produk)`
                 : 'Keranjang belanja'
             }
-            className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#D04500] hover:bg-[#B83D00] text-white text-sm font-semibold shadow-sm shadow-[#D04500]/20 active:scale-[0.98] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+            className="max-md:hidden min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#D04500] hover:bg-[#B83D00] text-white text-sm font-semibold shadow-sm shadow-[#D04500]/20 active:scale-[0.98] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
           >
             <ShoppingBag className="w-4 h-4 text-white" />
             <span>Keranjang</span>
@@ -467,7 +476,7 @@ export default function HomeStorefrontClient({
       {categories.length > 0 && (
         <section
           id="kategori-pilihan"
-          className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-4 sm:p-5 space-y-4"
+          className="max-md:scroll-mt-[72px] bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-4 sm:p-5 max-md:p-3.5 space-y-4 max-md:space-y-3 min-w-0"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -488,13 +497,13 @@ export default function HomeStorefrontClient({
                   .getElementById('katalog')
                   ?.scrollIntoView({ behavior: 'smooth' });
               }}
-              className="text-sm font-semibold text-[#3730A3] hover:text-[#4737FF] hover:underline cursor-pointer tabular-nums"
+              className="max-md:min-h-[44px] max-md:inline-flex max-md:items-center text-sm font-semibold text-[#3730A3] hover:text-[#4737FF] hover:underline cursor-pointer tabular-nums"
             >
               Semua Kategori ({activeProducts.length}) →
             </button>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 max-md:flex max-md:overflow-x-auto max-md:snap-x max-md:snap-mandatory max-md:scroll-smooth max-md:pb-1 max-md:[scrollbar-width:none] max-md:[-ms-overflow-style:none] max-md:[&::-webkit-scrollbar]:hidden">
             {categories.map((cat) => {
               const visual = getCategoryVisual(cat.name);
               const Icon = visual.Icon;
@@ -510,7 +519,7 @@ export default function HomeStorefrontClient({
                       .getElementById('katalog')
                       ?.scrollIntoView({ behavior: 'smooth' });
                   }}
-                  className={`group text-left p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between min-h-[120px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
+                  className={`group text-left p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between min-h-[120px] max-md:w-[152px] max-md:shrink-0 max-md:snap-start max-md:min-h-[112px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
                     isSelected
                       ? 'bg-[#4737FF] border-[#4737FF] text-white shadow-xs'
                       : 'bg-slate-50 border-[#E6E8F0] hover:bg-indigo-50/70 hover:border-indigo-200 text-[#171725]'
@@ -564,7 +573,7 @@ export default function HomeStorefrontClient({
       {fefoDealProducts.length > 0 && (
         <section
           id="fefo-deals"
-          className="rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-indigo-50 via-white to-orange-50 shadow-xs text-[#171725] p-4 sm:p-5 space-y-4"
+          className="max-md:scroll-mt-[72px] rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-indigo-50 via-white to-orange-50 shadow-xs text-[#171725] p-4 sm:p-5 max-md:p-3.5 space-y-4 max-md:space-y-3 min-w-0"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-indigo-200/60">
             <div className="space-y-1.5 min-w-0">
@@ -603,7 +612,7 @@ export default function HomeStorefrontClient({
                 type="button"
                 onClick={() => scrollDealsSlider('left')}
                 aria-label="Geser produk promo ke kiri"
-                className="w-10 h-10 rounded-xl bg-white hover:bg-indigo-50 border border-indigo-200/80 flex items-center justify-center text-[#3730A3] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+                className="w-10 h-10 max-md:w-11 max-md:h-11 rounded-xl bg-white hover:bg-indigo-50 border border-indigo-200/80 flex items-center justify-center text-[#3730A3] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -611,7 +620,7 @@ export default function HomeStorefrontClient({
                 type="button"
                 onClick={() => scrollDealsSlider('right')}
                 aria-label="Geser produk promo ke kanan"
-                className="w-10 h-10 rounded-xl bg-white hover:bg-indigo-50 border border-indigo-200/80 flex items-center justify-center text-[#3730A3] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+                className="w-10 h-10 max-md:w-11 max-md:h-11 rounded-xl bg-white hover:bg-indigo-50 border border-indigo-200/80 flex items-center justify-center text-[#3730A3] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -654,7 +663,7 @@ export default function HomeStorefrontClient({
                 return (
                   <article
                     key={product.idProduk}
-                    className="w-[82vw] max-w-[320px] sm:w-[320px] lg:w-[calc((100%-1.75rem)/3)] lg:max-w-none shrink-0 snap-start group flex flex-col overflow-hidden rounded-2xl bg-white shadow-xs border border-[#E6E8F0] text-[#171725]"
+                    className="w-[82vw] max-w-[320px] max-md:w-[85%] max-md:max-w-[340px] sm:w-[320px] lg:w-[calc((100%-1.75rem)/3)] lg:max-w-none shrink-0 snap-start group flex flex-col overflow-hidden rounded-2xl bg-white shadow-xs border border-[#E6E8F0] text-[#171725]"
                   >
                     <Link
                       href={`/products/${product.idProduk}`}
@@ -729,7 +738,7 @@ export default function HomeStorefrontClient({
                               discountPct
                             )
                           }
-                          className={`w-full justify-center min-h-[40px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150 active:scale-[0.98] cursor-pointer inline-flex items-center gap-1.5 shrink-0 text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
+                          className={`w-full justify-center min-h-[40px] max-md:min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150 active:scale-[0.98] cursor-pointer inline-flex items-center gap-1.5 shrink-0 text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
                             isAdded
                               ? 'bg-[#0F5132] border border-transparent shadow-2xs'
                               : 'bg-[#D04500] hover:bg-[#B83D00] shadow-sm shadow-[#D04500]/20'
@@ -761,83 +770,101 @@ export default function HomeStorefrontClient({
       )}
 
       {/* 3. KATALOG LENGKAP FROZEN FOOD & SATU BAR FILTER */}
-      <section id="katalog" className="space-y-4">
-        <div className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-4 sm:p-5 space-y-4">
-          <div>
-            <h2 className="font-heading text-xl sm:text-2xl font-bold text-[#171725]">
+      <section id="katalog" className="max-md:scroll-mt-[72px] space-y-4 min-w-0">
+        <div className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-4 sm:p-5 max-md:p-3 space-y-4 max-md:space-y-3 min-w-0">
+          <div className="min-w-0">
+            <h2 className="font-heading text-xl sm:text-2xl max-md:text-[22px] max-md:leading-snug font-bold text-[#171725]">
               Katalog Lengkap {BRAND_NAME}
             </h2>
-            <p className="text-sm text-[#5F6479] mt-0.5 tabular-nums">
+            <p className="text-sm max-md:text-[13px] max-md:truncate text-[#5F6479] mt-0.5 tabular-nums">
               Menampilkan {filteredProducts.length} produk siap kirim
             </p>
           </div>
 
-          {/* SATU Bar Filter: Chip Kategori + Toggle Stok Tersedia */}
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-            <div
-              role="tablist"
-              aria-label="Filter kategori produk"
-              className="flex items-center gap-2 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-0.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={selectedCategory === 'ALL'}
-                onClick={() => setSelectedCategory('ALL')}
-                className={`snap-start min-h-[40px] px-4 py-2 rounded-full text-sm whitespace-nowrap transition-colors cursor-pointer tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
-                  selectedCategory === 'ALL'
-                    ? 'bg-[#4737FF] text-white font-semibold shadow-sm'
-                    : 'bg-slate-50 border border-[#E6E8F0] text-[#4B5068] font-medium hover:bg-slate-100 hover:text-[#171725]'
-                }`}
+          {/* SATU Bar Filter: Chip Kategori + Toggle Stok Tersedia (+ Segarkan ikon di mobile) */}
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 max-md:gap-2.5 min-w-0">
+            <div className="relative min-w-0 flex-1">
+              <div
+                role="tablist"
+                aria-label="Filter kategori produk"
+                className="flex items-center gap-2 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-0.5 max-md:pr-8 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
               >
-                Semua ({activeProducts.length})
-              </button>
-              {categories.map((cat) => {
-                const isActive = selectedCategory === cat.name;
-                return (
-                  <button
-                    key={cat.name}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => setSelectedCategory(cat.name)}
-                    className={`snap-start min-h-[40px] px-4 py-2 rounded-full text-sm whitespace-nowrap transition-colors cursor-pointer tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
-                      isActive
-                        ? 'bg-[#4737FF] text-white font-semibold shadow-sm'
-                        : 'bg-slate-50 border border-[#E6E8F0] text-[#4B5068] font-medium hover:bg-slate-100 hover:text-[#171725]'
-                    }`}
-                  >
-                    {cat.name} ({cat.count})
-                  </button>
-                );
-              })}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedCategory === 'ALL'}
+                  onClick={() => setSelectedCategory('ALL')}
+                  className={`snap-start min-h-[40px] max-md:min-h-[44px] px-4 py-2 rounded-full text-sm whitespace-nowrap transition-colors cursor-pointer tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
+                    selectedCategory === 'ALL'
+                      ? 'bg-[#4737FF] text-white font-semibold shadow-sm'
+                      : 'bg-slate-50 border border-[#E6E8F0] text-[#4B5068] font-medium hover:bg-slate-100 hover:text-[#171725]'
+                  }`}
+                >
+                  Semua ({activeProducts.length})
+                </button>
+                {categories.map((cat) => {
+                  const isActive = selectedCategory === cat.name;
+                  return (
+                    <button
+                      key={cat.name}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => setSelectedCategory(cat.name)}
+                      className={`snap-start min-h-[40px] max-md:min-h-[44px] px-4 py-2 rounded-full text-sm whitespace-nowrap transition-colors cursor-pointer tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
+                        isActive
+                          ? 'bg-[#4737FF] text-white font-semibold shadow-sm'
+                          : 'bg-slate-50 border border-[#E6E8F0] text-[#4B5068] font-medium hover:bg-slate-100 hover:text-[#171725]'
+                      }`}
+                    >
+                      {cat.name} ({cat.count})
+                    </button>
+                  );
+                })}
+              </div>
+              <div
+                aria-hidden="true"
+                className="md:hidden pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-white to-transparent"
+              />
             </div>
 
-            <button
-              type="button"
-              role="switch"
-              aria-checked={onlyAvailable}
-              onClick={() => setOnlyAvailable((prev) => !prev)}
-              className={`min-h-[40px] inline-flex items-center justify-between lg:justify-start gap-2.5 px-3.5 py-2 rounded-full border text-sm font-medium shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
-                onlyAvailable
-                  ? 'bg-indigo-50 border-[#4737FF]/40 text-[#3730A3] font-semibold'
-                  : 'bg-slate-50 border-[#E6E8F0] text-[#171725] hover:bg-slate-100'
-              }`}
-            >
-              <span>Stok tersedia</span>
-              <span
-                aria-hidden="true"
-                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                  onlyAvailable ? 'bg-[#4737FF]' : 'bg-slate-300'
+            <div className="flex items-center gap-2 shrink-0 max-md:w-full">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={onlyAvailable}
+                onClick={() => setOnlyAvailable((prev) => !prev)}
+                className={`min-h-[40px] max-md:min-h-[44px] max-md:flex-1 inline-flex items-center justify-between lg:justify-start gap-2.5 px-3.5 py-2 rounded-full border text-sm font-medium shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
+                  onlyAvailable
+                    ? 'bg-indigo-50 border-[#4737FF]/40 text-[#3730A3] font-semibold'
+                    : 'bg-slate-50 border-[#E6E8F0] text-[#171725] hover:bg-slate-100'
                 }`}
               >
+                <span>Stok tersedia</span>
                 <span
-                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
-                    onlyAvailable ? 'translate-x-4.5' : 'translate-x-1'
+                  aria-hidden="true"
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                    onlyAvailable ? 'bg-[#4737FF]' : 'bg-slate-300'
                   }`}
-                />
-              </span>
-            </button>
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                      onlyAvailable ? 'translate-x-4.5' : 'translate-x-1'
+                    }`}
+                  />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => refetch()}
+                aria-label="Segarkan katalog"
+                title="Segarkan katalog"
+                className="md:hidden w-11 h-11 rounded-full bg-slate-50 hover:bg-slate-100 border border-[#E6E8F0] text-[#4737FF] inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+              >
+                <RefreshCw className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -875,7 +902,7 @@ export default function HomeStorefrontClient({
             <button
               type="button"
               onClick={() => refetch()}
-              className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-semibold cursor-pointer"
+              className="min-h-[40px] max-md:min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-semibold cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
               <span>Muat Ulang Katalog</span>
@@ -895,7 +922,7 @@ export default function HomeStorefrontClient({
             <button
               type="button"
               onClick={resetAllFilters}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-semibold cursor-pointer"
+              className="min-h-[40px] max-md:min-h-[44px] px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-semibold cursor-pointer"
             >
               Reset Filter
             </button>
@@ -913,7 +940,7 @@ export default function HomeStorefrontClient({
 
       {/* 4. TENTANG LEZZAT FROZEN FOOD (Ringkas & sesuai peran akun) */}
       <section className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
-        <div className="lg:col-span-7 space-y-2.5">
+        <div className="lg:col-span-7 min-w-0 space-y-2.5">
           <span className="ff-eyebrow inline-block px-2.5 py-0.5 rounded-md bg-indigo-50 text-[#3730A3] text-xs font-semibold">
             {mounted && user?.tipeAkun === 'B2B'
               ? 'AKUN MITRA BISNIS (B2B)'
@@ -944,7 +971,7 @@ export default function HomeStorefrontClient({
             {mounted && user?.tipeAkun === 'B2B' ? (
               <a
                 href="#katalog"
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D04500] hover:bg-[#B83D00] text-white text-sm font-semibold transition-colors"
+                className="min-h-[40px] max-md:min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D04500] hover:bg-[#B83D00] text-white text-sm font-semibold transition-colors"
               >
                 <ShoppingBag className="w-4 h-4" />
                 <span>Belanja Katalog Grosir</span>
@@ -953,7 +980,7 @@ export default function HomeStorefrontClient({
             ) : (
               <Link
                 href="/register"
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-semibold transition-colors"
+                className="min-h-[40px] max-md:min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-semibold transition-colors"
               >
                 <Building2 className="w-4 h-4" />
                 <span>Gabung Mitra B2B / Pelanggan</span>
@@ -962,7 +989,7 @@ export default function HomeStorefrontClient({
             )}
             <Link
               href="/orders"
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#171725] text-sm font-semibold transition-colors"
+              className="min-h-[40px] max-md:min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#171725] text-sm font-semibold transition-colors"
             >
               <FileText className="w-4 h-4 text-[#4737FF]" />
               <span>Lacak Pesanan &amp; Nota PDF</span>
