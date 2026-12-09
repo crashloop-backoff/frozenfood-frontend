@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import {
   Snowflake,
@@ -52,7 +53,7 @@ const SLIDES: HeroSlide[] = [
     highlight: 'Gratis Ongkir ≤ 5 km',
     subHighlight: 'Kurir Motor Toko & Ekspedisi',
     ctaText: 'Belanja Katalog',
-    ctaHref: '#katalog-produk',
+    ctaHref: '#katalog',
     ctaIsPurchase: true,
     secondaryText: 'Pesanan Saya',
     secondaryHref: '/orders',
@@ -91,7 +92,7 @@ const SLIDES: HeroSlide[] = [
     highlight: '100% Terjamin Segar',
     subHighlight: 'Higienis, Halal & Rantai Dingin',
     ctaText: 'Belanja Katalog',
-    ctaHref: '#katalog-produk',
+    ctaHref: '#katalog',
     ctaIsPurchase: true,
     secondaryText: 'Profil Akun',
     secondaryHref: '/profile',
@@ -250,17 +251,19 @@ export default function HeroCarousel({
                     <div className="rounded-2xl bg-white/15 backdrop-blur-xs p-3">
                       <div className="aspect-[16/9] rounded-xl overflow-hidden bg-indigo-950/50 relative">
                         {showProductImg && resolvedImg ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
+                          <Image
                             src={resolvedImg}
                             alt={displayTitle || slide.badge}
+                            fill
+                            sizes="(max-width: 1023px) 100vw, 40vw"
+                            unoptimized
                             onError={() =>
                               setFailedImages((prev) => ({
                                 ...prev,
                                 [resolvedImg]: true,
                               }))
                             }
-                            className="w-full h-full object-cover"
+                            className="object-cover"
                           />
                         ) : (
                           <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-[linear-gradient(135deg,#312E81_0%,#4737FF_55%,#6D28D9_100%)] px-4 text-center">
