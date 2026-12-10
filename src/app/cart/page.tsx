@@ -31,6 +31,7 @@ import {
   isCartItemAvailable,
   useCartStore,
 } from '@/store/cart-store';
+import { clearCheckoutDraft } from '@/store/checkout-store';
 import type { TipeAkun } from '@/types/api';
 import ShopSidebar from '@/components/shop/sidebar';
 import ShopHeader from '@/components/shop/shop-header';
@@ -453,6 +454,10 @@ export default function CartPage() {
       ? summary.originalSubtotal
       : summary.finalSubtotal;
 
+  const handleProceedToCheckout = () => {
+    clearCheckoutDraft({ resetSession: true });
+  };
+
   return (
     <div className="lezzat-shell">
       <ShopSidebar hideMobileTopbar />
@@ -498,8 +503,15 @@ export default function CartPage() {
               action={
                 <>
                   <Link
+<<<<<<< HEAD
+                    href="/checkout"
+                    prefetch={false}
+                    onClick={handleProceedToCheckout}
+                    className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white font-extrabold py-3 px-5 text-sm shadow-md shadow-[#C2410C]/25 transition-all"
+=======
                     href="/admin/dashboard"
                     className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white text-sm font-semibold transition-colors"
+>>>>>>> 59fd697dd3b71a0ef5eb02b9dd4624d8bd435374
                   >
                     <span>Buka panel admin</span>
                     <ArrowRight className="w-4 h-4" aria-hidden="true" />

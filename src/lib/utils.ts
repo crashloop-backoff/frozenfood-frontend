@@ -459,3 +459,35 @@ export function formatSumberJarakLabel(sumber?: string | null): string {
   const key = sumber.trim().toUpperCase();
   return SUMBER_JARAK_LABELS[key] ?? formatEnumFallback(sumber);
 }
+
+export const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Normalisasi input atau parameter nomor pesanan:
+ * trim(), hapus `#` di awal, hapus `...` / `…` di akhir, lalu toLowerCase().
+ */
+export function normalizeOrderQuery(raw?: string | null): string {
+  if (!raw) return '';
+  return raw
+    .trim()
+    .replace(/^#+/, '')
+    .trim()
+    .replace(/(?:\.{3}|…)+$/, '')
+    .trim()
+    .toLowerCase();
+}
+
+const SETTLED_PAYMENT_STATUSES = new Set([
+  'LUNAS',
+  'PAID',
+  'SETTLEMENT',
+  'COMPLETED',
+  'SUCCESS',
+  'DIBAYAR',
+]);
+
+export function isSettledPaymentStatus(status?: string | null): boolean {
+  if (!status) return false;
+  return SETTLED_PAYMENT_STATUSES.has(status.trim().toUpperCase());
+}

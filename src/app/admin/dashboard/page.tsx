@@ -24,6 +24,7 @@ import {
   CreditCard,
   Download,
   Info,
+  Loader2,
   Package,
   RefreshCw,
   ShoppingBag,
@@ -35,6 +36,7 @@ import { getErrorMessage } from '@/lib/utils';
 import {
   MAX_REPORT_DAYS,
   PeriodPreset,
+  buildDashboardExcelBuffer,
   computeKpiDelta,
   computePresetRange,
   computePreviousPeriod,
@@ -45,7 +47,8 @@ import {
   formatRupiahKpi,
   getTodayWibYmd,
   isValidYmd,
-  triggerCsvDownload,
+  triggerExcelBlobDownload,
+  type ExcelJsModule,
   type KpiDelta,
 } from '@/lib/dashboard-report';
 import type {
@@ -56,6 +59,7 @@ import type {
 import ExpiryAlertPanel from '@/components/admin/expiry-alert-panel';
 import { AdminOrderMonitorCard } from '@/components/admin/admin-order-alert';
 import { OmzetHarianChart } from '@/components/admin/omzet-harian-chart';
+import { ToastStack, useToast } from '@/components/ui/toast-banner';
 
 const PERIOD_CHIPS: { id: PeriodPreset; label: string }[] = [
   { id: 'hari-ini', label: 'Hari ini' },
@@ -362,6 +366,7 @@ function AdminDashboardContent() {
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const todayWibYmd = useTodayWibYmd();
+  const { toasts, pushToast, dismissToast } = useToast();
 
   const [customDraft, setCustomDraft] = useState<{
     dari: string;
@@ -371,6 +376,7 @@ function AdminDashboardContent() {
   const [dateError, setDateError] = useState<string | null>(null);
   const [showComparison, setShowComparison] = useState<boolean>(false);
   const [productSort, setProductSort] = useState<'omzet' | 'unit'>('omzet');
+  const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
 
   // Turunkan periode aktif dari query string URL + tanggal hari ini WIB (tanpa setState di useEffect)
   const resolvedPeriod = useMemo(() => {
@@ -746,26 +752,55 @@ function AdminDashboardContent() {
     );
   }, [sortedTopProducts, productSort]);
 
-  const canExportCsv = Boolean(
-    !isLoadingCore && !isErrorCore && currentRange && omzetReport && salesReport
+  const canExportExcel = Boolean(
+    !isLoadingCore &&
+      !isErrorCore &&
+      currentRange &&
+      omzetReport &&
+      salesReport &&
+      !isExportingExcel
   );
 
-  const handleExportCsv = () => {
-    if (!currentRange || !omzetReport || !salesReport) return;
-    triggerCsvDownload({
-      dari: currentRange.dari,
-      sampai: currentRange.sampai,
-      omzet: omzetReport,
-      sales: salesReport,
-      harian: dailyReport?.harian ?? [],
-      topProducts: sortedTopProducts,
-    });
+  const handleExportExcel = async () => {
+    if (!currentRange || !omzetReport || !salesReport || isExportingExcel) {
+      return;
+    }
+
+    setIsExportingExcel(true);
+    try {
+      const excelModule = (await import('exceljs')) as ExcelJsModule & {
+        default?: ExcelJsModule;
+      };
+      const ExcelJS = excelModule.default ?? excelModule;
+
+      const buffer = await buildDashboardExcelBuffer(ExcelJS, {
+        dari: currentRange.dari,
+        sampai: currentRange.sampai,
+        omzet: omzetReport,
+        sales: salesReport,
+        harian: dailyReport?.harian ?? [],
+        topProducts: sortedTopProducts,
+      });
+
+      triggerExcelBlobDownload(buffer, currentRange.dari, currentRange.sampai);
+    } catch (err) {
+      pushToast(
+        'error',
+        getErrorMessage(
+          err,
+          'Gagal mengekspor laporan ke Excel. Silakan coba lagi.'
+        ),
+        'Ekspor Excel gagal'
+      );
+    } finally {
+      setIsExportingExcel(false);
+    }
   };
 
   return (
     <div>
-      {/* Header: Judul, Info Cara Perhitungan, Kontrol CSV/Muat Ulang */}
-      <header className="space-y-4 mb-6">
+      {/* Header: Judul, Info Cara Perhitungan, Kontrol Ekspor Excel/Muat Ulang */}
+      <header className="flex flex-col gap-5 mb-5">
         <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
@@ -795,12 +830,19 @@ function AdminDashboardContent() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={handleExportCsv}
-              disabled={!canExportCsv}
+              onClick={handleExportExcel}
+              disabled={!canExportExcel}
+              aria-busy={isExportingExcel}
               className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#E6E8F0] hover:bg-[#F8FAFF] disabled:opacity-50 text-[#171725] text-xs font-bold transition-colors cursor-pointer disabled:cursor-not-allowed shadow-2xs"
             >
-              <Download className="w-3.5 h-3.5 text-[#4737FF]" />
-              <span>Ekspor CSV</span>
+              {isExportingExcel ? (
+                <Loader2 className="w-3.5 h-3.5 text-[#4737FF] animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5 text-[#4737FF]" />
+              )}
+              <span>
+                {isExportingExcel ? 'Menyiapkan Excel...' : 'Ekspor Excel'}
+              </span>
             </button>
 
             <button
@@ -822,105 +864,105 @@ function AdminDashboardContent() {
         {/* Kartu Status Pantauan Pesanan Masuk Real-Time */}
         <AdminOrderMonitorCard showDeliveriesLink className="mb-0" />
 
-          {/* Pemilih Periode Berbentuk Chip */}
-          <div className="space-y-3">
-            <div
-              role="group"
-              aria-label="Pilih periode laporan"
-              className="flex flex-wrap items-center gap-2"
+        {/* Pemilih Periode Berbentuk Chip */}
+        <div className="flex flex-col gap-3">
+          <div
+            role="group"
+            aria-label="Pilih periode laporan"
+            className="flex flex-wrap items-center gap-2"
+          >
+            {PERIOD_CHIPS.map((chip) => {
+              const isSelected = activePreset === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => handleSelectChip(chip.id)}
+                  className={`px-3.5 py-2 rounded-full text-sm font-semibold transition-colors cursor-pointer border ${
+                    isSelected
+                      ? 'bg-[#4737FF] border-[#4737FF] text-white shadow-xs shadow-[#4737FF]/25'
+                      : 'bg-white border-[#E6E8F0] text-[#171725] hover:border-[#4737FF]/50 hover:bg-[#F8FAFF]'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Dua Input Tanggal Hanya Saat Kustom */}
+          {showCustomInputs && (
+            <form
+              onSubmit={handleApplyCustom}
+              className="ff-card bg-white p-4 flex flex-col sm:flex-row sm:items-end gap-3"
             >
-              {PERIOD_CHIPS.map((chip) => {
-                const isSelected = activePreset === chip.id;
-                return (
-                  <button
-                    key={chip.id}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => handleSelectChip(chip.id)}
-                    className={`px-3.5 py-2 rounded-full text-sm font-semibold transition-colors cursor-pointer border ${
-                      isSelected
-                        ? 'bg-[#4737FF] border-[#4737FF] text-white shadow-xs shadow-[#4737FF]/25'
-                        : 'bg-white border-[#E6E8F0] text-[#171725] hover:border-[#4737FF]/50 hover:bg-[#F8FAFF]'
-                    }`}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
+                <div>
+                  <label
+                    htmlFor="dashboard-dari"
+                    className="block text-xs font-semibold text-[#171725] mb-1.5"
                   >
-                    {chip.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Dua Input Tanggal Hanya Saat Kustom */}
-            {showCustomInputs && (
-              <form
-                onSubmit={handleApplyCustom}
-                className="ff-card bg-white p-4 flex flex-col sm:flex-row sm:items-end gap-3"
-              >
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
-                  <div>
-                    <label
-                      htmlFor="dashboard-dari"
-                      className="block text-xs font-semibold text-[#171725] mb-1.5"
-                    >
-                      Tanggal mulai
-                    </label>
-                    <div className="relative">
-                      <Calendar className="w-4 h-4 text-[#5F6479] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        id="dashboard-dari"
-                        type="date"
-                        value={draftDari}
-                        onChange={(e) =>
-                          setCustomDraft({
-                            dari: e.target.value,
-                            sampai: draftSampai,
-                          })
-                        }
-                        className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-9 pr-3 py-2 text-base sm:text-sm text-[#171725] focus:border-[#4737FF] focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="dashboard-sampai"
-                      className="block text-xs font-semibold text-[#171725] mb-1.5"
-                    >
-                      Tanggal akhir
-                    </label>
-                    <div className="relative">
-                      <Calendar className="w-4 h-4 text-[#5F6479] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        id="dashboard-sampai"
-                        type="date"
-                        value={draftSampai}
-                        onChange={(e) =>
-                          setCustomDraft({
-                            dari: draftDari,
-                            sampai: e.target.value,
-                          })
-                        }
-                        className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-9 pr-3 py-2 text-base sm:text-sm text-[#171725] focus:border-[#4737FF] focus:outline-none"
-                      />
-                    </div>
+                    Tanggal mulai
+                  </label>
+                  <div className="relative">
+                    <Calendar className="w-4 h-4 text-[#5F6479] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="dashboard-dari"
+                      type="date"
+                      value={draftDari}
+                      onChange={(e) =>
+                        setCustomDraft({
+                          dari: e.target.value,
+                          sampai: draftSampai,
+                        })
+                      }
+                      className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-9 pr-3 py-2 text-base sm:text-sm text-[#171725] focus:border-[#4737FF] focus:outline-none"
+                    />
                   </div>
                 </div>
 
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all cursor-pointer shrink-0"
-                >
-                  Terapkan
-                </button>
-              </form>
-            )}
+                <div>
+                  <label
+                    htmlFor="dashboard-sampai"
+                    className="block text-xs font-semibold text-[#171725] mb-1.5"
+                  >
+                    Tanggal akhir
+                  </label>
+                  <div className="relative">
+                    <Calendar className="w-4 h-4 text-[#5F6479] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="dashboard-sampai"
+                      type="date"
+                      value={draftSampai}
+                      onChange={(e) =>
+                        setCustomDraft({
+                          dari: draftDari,
+                          sampai: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-9 pr-3 py-2 text-base sm:text-sm text-[#171725] focus:border-[#4737FF] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
 
-            {dateError && (
-              <p role="alert" className="text-sm font-medium text-[#B91C1C]">
-                {dateError}
-              </p>
-            )}
-          </div>
-        </header>
+              <button
+                type="submit"
+                className="px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all cursor-pointer shrink-0"
+              >
+                Terapkan
+              </button>
+            </form>
+          )}
+
+          {dateError && (
+            <p role="alert" className="text-sm font-medium text-[#B91C1C]">
+              {dateError}
+            </p>
+          )}
+        </div>
+      </header>
 
         {/* 1. KONDISI LOADING (Skeleton) */}
         {isLoadingCore && <DashboardSkeleton />}
@@ -1739,6 +1781,8 @@ function AdminDashboardContent() {
             </section>
           </div>
         )}
+
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

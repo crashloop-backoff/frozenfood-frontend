@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/auth-store';
 import { useCartStore } from '@/store/cart-store';
+import { clearCheckoutDraft } from '@/store/checkout-store';
 import {
   useAdminChatFeedStore,
   useChatStore,
@@ -134,6 +135,12 @@ export function performCleanLogout(queryClient?: QueryClient | null): void {
     useChatStore.getState().setMode('minimized');
     useAdminChatFeedStore.getState().reset();
     useCustomerChatFeedStore.getState().reset();
+  } catch {
+    // Abaikan
+  }
+
+  try {
+    clearCheckoutDraft({ resetSession: true });
   } catch {
     // Abaikan
   }
