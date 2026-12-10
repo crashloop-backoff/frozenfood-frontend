@@ -3,7 +3,7 @@
 import React, { Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Truck,
   RefreshCw,
@@ -37,10 +37,14 @@ import {
   getMetodeDelivInfo,
   getPelaksanaInfo,
 } from '@/lib/label-pengiriman';
-import { useTrips } from '@/hooks/use-delivery-planning';
+import { DELIVERY_PLANNING_KEYS, useTrips } from '@/hooks/use-delivery-planning';
 import { DeliveryListResponse, DeliveryResponse } from '@/types/api';
 import { useRegisterAdminQuickConfirm } from '@/components/admin/admin-workspace-shell';
 import { AdminOrderMonitorCard } from '@/components/admin/admin-order-alert';
+import {
+  DeliveryEmergencyMenu,
+  EmergencyTargetStatus,
+} from '@/components/admin/delivery-emergency-menu';
 import { LencanaSumberRute } from '@/components/admin/lencana-sumber-rute';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { TablePagination } from '@/components/ui/table-pagination';
@@ -78,10 +82,22 @@ const PELAKSANA_FILTERS = [
   { key: 'PIHAK_KETIGA', label: getPelaksanaInfo('PIHAK_KETIGA').label },
 ] as const;
 
-type ConfirmableStatus = 'TERKIRIM' | 'GAGAL_KIRIM' | 'DIBATALKAN';
+type ConfirmableStatus =
+  | 'DALAM_PERJALANAN'
+  | 'TERKIRIM'
+  | 'GAGAL_KIRIM'
+  | 'DIBATALKAN';
 
-function isConfirmableStatus(st: string): st is ConfirmableStatus {
+type StandardConfirmableStatus = 'TERKIRIM' | 'GAGAL_KIRIM' | 'DIBATALKAN';
+
+function isStandardConfirmableStatus(
+  st: string
+): st is StandardConfirmableStatus {
   return st === 'TERKIRIM' || st === 'GAGAL_KIRIM' || st === 'DIBATALKAN';
+}
+
+function isStoreCourier(pelaksana: string | null | undefined): boolean {
+  return (pelaksana || '').trim().toUpperCase() === 'MOTOR_TOKO';
 }
 
 function getAllowedNextStatuses(currentStatus: string): string[] {
@@ -249,7 +265,8 @@ async function fetchAllDeliveries(): Promise<DeliveryResponse[]> {
 
 function getConfirmDialogCopy(
   delivery: DeliveryResponse,
-  nextStatus: ConfirmableStatus
+  nextStatus: ConfirmableStatus,
+  isEmergency = false
 ): {
   title: string;
   description: string;
@@ -258,7 +275,35 @@ function getConfirmDialogCopy(
   tone: 'success' | 'danger';
   pendingLabel: string;
 } {
-  const shortOrder = `#${delivery.idOrder.slice(0, 8)}`;
+  const shortId = delivery.idOrder.slice(0, 8);
+  const shortOrder = `#${shortId}`;
+
+  if (isEmergency) {
+    const targetStatusLabel = formatDeliveryStatusLabel(nextStatus);
+    const emergencyNote =
+      nextStatus === 'DALAM_PERJALANAN'
+        ? 'Status pengiriman akan diubah secara manual menjadi "Dalam Perjalanan" tanpa verifikasi keberangkatan dari Mode Kurir (HP).'
+        : nextStatus === 'TERKIRIM'
+          ? 'Tindakan ini bersifat permanen dan status pesanan ikut diperbarui menjadi Selesai. Pastikan paket benar-benar sudah diterima pelanggan.'
+          : 'Pengiriman akan ditandai "Gagal Kirim" secara manual. Pastikan kendala di lapangan telah terkonfirmasi dengan kurir.';
+
+    const emergencyConfirmLabel =
+      nextStatus === 'DALAM_PERJALANAN'
+        ? 'Ya, Kirim Manual'
+        : nextStatus === 'TERKIRIM'
+          ? 'Ya, Tandai Terkirim'
+          : 'Ya, Tandai Gagal';
+
+    return {
+      title: 'Konfirmasi Perubahan Status Darurat',
+      description: `Pesanan #${shortId} ditangani oleh Motor Toko dan seharusnya diverifikasi melalui Mode Kurir (HP). Gunakan aksi darurat ini hanya jika HP kurir bermasalah atau lupa melakukan konfirmasi. Lanjutkan ubah status ke "${targetStatusLabel}"?`,
+      note: emergencyNote,
+      confirmLabel: emergencyConfirmLabel,
+      tone: 'danger',
+      pendingLabel: 'Menyimpan...',
+    };
+  }
+
   if (nextStatus === 'TERKIRIM') {
     return {
       title: `Tandai pesanan ${shortOrder} terkirim?`,
@@ -308,6 +353,7 @@ function AdminDeliveriesContent() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
 
   const selectedStatus = parseStatusParam(searchParams.get('status'));
   const pelaksanaFilter = parsePelaksanaParam(searchParams.get('pelaksana'));
@@ -329,12 +375,16 @@ function AdminDeliveriesContent() {
       params.delete('pelaksana');
     }
     setPage(0);
+    setOpenEmergencyMenuId(null);
     const qs = params.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
   const [todayYmd, setTodayYmd] = useState<string>('');
   const [nowWallClockIso, setNowWallClockIso] = useState<string>('');
   const [busyDeliveryId, setBusyDeliveryId] = useState<string | null>(null);
+  const [openEmergencyMenuId, setOpenEmergencyMenuId] = useState<string | null>(
+    null
+  );
 
   const [confirmTarget, setConfirmTarget] = useState<DeliveryResponse | null>(
     null
@@ -352,6 +402,7 @@ function AdminDeliveriesContent() {
   const [pendingStatusAction, setPendingStatusAction] = useState<{
     delivery: DeliveryResponse;
     nextStatus: ConfirmableStatus;
+    isEmergency?: boolean;
   } | null>(null);
 
   const tableSectionRef = useRef<HTMLElement | null>(null);
@@ -555,7 +606,16 @@ function AdminDeliveriesContent() {
   }, [filteredDeliveries, safePage, size]);
 
   const refreshAll = async () => {
-    await Promise.all([refetch(), refetchTrips()]);
+    await Promise.all([
+      refetch(),
+      refetchTrips(),
+      queryClient.invalidateQueries({
+        queryKey: DELIVERY_PLANNING_KEYS.tripsAll,
+      }),
+      queryClient.invalidateQueries({
+        queryKey: DELIVERY_PLANNING_KEYS.metrikAll,
+      }),
+    ]);
   };
 
   const focusFilteredTable = (statusKey: string, pelaksanaKey: string) => {
@@ -599,15 +659,24 @@ function AdminDeliveriesContent() {
     delivery: DeliveryResponse,
     nextStatus: string
   ) => {
-    if (isConfirmableStatus(nextStatus)) {
-      setPendingStatusAction({ delivery, nextStatus });
+    if (isStandardConfirmableStatus(nextStatus)) {
+      setPendingStatusAction({ delivery, nextStatus, isEmergency: false });
       return;
     }
     executeUpdateStatus(delivery, nextStatus);
   };
 
+  const handleEmergencyStatusSelect = (
+    delivery: DeliveryResponse,
+    nextStatus: EmergencyTargetStatus
+  ) => {
+    setPendingStatusAction({ delivery, nextStatus, isEmergency: true });
+    setOpenEmergencyMenuId(null);
+  };
+
   // Pastikan hanya 1 inline form terbuka pada satu waktu
   const openConfirmModal = (delivery: DeliveryResponse) => {
+    setOpenEmergencyMenuId(null);
     setPengantarTarget(null);
     setFormValidationError(null);
     setConfirmTarget(delivery);
@@ -669,6 +738,7 @@ function AdminDeliveriesContent() {
   };
 
   const openPengantarModal = (delivery: DeliveryResponse) => {
+    setOpenEmergencyMenuId(null);
     setConfirmTarget(null);
     setFormValidationError(null);
     setPengantarTarget(delivery);
@@ -840,7 +910,8 @@ function AdminDeliveriesContent() {
   const confirmDialogData = pendingStatusAction
     ? getConfirmDialogCopy(
         pendingStatusAction.delivery,
-        pendingStatusAction.nextStatus
+        pendingStatusAction.nextStatus,
+        Boolean(pendingStatusAction.isEmergency)
       )
     : null;
 
@@ -1043,6 +1114,7 @@ function AdminDeliveriesContent() {
               onChange={(e) => {
                 setSearchQuery(e.target.value);
                 setPage(0);
+                setOpenEmergencyMenuId(null);
               }}
               aria-label="Cari pesanan pengiriman"
               placeholder="Cari nomor pesanan (#da64d7bd), alamat, nama pengantar, atau status..."
@@ -1054,6 +1126,7 @@ function AdminDeliveriesContent() {
                 onClick={() => {
                   setSearchQuery('');
                   setPage(0);
+                  setOpenEmergencyMenuId(null);
                 }}
                 aria-label="Bersihkan pencarian"
                 className="w-7 h-7 rounded-full hover:bg-slate-200/70 text-[#4B5068] hover:text-[#171725] flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
@@ -1410,6 +1483,19 @@ function AdminDeliveriesContent() {
                   d.statusDelivery === 'DIBATALKAN';
                 const isWaitingConfirm =
                   d.statusDelivery === 'MENUNGGU_KONFIRMASI_ADMIN';
+                const storeCourier = isStoreCourier(d.pelaksana);
+                const isLockedStoreCourier =
+                  storeCourier &&
+                  (d.statusDelivery === 'DISIAPKAN' ||
+                    d.statusDelivery === 'DALAM_PERJALANAN');
+                const lockedLabel =
+                  d.statusDelivery === 'DISIAPKAN'
+                    ? 'Menunggu Kurir'
+                    : 'Diproses Kurir';
+                const lockedTitle =
+                  d.statusDelivery === 'DISIAPKAN'
+                    ? 'Kurir memulai pengiriman melalui Mode Kurir (HP)'
+                    : 'Kurir memverifikasi pengiriman melalui Mode Kurir (HP)';
                 const allowedNext = getAllowedNextStatuses(d.statusDelivery);
                 const statusInfo = getDeliveryStatusInfo(d.statusDelivery);
                 const pelaksanaInfo = getPelaksanaInfo(d.pelaksana);
@@ -1532,6 +1618,40 @@ function AdminDeliveriesContent() {
                         <span className="text-xs text-[#5F6479] italic">
                           Status akhir
                         </span>
+                      ) : isLockedStoreCourier ? (
+                        <>
+                          <span className="inline-flex" title={lockedTitle}>
+                            <button
+                              type="button"
+                              disabled
+                              title={lockedTitle}
+                              className="min-h-[38px] px-3.5 py-2 rounded-xl bg-[#F1F3F8] border border-[#E6E8F0] text-[#5F6479] text-xs font-semibold cursor-not-allowed select-none whitespace-nowrap"
+                            >
+                              {lockedLabel}
+                            </button>
+                          </span>
+                          <DeliveryEmergencyMenu
+                            delivery={d}
+                            open={
+                              openEmergencyMenuId === `mobile:${d.idDelivery}`
+                            }
+                            onOpenChange={(isOpen) => {
+                              const menuKey = `mobile:${d.idDelivery}`;
+                              setOpenEmergencyMenuId((prev) =>
+                                isOpen
+                                  ? menuKey
+                                  : prev === menuKey
+                                    ? null
+                                    : prev
+                              );
+                            }}
+                            disabled={isBusy}
+                            buttonSizeClass="h-9 w-9"
+                            onSelectEmergencyStatus={
+                              handleEmergencyStatusSelect
+                            }
+                          />
+                        </>
                       ) : (
                         <>
                           {isWaitingConfirm && (
@@ -1578,35 +1698,49 @@ function AdminDeliveriesContent() {
               })}
             </div>
 
-            {/* Desktop Table (>= md) dengan lebar kolom stabil & tombol aksi seragam */}
+            {/* Desktop Table (>= md) dengan lebar kolom terkunci & pembatasan aksi per pelaksana */}
             <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
+              <table
+                className="w-full min-w-[1120px] table-fixed text-left text-xs border-collapse"
+                style={{ tableLayout: 'fixed' }}
+              >
+                <colgroup>
+                  <col style={{ width: '9.5%' }} />
+                  <col style={{ width: '13%' }} />
+                  <col style={{ width: '10.5%' }} />
+                  <col style={{ width: '9.5%' }} />
+                  <col style={{ width: '8.5%' }} />
+                  <col style={{ width: '10.5%' }} />
+                  <col style={{ width: '11.5%' }} />
+                  <col style={{ width: '11%' }} />
+                  <col style={{ width: '16%' }} />
+                </colgroup>
                 <thead>
                   <tr className="border-b border-[#E6E8F0] text-[#77788A] uppercase tracking-wider text-[11px]">
-                    <th className="py-3.5 px-3 font-bold whitespace-nowrap">
+                    <th className="py-3.5 px-2.5 font-bold whitespace-nowrap">
                       Order
                     </th>
-                    <th className="py-3.5 px-3 font-bold">Alamat</th>
-                    <th className="py-3.5 px-3 font-bold whitespace-nowrap">
+                    <th className="py-3.5 px-2.5 font-bold">Alamat</th>
+                    <th className="py-3.5 px-2 font-bold whitespace-nowrap">
                       Jarak
                     </th>
-                    <th className="py-3.5 px-3 font-bold w-[124px] min-w-[124px] whitespace-nowrap">
+                    <th className="py-3.5 px-2 font-bold whitespace-nowrap">
                       Pelaksana
                     </th>
-                    <th className="py-3.5 px-3 font-bold whitespace-nowrap">
+                    <th className="py-3.5 px-2 font-bold whitespace-nowrap">
                       Ongkir
                     </th>
-                    <th className="py-3.5 px-3 font-bold whitespace-nowrap">
+                    <th className="py-3.5 px-2 font-bold whitespace-nowrap">
                       Pengantar
                     </th>
-                    <th className="py-3.5 px-3 font-bold w-[155px] min-w-[155px] whitespace-nowrap">
+                    <th className="py-3.5 px-2 font-bold whitespace-nowrap">
                       Status
                     </th>
-                    <th className="py-3.5 px-3 font-bold min-w-[170px] whitespace-nowrap">
+                    <th className="py-3.5 px-2 font-bold whitespace-nowrap">
                       Estimasi Tiba
                     </th>
-                    <th className="py-3.5 px-2.5 font-bold w-[195px] min-w-[195px] text-right whitespace-nowrap">
-                      Aksi Status &amp; Kurir
+                    <th className="py-3.5 px-2.5 font-bold text-right whitespace-nowrap">
+                      Aksi Status
                     </th>
                   </tr>
                 </thead>
@@ -1619,6 +1753,19 @@ function AdminDeliveriesContent() {
                       d.statusDelivery === 'DIBATALKAN';
                     const isWaitingConfirm =
                       d.statusDelivery === 'MENUNGGU_KONFIRMASI_ADMIN';
+                    const storeCourier = isStoreCourier(d.pelaksana);
+                    const isLockedStoreCourier =
+                      storeCourier &&
+                      (d.statusDelivery === 'DISIAPKAN' ||
+                        d.statusDelivery === 'DALAM_PERJALANAN');
+                    const lockedLabel =
+                      d.statusDelivery === 'DISIAPKAN'
+                        ? 'Menunggu Kurir'
+                        : 'Diproses Kurir';
+                    const lockedTitle =
+                      d.statusDelivery === 'DISIAPKAN'
+                        ? 'Kurir memulai pengiriman melalui Mode Kurir (HP)'
+                        : 'Kurir memverifikasi pengiriman melalui Mode Kurir (HP)';
                     const allowedNext = getAllowedNextStatuses(
                       d.statusDelivery
                     );
@@ -1634,44 +1781,53 @@ function AdminDeliveriesContent() {
                       d.pelaksana === 'MOTOR_TOKO'
                         ? 'Karyawan toko'
                         : 'Belum ditentukan';
+                    const pengantarDisplay = d.namaPengantar?.trim()
+                      ? d.namaPengantar
+                      : emptyPengantarText;
 
                     return (
                       <tr
                         key={d.idDelivery}
                         className="hover:bg-[#F8FAFF] transition-colors"
                       >
-                        <td className="py-3.5 px-3 whitespace-nowrap">
+                        <td className="py-3.5 px-2.5 whitespace-nowrap">
                           <Link
                             href={`/orders/${d.idOrder}`}
                             className="inline-flex items-center gap-1 font-mono font-bold text-[#4737FF] hover:underline tabular-nums"
                             title={d.idOrder}
                           >
                             <span>#{d.idOrder.slice(0, 8)}</span>
-                            <ExternalLink className="w-3 h-3" />
+                            <ExternalLink className="w-3 h-3 shrink-0" />
                           </Link>
-                          <span className="block text-[10px] text-[#77788A] mt-0.5">
+                          <span className="block text-[10px] text-[#77788A] mt-0.5 truncate">
                             {formatMetodeDelivLabel(d.metodeDeliv)}
                           </span>
                         </td>
 
-                        <td className="py-3.5 px-3 max-w-[200px]">
-                          <p className="text-[#171725] font-medium line-clamp-2">
+                        <td className="py-3.5 px-2.5">
+                          <p
+                            className="text-[#171725] font-medium line-clamp-2 break-words"
+                            title={d.alamatTujuan}
+                          >
                             {d.alamatTujuan}
                           </p>
                         </td>
 
-                        <td className="py-3.5 px-3 whitespace-nowrap space-y-1">
-                          <span className="font-bold text-[#171725] block tabular-nums">
+                        <td className="py-3.5 px-2 space-y-1">
+                          <span className="font-bold text-[#171725] block tabular-nums whitespace-nowrap">
                             {d.jarak} km
                           </span>
                           {d.sumberJarak && (
-                            <LencanaSumberRute sumber={d.sumberJarak} />
+                            <LencanaSumberRute
+                              sumber={d.sumberJarak}
+                              className="max-w-full"
+                            />
                           )}
                         </td>
 
-                        <td className="py-3.5 px-3 w-[124px] min-w-[124px] whitespace-nowrap">
+                        <td className="py-3.5 px-2 whitespace-nowrap">
                           <span
-                            className={`inline-flex items-center justify-center w-[100px] h-7 px-2.5 rounded-lg text-[11px] font-semibold border whitespace-nowrap ${getPelaksanaBadgeClass(
+                            className={`inline-flex items-center justify-center w-full max-w-[96px] h-7 px-2 rounded-lg text-[11px] font-semibold border whitespace-nowrap ${getPelaksanaBadgeClass(
                               d.pelaksana
                             )}`}
                           >
@@ -1679,27 +1835,26 @@ function AdminDeliveriesContent() {
                           </span>
                         </td>
 
-                        <td className="py-3.5 px-3 whitespace-nowrap tabular-nums">
+                        <td className="py-3.5 px-2 tabular-nums">
                           {isWaitingConfirm &&
                           d.pelaksana === 'PIHAK_KETIGA' ? (
-                            <span className="text-[#C2410C] font-bold block">
+                            <span className="text-[#C2410C] font-bold block leading-snug">
                               Menunggu konfirmasi
                             </span>
                           ) : (
-                            <span className="font-extrabold text-[#4737FF]">
+                            <span className="font-extrabold text-[#4737FF] whitespace-nowrap">
                               {formatRupiah(d.ongkir)}
                             </span>
                           )}
                         </td>
 
-                        <td className="py-3.5 px-3 whitespace-nowrap">
-                          <span className="font-medium text-[#171725] flex items-center gap-1">
+                        <td className="py-3.5 px-2">
+                          <span
+                            className="font-medium text-[#171725] flex items-center gap-1 min-w-0"
+                            title={pengantarDisplay}
+                          >
                             <User className="w-3 h-3 text-[#77788A] shrink-0" />
-                            <span>
-                              {d.namaPengantar?.trim()
-                                ? d.namaPengantar
-                                : emptyPengantarText}
-                            </span>
+                            <span className="truncate">{pengantarDisplay}</span>
                           </span>
                           {!isTerminal && !isWaitingConfirm && (
                             <button
@@ -1711,16 +1866,16 @@ function AdminDeliveriesContent() {
                                   : undefined
                               }
                               onClick={() => openPengantarModal(d)}
-                              className="text-[11px] font-bold text-[#4737FF] hover:underline mt-1 cursor-pointer disabled:opacity-50"
+                              className="text-[11px] font-bold text-[#4737FF] hover:underline mt-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                             >
                               Ubah pengantar
                             </button>
                           )}
                         </td>
 
-                        <td className="py-3.5 px-3 w-[155px] min-w-[155px] whitespace-nowrap">
+                        <td className="py-3.5 px-2 whitespace-nowrap">
                           <span
-                            className={`inline-flex items-center justify-center w-[130px] h-7 px-2 rounded-lg text-[11px] font-semibold border whitespace-nowrap ${getStatusBadgeClass(
+                            className={`inline-flex items-center justify-center w-full max-w-[124px] h-7 px-2 rounded-lg text-[11px] font-semibold border whitespace-nowrap ${getStatusBadgeClass(
                               d.statusDelivery
                             )}`}
                           >
@@ -1728,11 +1883,11 @@ function AdminDeliveriesContent() {
                           </span>
                         </td>
 
-                        <td className="py-3.5 px-3 min-w-[170px] whitespace-nowrap">
+                        <td className="py-3.5 px-2">
                           {d.estimasiTiba ? (
-                            <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
-                              <span className="font-bold text-[#171725] inline-flex items-center gap-1">
-                                <Clock className="w-3 h-3 text-[#4737FF] shrink-0" />
+                            <div className="flex flex-col items-start gap-1 tabular-nums">
+                              <span className="font-bold text-[#171725] inline-flex items-start gap-1 leading-snug">
+                                <Clock className="w-3 h-3 text-[#4737FF] shrink-0 mt-0.5" />
                                 <span>
                                   {formatEstimasiTiba(
                                     d.estimasiTiba,
@@ -1744,7 +1899,7 @@ function AdminDeliveriesContent() {
                                 </span>
                               </span>
                               {overdue && (
-                                <span className="px-2 py-0.5 rounded-md bg-[#E5484D] text-white text-[10px] font-bold">
+                                <span className="px-2 py-0.5 rounded-md bg-[#E5484D] text-white text-[10px] font-bold whitespace-nowrap">
                                   Terlambat
                                 </span>
                               )}
@@ -1754,12 +1909,50 @@ function AdminDeliveriesContent() {
                           )}
                         </td>
 
-                        <td className="py-3.5 px-2.5 w-[195px] min-w-[195px] text-right whitespace-nowrap">
-                          <div className="flex items-center justify-end gap-2 w-[174px] ml-auto">
+                        <td className="py-3.5 px-2.5 text-right whitespace-nowrap">
+                          <div className="flex items-center justify-end gap-1.5">
                             {isTerminal ? (
                               <span className="h-8 inline-flex items-center justify-end text-xs italic text-slate-400">
                                 Status akhir
                               </span>
+                            ) : isLockedStoreCourier ? (
+                              <>
+                                <span
+                                  className="inline-flex"
+                                  title={lockedTitle}
+                                >
+                                  <button
+                                    type="button"
+                                    disabled
+                                    title={lockedTitle}
+                                    className="rounded-lg h-8 w-[114px] px-2.5 text-xs font-semibold inline-flex items-center justify-center bg-[#F1F3F8] text-[#5F6479] border border-[#E6E8F0] cursor-not-allowed select-none whitespace-nowrap"
+                                  >
+                                    {lockedLabel}
+                                  </button>
+                                </span>
+                                <DeliveryEmergencyMenu
+                                  delivery={d}
+                                  open={
+                                    openEmergencyMenuId ===
+                                    `desktop:${d.idDelivery}`
+                                  }
+                                  onOpenChange={(isOpen) => {
+                                    const menuKey = `desktop:${d.idDelivery}`;
+                                    setOpenEmergencyMenuId((prev) =>
+                                      isOpen
+                                        ? menuKey
+                                        : prev === menuKey
+                                          ? null
+                                          : prev
+                                    );
+                                  }}
+                                  disabled={isBusy}
+                                  buttonSizeClass="h-8 w-8"
+                                  onSelectEmergencyStatus={
+                                    handleEmergencyStatusSelect
+                                  }
+                                />
+                              </>
                             ) : (
                               <>
                                 {isWaitingConfirm && (
@@ -1767,7 +1960,7 @@ function AdminDeliveriesContent() {
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => openConfirmModal(d)}
-                                    className="rounded-lg h-8 px-3 text-xs font-semibold inline-flex items-center justify-center transition-colors w-[92px] bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-50 text-white cursor-pointer whitespace-nowrap"
+                                    className="rounded-lg h-8 px-2.5 text-xs font-semibold inline-flex items-center justify-center transition-colors w-[84px] bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-50 text-white cursor-pointer whitespace-nowrap"
                                   >
                                     Konfirmasi
                                   </button>
@@ -1786,12 +1979,12 @@ function AdminDeliveriesContent() {
                                       onClick={() =>
                                         handleStatusButtonClick(d, nextSt)
                                       }
-                                      className={`rounded-lg h-8 px-3 text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                                      className={`rounded-lg h-8 px-2.5 text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
                                         isCancelOrFail
-                                          ? 'w-[74px] bg-[#E5484D]/10 hover:bg-[#E5484D]/20 text-[#E5484D] border border-[#E5484D]/30'
+                                          ? 'w-[60px] bg-[#E5484D]/10 hover:bg-[#E5484D]/20 text-[#E5484D] border border-[#E5484D]/30'
                                           : isComplete
-                                            ? 'w-[92px] bg-[#159A68] hover:bg-[#118056] text-white'
-                                            : 'w-[92px] bg-[#4737FF] hover:bg-[#3529BF] text-white'
+                                            ? 'w-[84px] bg-[#159A68] hover:bg-[#118056] text-white'
+                                            : 'w-[84px] bg-[#4737FF] hover:bg-[#3529BF] text-white'
                                       }`}
                                     >
                                       {getStatusActionLabel(nextSt)}
@@ -1814,7 +2007,10 @@ function AdminDeliveriesContent() {
               totalItems={totalElements}
               pageSize={size}
               itemLabel="pengiriman"
-              onPageChange={(nextPage) => setPage(nextPage - 1)}
+              onPageChange={(nextPage) => {
+                setOpenEmergencyMenuId(null);
+                setPage(nextPage - 1);
+              }}
             />
           </>
         )}

@@ -8,6 +8,7 @@ import {
   ChevronUp,
   Info,
   RefreshCw,
+  RotateCcw,
   ShoppingBag,
   Truck,
   X,
@@ -31,6 +32,8 @@ interface CheckoutSummaryProps {
   submitError: string | null;
   isSubmitting: boolean;
   missingReason: string | null;
+  onEditCart: () => void;
+  onStartFreshCheckout: () => void;
 }
 
 function formatJarakId(km: number): string {
@@ -226,6 +229,7 @@ function PayActionBlock({
   isEstimating,
   isPihakKetiga,
   missingReason,
+  onStartFreshCheckout,
   helperId,
 }: Pick<
   CheckoutSummaryProps,
@@ -236,6 +240,7 @@ function PayActionBlock({
   | 'isEstimating'
   | 'isPihakKetiga'
   | 'missingReason'
+  | 'onStartFreshCheckout'
 > & { helperId: string }) {
   const isBusy = isSubmitting || isEstimating || Boolean(infoNotice);
   const isBlocked = Boolean(missingReason);
@@ -303,6 +308,18 @@ function PayActionBlock({
         )}
       </button>
 
+      {pendingOrder && !infoNotice && (
+        <button
+          type="button"
+          disabled={isSubmitting}
+          onClick={onStartFreshCheckout}
+          className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#E6E8F0] bg-white hover:bg-[#F8FAFF] hover:border-[#4737FF] disabled:opacity-50 text-[#171725] font-bold py-2.5 px-4 text-sm transition-colors cursor-pointer disabled:cursor-not-allowed"
+        >
+          <RotateCcw className="w-4 h-4 text-[#4737FF] shrink-0" />
+          <span>Mulai Checkout Baru</span>
+        </button>
+      )}
+
       {missingReason && !pendingOrder && !infoNotice && (
         <p
           id={helperId}
@@ -361,6 +378,7 @@ export function CheckoutSummary(props: CheckoutSummaryProps) {
           </div>
           <Link
             href="/cart"
+            onClick={props.onEditCart}
             className="text-xs font-bold text-[#4737FF] hover:text-[#3529BF] hover:underline shrink-0 pt-1 transition-colors"
           >
             Ubah Keranjang
@@ -402,7 +420,10 @@ export function CheckoutSummary(props: CheckoutSummaryProps) {
               <div className="flex items-center gap-1 shrink-0">
                 <Link
                   href="/cart"
-                  onClick={() => setMobileSheetOpen(false)}
+                  onClick={() => {
+                    setMobileSheetOpen(false);
+                    props.onEditCart();
+                  }}
                   className="min-h-[44px] inline-flex items-center px-2.5 rounded-xl text-xs font-bold text-[#4737FF] hover:bg-[#E7EFFF]/60 transition-colors"
                 >
                   Ubah Keranjang
@@ -419,10 +440,49 @@ export function CheckoutSummary(props: CheckoutSummaryProps) {
             </div>
 
             <SummaryItemsAndPrices {...props} />
+
+            {props.pendingOrder && !props.infoNotice && (
+              <div className="space-y-2.5 pt-2 border-t border-[#E6E8F0]">
+                <div className="rounded-2xl bg-orange-50/80 border border-orange-200 p-3 text-xs text-[#9A3412] leading-snug">
+                  Pesanan{' '}
+                  <strong>#{props.pendingOrder.idOrder.slice(0, 8)}</strong>{' '}
+                  sudah tercatat. Tekan <strong>Lanjutkan</strong> untuk
+                  meneruskan tanpa memotong stok ulang, atau mulai sesi baru.
+                </div>
+                <button
+                  type="button"
+                  disabled={props.isSubmitting}
+                  onClick={() => {
+                    setMobileSheetOpen(false);
+                    props.onStartFreshCheckout();
+                  }}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#E6E8F0] bg-white hover:bg-[#F8FAFF] hover:border-[#4737FF] disabled:opacity-50 text-[#171725] font-bold py-2.5 px-4 text-sm transition-colors cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <RotateCcw className="w-4 h-4 text-[#4737FF] shrink-0" />
+                  <span>Mulai Checkout Baru</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
 
         <div className="px-4 py-3 space-y-2">
+          {props.pendingOrder && !props.infoNotice && (
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-orange-50/90 border border-orange-200 px-3 py-2 text-xs text-[#9A3412]">
+              <span className="truncate font-semibold">
+                Pesanan #{props.pendingOrder.idOrder.slice(0, 8)} tercatat
+              </span>
+              <button
+                type="button"
+                disabled={props.isSubmitting}
+                onClick={props.onStartFreshCheckout}
+                className="font-extrabold text-[#4737FF] hover:underline shrink-0 cursor-pointer disabled:opacity-50"
+              >
+                Mulai Checkout Baru
+              </button>
+            </div>
+          )}
+
           {props.missingReason && !props.pendingOrder && !props.infoNotice && (
             <p
               id="checkout-pay-helper-mobile"

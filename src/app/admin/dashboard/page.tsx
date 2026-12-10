@@ -24,6 +24,7 @@ import {
   CreditCard,
   Download,
   Info,
+  Loader2,
   Package,
   RefreshCw,
   ShoppingBag,
@@ -35,6 +36,7 @@ import { getErrorMessage } from '@/lib/utils';
 import {
   MAX_REPORT_DAYS,
   PeriodPreset,
+  buildDashboardExcelBuffer,
   computeKpiDelta,
   computePresetRange,
   computePreviousPeriod,
@@ -45,7 +47,8 @@ import {
   formatRupiahKpi,
   getTodayWibYmd,
   isValidYmd,
-  triggerCsvDownload,
+  triggerExcelBlobDownload,
+  type ExcelJsModule,
   type KpiDelta,
 } from '@/lib/dashboard-report';
 import type {
@@ -56,6 +59,7 @@ import type {
 import ExpiryAlertPanel from '@/components/admin/expiry-alert-panel';
 import { AdminOrderMonitorCard } from '@/components/admin/admin-order-alert';
 import { OmzetHarianChart } from '@/components/admin/omzet-harian-chart';
+import { ToastStack, useToast } from '@/components/ui/toast-banner';
 
 const PERIOD_CHIPS: { id: PeriodPreset; label: string }[] = [
   { id: 'hari-ini', label: 'Hari ini' },
@@ -362,6 +366,7 @@ function AdminDashboardContent() {
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const todayWibYmd = useTodayWibYmd();
+  const { toasts, pushToast, dismissToast } = useToast();
 
   const [customDraft, setCustomDraft] = useState<{
     dari: string;
@@ -371,6 +376,7 @@ function AdminDashboardContent() {
   const [dateError, setDateError] = useState<string | null>(null);
   const [showComparison, setShowComparison] = useState<boolean>(false);
   const [productSort, setProductSort] = useState<'omzet' | 'unit'>('omzet');
+  const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
 
   // Turunkan periode aktif dari query string URL + tanggal hari ini WIB (tanpa setState di useEffect)
   const resolvedPeriod = useMemo(() => {
@@ -746,25 +752,54 @@ function AdminDashboardContent() {
     );
   }, [sortedTopProducts, productSort]);
 
-  const canExportCsv = Boolean(
-    !isLoadingCore && !isErrorCore && currentRange && omzetReport && salesReport
+  const canExportExcel = Boolean(
+    !isLoadingCore &&
+      !isErrorCore &&
+      currentRange &&
+      omzetReport &&
+      salesReport &&
+      !isExportingExcel
   );
 
-  const handleExportCsv = () => {
-    if (!currentRange || !omzetReport || !salesReport) return;
-    triggerCsvDownload({
-      dari: currentRange.dari,
-      sampai: currentRange.sampai,
-      omzet: omzetReport,
-      sales: salesReport,
-      harian: dailyReport?.harian ?? [],
-      topProducts: sortedTopProducts,
-    });
+  const handleExportExcel = async () => {
+    if (!currentRange || !omzetReport || !salesReport || isExportingExcel) {
+      return;
+    }
+
+    setIsExportingExcel(true);
+    try {
+      const excelModule = (await import('exceljs')) as ExcelJsModule & {
+        default?: ExcelJsModule;
+      };
+      const ExcelJS = excelModule.default ?? excelModule;
+
+      const buffer = await buildDashboardExcelBuffer(ExcelJS, {
+        dari: currentRange.dari,
+        sampai: currentRange.sampai,
+        omzet: omzetReport,
+        sales: salesReport,
+        harian: dailyReport?.harian ?? [],
+        topProducts: sortedTopProducts,
+      });
+
+      triggerExcelBlobDownload(buffer, currentRange.dari, currentRange.sampai);
+    } catch (err) {
+      pushToast(
+        'error',
+        getErrorMessage(
+          err,
+          'Gagal mengekspor laporan ke Excel. Silakan coba lagi.'
+        ),
+        'Ekspor Excel gagal'
+      );
+    } finally {
+      setIsExportingExcel(false);
+    }
   };
 
   return (
     <div>
-      {/* Header: Judul, Info Cara Perhitungan, Kontrol CSV/Muat Ulang */}
+      {/* Header: Judul, Info Cara Perhitungan, Kontrol Ekspor Excel/Muat Ulang */}
       <header className="flex flex-col gap-5 mb-5">
         <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-4">
           <div className="min-w-0">
@@ -795,12 +830,19 @@ function AdminDashboardContent() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={handleExportCsv}
-              disabled={!canExportCsv}
+              onClick={handleExportExcel}
+              disabled={!canExportExcel}
+              aria-busy={isExportingExcel}
               className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#E6E8F0] hover:bg-[#F8FAFF] disabled:opacity-50 text-[#171725] text-xs font-bold transition-colors cursor-pointer disabled:cursor-not-allowed shadow-2xs"
             >
-              <Download className="w-3.5 h-3.5 text-[#4737FF]" />
-              <span>Ekspor CSV</span>
+              {isExportingExcel ? (
+                <Loader2 className="w-3.5 h-3.5 text-[#4737FF] animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5 text-[#4737FF]" />
+              )}
+              <span>
+                {isExportingExcel ? 'Menyiapkan Excel...' : 'Ekspor Excel'}
+              </span>
             </button>
 
             <button
@@ -1739,6 +1781,8 @@ function AdminDashboardContent() {
             </section>
           </div>
         )}
+
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

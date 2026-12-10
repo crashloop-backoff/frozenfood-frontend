@@ -3,6 +3,7 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -12,6 +13,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import axios from 'axios';
+import { useQuery } from '@tanstack/react-query';
 import { FieldErrors, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -32,6 +34,7 @@ import {
   MessageCircle,
   Pencil,
   RefreshCw,
+  RotateCcw,
   Scale,
   ShoppingBag,
   Snowflake,
@@ -45,16 +48,28 @@ import {
   formatEstimasiTiba,
   formatRupiah,
   getErrorMessage,
+  isSettledPaymentStatus,
 } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth-store';
 import {
+  buildCartSignature,
   CartItem,
-  isCartItemAvailable,
+  getSelectedCartItems,
   useCartStore,
 } from '@/store/cart-store';
+import {
+  CHECKOUT_DRAFT_TTL_MS,
+  CheckoutRecoveryDraft,
+  clearCheckoutDraft,
+  getActiveCheckoutRecoveryDraft,
+  isTerminalCheckoutOrderStatus,
+  useCheckoutStore,
+  validateCheckoutRecoveryDraft,
+} from '@/store/checkout-store';
 import { useDeliverySlots } from '@/hooks/use-delivery-planning';
 import {
   CreateDeliveryRequest,
+  CustomerResponse,
   DeliveryEstimateResponse,
   DeliveryResponse,
   DeliverySlot,
@@ -346,7 +361,167 @@ function SlotDateGroup({
 
 const emptySubscribe = () => () => {};
 
+const subscribeCartHydration = (callback: () => void) =>
+  useCartStore.persist.onFinishHydration(callback);
+const getCartHydratedSnapshot = () => useCartStore.persist.hasHydrated();
+
+const subscribeAuthHydration = (callback: () => void) =>
+  useAuthStore.persist.onFinishHydration(callback);
+const getAuthHydratedSnapshot = () => useAuthStore.persist.hasHydrated();
+
+type CheckoutOrderVerificationResult =
+  | { outcome: 'purge' }
+  | {
+      outcome: 'recoverable';
+      latestOrder: OrderResponse | null;
+      latestDelivery: DeliveryResponse | null;
+    };
+
+async function verifyCheckoutOrderStatus(
+  pendingOrderId: string,
+  expectedUserId: string,
+  signal?: AbortSignal
+): Promise<CheckoutOrderVerificationResult> {
+  let latestOrder: OrderResponse | null = null;
+
+  try {
+    const orderRes = await api.get<OrderResponse>(
+      `/api/orders/${pendingOrderId}`,
+      { signal }
+    );
+    latestOrder = orderRes.data ?? null;
+  } catch (err) {
+    if (
+      signal?.aborted ||
+      (axios.isAxiosError(err) && err.code === 'ERR_CANCELED')
+    ) {
+      throw err;
+    }
+    if (
+      axios.isAxiosError(err) &&
+      (err.response?.status === 400 ||
+        err.response?.status === 403 ||
+        err.response?.status === 404)
+    ) {
+      return { outcome: 'purge' };
+    }
+    return {
+      outcome: 'recoverable',
+      latestOrder: null,
+      latestDelivery: null,
+    };
+  }
+
+  if (!latestOrder || !latestOrder.idOrder) {
+    return { outcome: 'purge' };
+  }
+
+  if (latestOrder.idUser && latestOrder.idUser !== expectedUserId) {
+    return { outcome: 'purge' };
+  }
+
+  if (isTerminalCheckoutOrderStatus(latestOrder.status)) {
+    return { outcome: 'purge' };
+  }
+
+  let latestDelivery: DeliveryResponse | null = null;
+  try {
+    const deliveryRes = await api.get<DeliveryResponse>(
+      `/api/deliveries/order/${pendingOrderId}`,
+      { signal }
+    );
+    if (deliveryRes.data && deliveryRes.data.idDelivery) {
+      latestDelivery = deliveryRes.data;
+    }
+  } catch (err) {
+    if (
+      signal?.aborted ||
+      (axios.isAxiosError(err) && err.code === 'ERR_CANCELED')
+    ) {
+      throw err;
+    }
+    if (!axios.isAxiosError(err) || err.response?.status !== 404) {
+      return {
+        outcome: 'recoverable',
+        latestOrder,
+        latestDelivery: null,
+      };
+    }
+  }
+
+  if (!latestDelivery) {
+    return {
+      outcome: 'recoverable',
+      latestOrder,
+      latestDelivery: null,
+    };
+  }
+
+  const deliveryStatusUpper = (latestDelivery.statusDelivery || '')
+    .trim()
+    .toUpperCase();
+  const isThirdPartyComplete =
+    latestDelivery.pelaksana === 'PIHAK_KETIGA' ||
+    deliveryStatusUpper === 'MENUNGGU_KONFIRMASI_ADMIN';
+  const isDeliveryTerminal =
+    deliveryStatusUpper === 'TERKIRIM' ||
+    isTerminalCheckoutOrderStatus(deliveryStatusUpper);
+
+  if (isThirdPartyComplete || isDeliveryTerminal) {
+    return { outcome: 'purge' };
+  }
+
+  try {
+    const paymentRes = await api.get<PaymentResponse[]>(
+      `/api/payments/order/${pendingOrderId}`,
+      { signal }
+    );
+    const existingPayment = extractFirstPayment(paymentRes.data);
+    if (existingPayment) {
+      return { outcome: 'purge' };
+    }
+  } catch (err) {
+    if (
+      signal?.aborted ||
+      (axios.isAxiosError(err) && err.code === 'ERR_CANCELED')
+    ) {
+      throw err;
+    }
+    if (!axios.isAxiosError(err) || err.response?.status !== 404) {
+      return {
+        outcome: 'recoverable',
+        latestOrder,
+        latestDelivery,
+      };
+    }
+  }
+
+  return {
+    outcome: 'recoverable',
+    latestOrder,
+    latestDelivery,
+  };
+}
+
 export default function CheckoutPage() {
+  const { bfcacheId } = useRouter();
+  const mounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+  const sessionVersion = useCheckoutStore((state) => state.sessionVersion);
+  const userId = useAuthStore((state) => state.user?.idUser ?? 'guest');
+  const effectiveUserId = mounted ? userId : 'ssr';
+
+  return (
+    <CheckoutPageContent
+      key={`${effectiveUserId}:${sessionVersion}:${bfcacheId}`}
+    />
+  );
+}
+
+function CheckoutPageContent() {
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
   const mounted = useSyncExternalStore(
@@ -354,17 +529,30 @@ export default function CheckoutPage() {
     () => true,
     () => false
   );
-  const isAdminAccount = mounted && user?.tipeAkun === 'ADMIN';
+  const cartHydrated = useSyncExternalStore(
+    subscribeCartHydration,
+    getCartHydratedSnapshot,
+    () => false
+  );
+  const authHydrated = useSyncExternalStore(
+    subscribeAuthHydration,
+    getAuthHydratedSnapshot,
+    () => false
+  );
+  const storesReady = mounted && cartHydrated && authHydrated;
+
+  const isAdminAccount = storesReady && user?.tipeAkun === 'ADMIN';
   const items = useCartStore((state) => state.items);
   const removeItems = useCartStore((state) => state.removeItems);
 
-  // Hanya item keranjang yang tercentang (selected === true) & tersedia stoknya yang masuk alur checkout
+  // Single Source of Truth: hanya item keranjang yang tercentang (selected === true) & tersedia stoknya
   const checkedItems = useMemo(
-    () =>
-      mounted
-        ? items.filter((item) => item.selected && isCartItemAvailable(item))
-        : [],
-    [mounted, items]
+    () => (storesReady ? getSelectedCartItems(items) : []),
+    [storesReady, items]
+  );
+  const activeCartSignature = useMemo(
+    () => buildCartSignature(checkedItems),
+    [checkedItems]
   );
 
   const [submittedItemsSnapshot, setSubmittedItemsSnapshot] = useState<
@@ -372,7 +560,7 @@ export default function CheckoutPage() {
   >(null);
   const submittedProductIdsRef = useRef<string[]>([]);
 
-  // Langkah aktif pada alur 4 bagian
+  // Langkah aktif pada alur 4 bagian (selalu mulai segar dari Langkah 1)
   const [activeStep, setActiveStep] = useState<CheckoutStepId>(1);
   const [step2Confirmed, setStep2Confirmed] = useState(false);
   const [step3Confirmed, setStep3Confirmed] = useState(false);
@@ -394,6 +582,13 @@ export default function CheckoutPage() {
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
 
   const [pendingOrder, setPendingOrder] = useState<OrderResponse | null>(null);
+  const [pendingDraftMeta, setPendingDraftMeta] = useState<{
+    cartSignature: string;
+    userId: string;
+    createdAt: number;
+  } | null>(null);
+  const [isCompletingOrder, setIsCompletingOrder] = useState(false);
+  const [isVerifyingRecovery, setIsVerifyingRecovery] = useState(false);
 
   // Pilihan jadwal pengiriman (dikelompokkan per tanggal: Hari ini, Besok, dan tanggal opsional)
   const [slotMode, setSlotMode] = useState<'SECEPATNYA' | 'SLOT'>('SECEPATNYA');
@@ -411,13 +606,18 @@ export default function CheckoutPage() {
     string | null
   >(null);
 
-  // Counter & controller untuk mencegah race condition respons estimasi dan reverse geocoding
+  // Counter & controller untuk mencegah race condition respons estimasi, reverse geocoding, & lifecycle
   const estimateReqIdRef = useRef(0);
   const estimateAbortRef = useRef<AbortController | null>(null);
   const geocodeReqIdRef = useRef(0);
   const geocodeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const geocodeAbortRef = useRef<AbortController | null>(null);
   const userEditedAfterPinRef = useRef(false);
+  const profilePrefilledRef = useRef(false);
+  const completedOrderSessionRef = useRef(false);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingOrderRef = useRef<OrderResponse | null>(null);
+  const verifiedOrderIdRef = useRef<string | null>(null);
 
   const isPihakKetiga =
     estimate?.pelaksana === 'PIHAK_KETIGA' ||
@@ -445,7 +645,26 @@ export default function CheckoutPage() {
       customSlotDate !== tomorrowYmd
   );
 
-  const summaryItems = submittedItemsSnapshot ?? checkedItems;
+  // Prefill opsional nilai awal alamat dari profil pelanggan tanpa mengunci/menyelesaikan langkah 1-3
+  const { data: customerProfile } = useQuery<CustomerResponse | null>({
+    queryKey: ['customer-me', user?.idUser],
+    queryFn: async () => {
+      try {
+        const res = await api.get<CustomerResponse>('/api/customers/me');
+        return res.data;
+      } catch {
+        return null;
+      }
+    },
+    enabled: Boolean(storesReady && user && user.tipeAkun !== 'ADMIN'),
+    staleTime: 60 * 1000,
+    retry: false,
+  });
+
+  const summaryItems =
+    (isCompletingOrder || Boolean(pendingOrder)) && submittedItemsSnapshot
+      ? submittedItemsSnapshot
+      : checkedItems;
 
   // Perhitungan harga hanya untuk item yang tercentang memakai fungsi pricing yang sudah ada
   const { subtotal, originalSubtotal, totalSaved } = useMemo(() => {
@@ -493,6 +712,221 @@ export default function CheckoutPage() {
 
   const alamatTrimmed = (watchedAlamat ?? '').trim();
   const isOutOfRange = isOutOfRangeMessage(estimateError);
+
+  useEffect(() => {
+    pendingOrderRef.current = pendingOrder;
+  }, [pendingOrder]);
+
+  const applyRecoveryDraftToLocalState = useCallback(
+    (draft: CheckoutRecoveryDraft) => {
+      pendingOrderRef.current = draft.pendingOrder;
+      verifiedOrderIdRef.current = draft.pendingOrderId;
+      submittedProductIdsRef.current = draft.snapshotItems.map(
+        (item) => item.product.idProduk
+      );
+      setPendingOrder(draft.pendingOrder);
+      setPendingDraftMeta({
+        cartSignature: draft.cartSignature,
+        userId: draft.userId,
+        createdAt: draft.createdAt,
+      });
+      setSubmittedItemsSnapshot(draft.snapshotItems);
+      setHasSelectedPoint(draft.draftDelivery.hasSelectedPoint);
+      setEstimate(draft.draftDelivery.estimate);
+      setEstimateError(null);
+      setLocationValidationError(null);
+      setSlotValidationError(null);
+      setResolvedLocationRingkas(draft.draftDelivery.resolvedLocationRingkas);
+      setSlotMode(draft.draftDelivery.slotMode);
+      setSelectedSlot(draft.draftDelivery.selectedSlot);
+      setSelectedSlotDate(draft.draftDelivery.selectedSlotDate);
+      if (draft.draftDelivery.slotMode === 'SLOT') {
+        setTodayYmd(getWibYmdOffset(0));
+        setTomorrowYmd(getWibYmdOffset(1));
+      }
+      setValue('alamatTujuan', draft.draftDelivery.alamatTujuan, {
+        shouldDirty: false,
+        shouldValidate: false,
+      });
+      setValue('latitudeTujuan', draft.draftDelivery.latitudeTujuan, {
+        shouldDirty: false,
+        shouldValidate: false,
+      });
+      setValue('longitudeTujuan', draft.draftDelivery.longitudeTujuan, {
+        shouldDirty: false,
+        shouldValidate: false,
+      });
+      setValue('catatan', draft.draftDelivery.catatan, {
+        shouldDirty: false,
+        shouldValidate: false,
+      });
+      setValue('metodePay', draft.draftPayment.metodePay, {
+        shouldDirty: false,
+        shouldValidate: false,
+      });
+      setStep2Confirmed(true);
+      setStep3Confirmed(true);
+      setActiveStep(4);
+      setSubmitError(draft.errorBanner);
+    },
+    [setValue]
+  );
+
+  // Bersihkan timer redirect & pastikan sesi selesai direset ketika <Activity> menyembunyikan halaman
+  useLayoutEffect(() => {
+    return () => {
+      if (redirectTimerRef.current !== null) {
+        clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = null;
+      }
+      if (completedOrderSessionRef.current) {
+        completedOrderSessionRef.current = false;
+        clearCheckoutDraft({ resetSession: true });
+      }
+    };
+  }, []);
+
+  // Selalu reset penanda verifikasi saat halaman disembunyikan <Activity>
+  // agar kunjungan kembali (mis. Browser Back) selalu memverifikasi ulang status order ke server
+  useEffect(() => {
+    return () => {
+      verifiedOrderIdRef.current = null;
+    };
+  }, []);
+
+  // Validasi draft recovery saat mount / tampil kembali (cartSignature, userId, TTL 15 menit, & status order backend)
+  useEffect(() => {
+    if (!storesReady || completedOrderSessionRef.current) return;
+
+    if (isAdminAccount) {
+      clearCheckoutDraft();
+      return;
+    }
+
+    const candidateDraft = getActiveCheckoutRecoveryDraft();
+    if (!candidateDraft) {
+      if (pendingOrderRef.current) {
+        clearCheckoutDraft({ resetSession: true });
+      }
+      return;
+    }
+
+    const validation = validateCheckoutRecoveryDraft(candidateDraft, {
+      userId: user?.idUser,
+      selectedItems: checkedItems,
+    });
+
+    if (!validation.valid) {
+      clearCheckoutDraft({ resetSession: Boolean(pendingOrderRef.current) });
+      return;
+    }
+
+    // Jika order baru saja dibuat di sesi live ini & belum berpindah halaman, hindari verifikasi berulang
+    if (verifiedOrderIdRef.current === validation.draft.pendingOrderId) {
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+
+    void (async () => {
+      await Promise.resolve();
+      if (!active || controller.signal.aborted) return;
+      setIsVerifyingRecovery(true);
+      try {
+        const verification = await verifyCheckoutOrderStatus(
+          validation.draft.pendingOrderId,
+          validation.draft.userId,
+          controller.signal
+        );
+
+        if (!active || controller.signal.aborted) return;
+
+        if (verification.outcome === 'purge') {
+          clearCheckoutDraft({
+            resetSession: Boolean(pendingOrderRef.current),
+          });
+          return;
+        }
+
+        const syncedDraft: CheckoutRecoveryDraft = {
+          ...validation.draft,
+          pendingOrder: verification.latestOrder ?? validation.draft.pendingOrder,
+          draftDelivery: {
+            ...validation.draft.draftDelivery,
+            delivery:
+              verification.latestDelivery ??
+              validation.draft.draftDelivery.delivery,
+          },
+        };
+
+        useCheckoutStore.getState().saveRecoveryDraft(syncedDraft);
+        applyRecoveryDraftToLocalState(syncedDraft);
+      } catch {
+        // Abaikan pembatalan abort
+      } finally {
+        if (active && !controller.signal.aborted) {
+          setIsVerifyingRecovery(false);
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+      verifiedOrderIdRef.current = null;
+      controller.abort();
+    };
+  }, [
+    storesReady,
+    isAdminAccount,
+    user?.idUser,
+    activeCartSignature,
+    checkedItems,
+    applyRecoveryDraftToLocalState,
+  ]);
+
+  // Isi nilai awal alamat dari profil user agar tidak perlu mengetik ulang,
+  // tanpa mengubah status langkah 1-3 menjadi selesai/terkunci
+  useEffect(() => {
+    if (
+      !storesReady ||
+      isVerifyingRecovery ||
+      pendingOrder ||
+      profilePrefilledRef.current
+    ) {
+      return;
+    }
+
+    const profileAlamat = (customerProfile?.alamat ?? '').trim();
+    if (profileAlamat.length < 5 || profileAlamat === '-') return;
+
+    const currentAlamat = (getValues('alamatTujuan') ?? '').trim();
+    if (currentAlamat.length === 0 && !userEditedAfterPinRef.current) {
+      profilePrefilledRef.current = true;
+      setValue('alamatTujuan', profileAlamat, {
+        shouldDirty: false,
+        shouldValidate: false,
+      });
+    }
+  }, [
+    storesReady,
+    isVerifyingRecovery,
+    pendingOrder,
+    customerProfile?.alamat,
+    getValues,
+    setValue,
+  ]);
+
+  const handleEditCart = useCallback(() => {
+    clearCheckoutDraft({ resetSession: true });
+  }, []);
+
+  const handleStartFreshCheckout = useCallback(() => {
+    clearCheckoutDraft({ resetSession: true });
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
 
   const runEstimate = async (lat: number, lng: number) => {
     setEstimateError(null);
@@ -957,21 +1391,78 @@ export default function CheckoutPage() {
     }
 
     let activeOrder = pendingOrder;
+    const currentCheckedItems = checkedItems;
+    const currentSignature = activeCartSignature;
+
+    if (activeOrder) {
+      const now = Date.now();
+      const meta = pendingDraftMeta;
+      const isRetryStillValid =
+        Boolean(meta) &&
+        meta!.userId === user.idUser &&
+        Boolean(currentSignature) &&
+        meta!.cartSignature === currentSignature &&
+        now - meta!.createdAt >= -60_000 &&
+        now - meta!.createdAt <= CHECKOUT_DRAFT_TTL_MS;
+
+      if (!isRetryStillValid) {
+        clearCheckoutDraft({ resetSession: true });
+        return;
+      }
+    }
 
     try {
+      if (activeOrder) {
+        try {
+          const orderCheck = await api.get<OrderResponse>(
+            `/api/orders/${activeOrder.idOrder}`
+          );
+          const latestStatus = orderCheck.data?.status;
+          if (isSettledPaymentStatus(latestStatus)) {
+            const paidProductIds =
+              submittedProductIdsRef.current.length > 0
+                ? submittedProductIdsRef.current
+                : currentCheckedItems.map((i) => i.product.idProduk);
+            completedOrderSessionRef.current = true;
+            setIsCompletingOrder(true);
+            setPendingOrder(null);
+            setPendingDraftMeta(null);
+            setSubmittedItemsSnapshot(currentCheckedItems);
+            clearCheckoutDraft();
+            removeItems(paidProductIds);
+            router.push(`/orders/${activeOrder.idOrder}`);
+            return;
+          }
+          if (isTerminalCheckoutOrderStatus(latestStatus)) {
+            clearCheckoutDraft({ resetSession: true });
+            return;
+          }
+        } catch (checkErr) {
+          if (
+            axios.isAxiosError(checkErr) &&
+            (checkErr.response?.status === 400 ||
+              checkErr.response?.status === 403 ||
+              checkErr.response?.status === 404)
+          ) {
+            clearCheckoutDraft({ resetSession: true });
+            return;
+          }
+        }
+      }
+
       if (!activeOrder) {
-        if (checkedItems.length === 0) {
+        if (currentCheckedItems.length === 0) {
           setSubmitError(
             'Belum ada produk yang dipilih untuk checkout. Silakan pilih produk di halaman keranjang terlebih dahulu.'
           );
           return;
         }
 
-        submittedProductIdsRef.current = checkedItems.map(
+        submittedProductIdsRef.current = currentCheckedItems.map(
           (i) => i.product.idProduk
         );
 
-        const mappedItems = checkedItems.map((i) => ({
+        const mappedItems = currentCheckedItems.map((i) => ({
           idProduk: i.product.idProduk,
           quantity: Number.isNaN(i.qty) || i.qty < 1 ? 1 : i.qty,
         }));
@@ -989,7 +1480,46 @@ export default function CheckoutPage() {
               });
 
         activeOrder = orderRes.data;
+        const createdAt = Date.now();
+        const recoveryDraft: CheckoutRecoveryDraft = {
+          pendingOrderId: activeOrder.idOrder,
+          pendingOrder: activeOrder,
+          snapshotItems: currentCheckedItems,
+          lockedOrder: true,
+          checkoutStep: 4,
+          errorBanner: null,
+          draftDelivery: {
+            alamatTujuan: values.alamatTujuan,
+            latitudeTujuan: Number(values.latitudeTujuan),
+            longitudeTujuan: Number(values.longitudeTujuan),
+            catatan: values.catatan ?? '',
+            hasSelectedPoint,
+            resolvedLocationRingkas,
+            estimate,
+            slotMode,
+            selectedSlot,
+            selectedSlotDate,
+            delivery: null,
+          },
+          draftPayment: {
+            metodePay: values.metodePay,
+            payment: null,
+          },
+          cartSignature: currentSignature,
+          userId: user.idUser,
+          createdAt,
+        };
+
+        verifiedOrderIdRef.current = activeOrder.idOrder;
+        pendingOrderRef.current = activeOrder;
+        useCheckoutStore.getState().saveRecoveryDraft(recoveryDraft);
         setPendingOrder(activeOrder);
+        setPendingDraftMeta({
+          cartSignature: currentSignature,
+          userId: user.idUser,
+          createdAt,
+        });
+        setSubmittedItemsSnapshot(currentCheckedItems);
 
         saveCachedOrderSession(activeOrder.idOrder, user.idUser, {
           order: activeOrder,
@@ -1014,12 +1544,16 @@ export default function CheckoutPage() {
         totalTagihan: subtotalItemsOrder + syncedOngkir,
       };
       activeOrder = syncedOrder;
+      pendingOrderRef.current = syncedOrder;
       setPendingOrder(syncedOrder);
+      useCheckoutStore
+        .getState()
+        .updateRecoveryDelivery(deliveryData, syncedOrder);
 
       const checkedProductIds =
         submittedProductIdsRef.current.length > 0
           ? submittedProductIdsRef.current
-          : checkedItems.map((i) => i.product.idProduk);
+          : currentCheckedItems.map((i) => i.product.idProduk);
 
       const isThirdPartyPending =
         deliveryData.pelaksana === 'PIHAK_KETIGA' ||
@@ -1032,13 +1566,21 @@ export default function CheckoutPage() {
           payment: null,
         });
 
-        setSubmittedItemsSnapshot(checkedItems);
+        completedOrderSessionRef.current = true;
+        pendingOrderRef.current = null;
+        setIsCompletingOrder(true);
+        setPendingOrder(null);
+        setPendingDraftMeta(null);
+        setSubmittedItemsSnapshot(currentCheckedItems);
         setInfoNotice(
           'Menunggu konfirmasi ongkir dari admin. Anda dapat membayar setelah dikonfirmasi'
         );
+        clearCheckoutDraft();
         removeItems(checkedProductIds);
-        setTimeout(() => {
-          router.push(`/orders/${activeOrder!.idOrder}`);
+        const targetOrderId = activeOrder.idOrder;
+        redirectTimerRef.current = setTimeout(() => {
+          redirectTimerRef.current = null;
+          router.push(`/orders/${targetOrderId}`);
         }, 1200);
         return;
       }
@@ -1054,16 +1596,22 @@ export default function CheckoutPage() {
         payment: paymentData,
       });
 
-      setSubmittedItemsSnapshot(checkedItems);
+      completedOrderSessionRef.current = true;
+      pendingOrderRef.current = null;
+      setIsCompletingOrder(true);
+      setPendingOrder(null);
+      setPendingDraftMeta(null);
+      setSubmittedItemsSnapshot(currentCheckedItems);
+      clearCheckoutDraft();
       removeItems(checkedProductIds);
       router.push(`/orders/${activeOrder.idOrder}?pay=1`);
     } catch (error) {
-      setSubmitError(
-        getErrorMessage(
-          error,
-          'Terjadi kendala saat menyelesaikan pengiriman/pembayaran. Tekan tombol "Coba Lagi Lanjutkan Proses" di bawah.'
-        )
+      const errorMessage = getErrorMessage(
+        error,
+        'Terjadi kendala saat menyelesaikan pengiriman/pembayaran. Tekan tombol "Coba Lagi Lanjutkan Proses" di bawah.'
       );
+      setSubmitError(errorMessage);
+      useCheckoutStore.getState().updateRecoveryError(errorMessage);
     }
   };
 
@@ -1180,6 +1728,7 @@ export default function CheckoutPage() {
         <div className="mb-4">
           <Link
             href="/cart"
+            onClick={handleEditCart}
             className="min-h-[44px] inline-flex items-center gap-2 text-sm font-bold text-[#4B5068] hover:text-[#4737FF] transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -1202,7 +1751,7 @@ export default function CheckoutPage() {
           </p>
         </div>
 
-        {!mounted ? (
+        {!storesReady || isVerifyingRecovery ? (
           <div className="ff-card bg-white p-8 max-w-lg mx-auto my-8 space-y-4 animate-pulse">
             <div className="h-12 w-12 rounded-2xl bg-[#E6E8F0] mx-auto" />
             <div className="h-5 w-48 rounded-lg bg-[#E6E8F0] mx-auto" />
@@ -1244,7 +1793,10 @@ export default function CheckoutPage() {
               </Link>
             </div>
           </div>
-        ) : checkedItems.length === 0 && !pendingOrder && !infoNotice ? (
+        ) : checkedItems.length === 0 &&
+          !pendingOrder &&
+          !infoNotice &&
+          !isCompletingOrder ? (
           <div className="ff-card bg-white p-8 text-center max-w-lg mx-auto my-8 space-y-4">
             <ShoppingBag className="w-12 h-12 text-[#ACA5FF] mx-auto" />
             <div className="space-y-1.5">
@@ -1262,6 +1814,7 @@ export default function CheckoutPage() {
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
               <Link
                 href="/cart"
+                onClick={handleEditCart}
                 className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -2305,6 +2858,38 @@ export default function CheckoutPage() {
                               : formatRupiah(pratinjauTotalKeseluruhan)}
                         </span>
                       </div>
+
+                      {pendingOrder && !infoNotice && (
+                        <div className="rounded-2xl bg-orange-50/80 border border-orange-200 p-3.5 text-sm text-[#9A3412] leading-snug">
+                          Pesanan{' '}
+                          <strong>#{pendingOrder.idOrder.slice(0, 8)}</strong>{' '}
+                          sudah tercatat. Tekan tombol di bawah untuk
+                          melanjutkan tanpa memotong stok ulang.
+                        </div>
+                      )}
+
+                      {infoNotice && (
+                        <div
+                          role="status"
+                          className="flex items-start gap-2.5 rounded-2xl border border-[#159A68]/35 bg-[#ECFDF5] p-3.5 text-sm font-semibold text-[#0F5132]"
+                        >
+                          <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5 text-[#159A68]" />
+                          <span>{infoNotice}</span>
+                        </div>
+                      )}
+
+                      {submitError && (
+                        <div
+                          role="alert"
+                          className="flex items-start gap-2.5 rounded-2xl border border-[#E5484D]/35 bg-[#FEF2F2] p-3.5 text-sm text-[#B91C1C]"
+                        >
+                          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-[#E5484D]" />
+                          <span className="font-medium leading-snug">
+                            {submitError}
+                          </span>
+                        </div>
+                      )}
+
                       <button
                         type="submit"
                         disabled={
@@ -2312,16 +2897,42 @@ export default function CheckoutPage() {
                         }
                         className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:bg-[#F1F3F8] disabled:text-[#5F6479] text-white font-semibold py-3 px-5 text-sm shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer disabled:cursor-not-allowed"
                       >
-                        <Truck className="w-4 h-4 shrink-0" />
-                        <span>
-                          {isSubmitting
-                            ? 'Memproses Pesanan...'
-                            : isPihakKetiga
-                              ? 'Buat Pesanan (Tunggu Ongkir Admin)'
-                              : 'Buat Pesanan & Bayar'}
-                        </span>
+                        {pendingOrder ? (
+                          <>
+                            <RefreshCw className="w-4 h-4 shrink-0" />
+                            <span>
+                              {isSubmitting
+                                ? 'Melanjutkan Proses...'
+                                : 'Coba Lagi Lanjutkan Proses'}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Truck className="w-4 h-4 shrink-0" />
+                            <span>
+                              {isSubmitting
+                                ? 'Memproses Pesanan...'
+                                : isPihakKetiga
+                                  ? 'Buat Pesanan (Tunggu Ongkir Admin)'
+                                  : 'Buat Pesanan & Bayar'}
+                            </span>
+                          </>
+                        )}
                       </button>
-                      {missingReason && !infoNotice && (
+
+                      {pendingOrder && !infoNotice && (
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={handleStartFreshCheckout}
+                          className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#E6E8F0] bg-white hover:bg-[#F8FAFF] hover:border-[#4737FF] disabled:opacity-50 text-[#171725] font-bold py-2.5 px-4 text-sm transition-colors cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <RotateCcw className="w-4 h-4 text-[#4737FF] shrink-0" />
+                          <span>Mulai Checkout Baru</span>
+                        </button>
+                      )}
+
+                      {missingReason && !pendingOrder && !infoNotice && (
                         <p className="text-xs font-semibold text-[#C2410C]">
                           {missingReason}
                         </p>
@@ -2347,6 +2958,8 @@ export default function CheckoutPage() {
                 submitError={submitError}
                 isSubmitting={isSubmitting}
                 missingReason={missingReason}
+                onEditCart={handleEditCart}
+                onStartFreshCheckout={handleStartFreshCheckout}
               />
             </div>
           </form>

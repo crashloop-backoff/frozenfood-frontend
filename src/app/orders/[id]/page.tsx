@@ -53,6 +53,7 @@ import {
   UUID_REGEX,
 } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth-store';
+import { clearCheckoutDraft } from '@/store/checkout-store';
 import {
   DeliveryResponse,
   PaymentResponse,
@@ -627,15 +628,18 @@ function OrderStatusContent() {
         }
         const statusUpper = (synced?.status || '').trim().toUpperCase();
         if (isSettledPaymentStatus(statusUpper)) {
+          clearCheckoutDraft({ resetSession: true });
           setPayError(null);
           setPayNotice(
             'Pembayaran berhasil diverifikasi Midtrans! Status pesanan telah diperbarui menjadi Lunas.'
           );
         } else if (statusUpper === 'EXPIRED' || statusUpper === 'KEDALUWARSA') {
+          clearCheckoutDraft({ resetSession: true });
           setPayError(
             'Batas waktu pembayaran telah kedaluwarsa. Pesanan dibatalkan secara otomatis.'
           );
         } else if (isFailedOrExpiredPaymentStatus(statusUpper)) {
+          clearCheckoutDraft({ resetSession: true });
           setPayError(
             'Pembayaran gagal atau dibatalkan oleh gateway pembayaran.'
           );
@@ -729,16 +733,20 @@ function OrderStatusContent() {
 
         window.snap.pay(data.token, {
           onSuccess: async () => {
+            clearCheckoutDraft({ resetSession: true });
             await syncPaymentStatusFromBackend(updatedPaymentRef, 'success');
           },
           onPending: async () => {
+            clearCheckoutDraft({ resetSession: true });
             await syncPaymentStatusFromBackend(updatedPaymentRef, 'pending');
           },
           onError: async () => {
+            clearCheckoutDraft({ resetSession: true });
             await syncPaymentStatusFromBackend(updatedPaymentRef, 'error');
           },
           onClose: () => {
-            // Popup ditutup oleh user
+            // Popup ditutup oleh user — pastikan draft checkout sebelumnya tidak tersisa
+            clearCheckoutDraft({ resetSession: true });
           },
         });
       } catch (err) {

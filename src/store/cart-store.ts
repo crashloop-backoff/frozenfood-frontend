@@ -15,6 +15,57 @@ export function isCartItemAvailable(
   return item.product.isActive !== false && getProductStock(item.product) > 0;
 }
 
+export function getSelectedCartItems(
+  items: ReadonlyArray<CartItem>
+): CartItem[] {
+  return items.filter((item) => item.selected && isCartItemAvailable(item));
+}
+
+export type CartSignatureItemInput =
+  | CartItem
+  | { productId: string; quantity: number };
+
+/**
+ * Membangun fingerprint deterministik dari daftar item keranjang terpilih:
+ * urutkan berdasarkan `productId` lalu gabungkan dalam format `productId:quantity`.
+ */
+export function buildCartSignature(
+  items: ReadonlyArray<CartSignatureItemInput>
+): string {
+  if (!Array.isArray(items) || items.length === 0) return '';
+
+  const qtyByProductId = new Map<string, number>();
+
+  for (const entry of items) {
+    let productId = '';
+    let rawQty = 1;
+
+    if ('product' in entry) {
+      productId = (entry.product?.idProduk ?? '').trim();
+      rawQty = entry.qty;
+    } else {
+      productId = (entry.productId ?? '').trim();
+      rawQty = entry.quantity;
+    }
+
+    if (!productId) continue;
+
+    const safeQty =
+      typeof rawQty === 'number' && !Number.isNaN(rawQty) && rawQty >= 1
+        ? Math.floor(rawQty)
+        : 1;
+
+    qtyByProductId.set(productId, (qtyByProductId.get(productId) ?? 0) + safeQty);
+  }
+
+  if (qtyByProductId.size === 0) return '';
+
+  return Array.from(qtyByProductId.entries())
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([productId, quantity]) => `${productId}:${quantity}`)
+    .join('|');
+}
+
 function normalizeCartItems(rawItems: unknown): CartItem[] {
   if (!Array.isArray(rawItems)) return [];
   return rawItems

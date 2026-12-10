@@ -450,6 +450,7 @@ function autoFitWorksheetColumns(
 
     worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
       if (mergedTitleRowNumbers.has(rowNumber)) return;
+      if (col > row.cellCount) return;
       const cell = row.getCell(col);
       if (cell.isMerged) return;
       const displayLength = getCellDisplayLength(

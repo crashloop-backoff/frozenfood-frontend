@@ -34,6 +34,7 @@ import {
   isCartItemAvailable,
   useCartStore,
 } from '@/store/cart-store';
+import { clearCheckoutDraft } from '@/store/checkout-store';
 import type { TipeAkun } from '@/types/api';
 import ShopSidebar from '@/components/shop/sidebar';
 
@@ -474,6 +475,10 @@ export default function CartPage() {
       ? summary.originalSubtotal
       : summary.finalSubtotal;
 
+  const handleProceedToCheckout = () => {
+    clearCheckoutDraft({ resetSession: true });
+  };
+
   return (
     <div className="lezzat-shell">
       <ShopSidebar />
@@ -696,6 +701,7 @@ export default function CartPage() {
                   <Link
                     href="/checkout"
                     prefetch={false}
+                    onClick={handleProceedToCheckout}
                     className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white font-extrabold py-3 px-5 text-sm shadow-md shadow-[#C2410C]/25 transition-all"
                   >
                     <span>
