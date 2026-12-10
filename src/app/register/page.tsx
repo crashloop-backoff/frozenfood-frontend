@@ -1,32 +1,30 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useForm, useWatch } from 'react-hook-form';
+import { FieldErrors, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
-  Snowflake,
-  ArrowLeft,
-  ArrowRight,
   AlertCircle,
-  Lock,
-  Mail,
-  User,
-  Phone,
-  MapPin,
+  Building2,
+  Check,
   Eye,
   EyeOff,
-  ShieldCheck,
-  Building2,
+  Loader2,
+  Lock,
+  Mail,
+  MapPin,
+  Phone,
   ShoppingBag,
+  User,
 } from 'lucide-react';
 import { api } from '@/lib/axios';
-import { BRAND_NAME, BRAND_TAGLINE } from '@/lib/brand';
 import { getErrorMessage } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth-store';
 import { AuthResponse } from '@/types/api';
+import AuthShell from '@/components/auth/auth-shell';
 import GoogleLoginButton from '@/components/auth/google-login-button';
 
 const registerSchema = z.object({
@@ -43,11 +41,44 @@ const registerSchema = z.object({
 
 type RegisterFormValues = z.infer<typeof registerSchema>;
 
+const REGISTER_FACTS = [
+  { value: '-18°C', label: 'Rantai dingin terjaga' },
+  { value: '≤ 5 km', label: 'Gratis ongkir Yogyakarta' },
+  { value: 'Grosir B2B', label: 'Harga bertingkat & nota PDF' },
+] as const;
+
+const ACCOUNT_OPTIONS = [
+  {
+    value: 'B2C' as const,
+    title: 'Retail (B2C)',
+    description: 'Belanja rumah tangga',
+    Icon: ShoppingBag,
+  },
+  {
+    value: 'B2B' as const,
+    title: 'Mitra Usaha (B2B)',
+    description: 'Resto, kafe & reseller',
+    Icon: Building2,
+  },
+] as const;
+
+const FIELD_ORDER: Array<keyof RegisterFormValues> = [
+  'nama',
+  'email',
+  'noTelp',
+  'password',
+  'alamat',
+];
+
 export default function RegisterPage() {
   const router = useRouter();
   const login = useAuthStore((state) => state.login);
   const [serverError, setServerError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [isShaking, setIsShaking] = useState(false);
+
+  const b2cRadioRef = useRef<HTMLButtonElement>(null);
+  const b2bRadioRef = useRef<HTMLButtonElement>(null);
 
   const {
     control,
@@ -56,9 +87,11 @@ export default function RegisterPage() {
     setValue,
     setError,
     clearErrors,
+    setFocus,
     formState: { errors, isSubmitting },
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
+    shouldFocusError: false,
     defaultValues: {
       nama: '',
       email: '',
@@ -71,6 +104,43 @@ export default function RegisterPage() {
 
   const selectedTipeAkun = useWatch({ control, name: 'tipeAkun' });
   const noTelpRegister = register('noTelp');
+
+  const triggerShake = () => {
+    setIsShaking(false);
+    window.requestAnimationFrame(() => {
+      setIsShaking(true);
+    });
+  };
+
+  const handleSelectAccountType = (
+    nextType: 'B2C' | 'B2B',
+    shouldFocus = false
+  ) => {
+    setValue('tipeAkun', nextType, { shouldDirty: true });
+    if (shouldFocus) {
+      if (nextType === 'B2C') {
+        b2cRadioRef.current?.focus();
+      } else {
+        b2bRadioRef.current?.focus();
+      }
+    }
+  };
+
+  const handleAccountRadioKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    current: 'B2C' | 'B2B'
+  ) => {
+    if (
+      e.key === 'ArrowRight' ||
+      e.key === 'ArrowDown' ||
+      e.key === 'ArrowLeft' ||
+      e.key === 'ArrowUp'
+    ) {
+      e.preventDefault();
+      const next = current === 'B2C' ? 'B2B' : 'B2C';
+      handleSelectAccountType(next, true);
+    }
+  };
 
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let value = e.target.value.replace(/\D/g, '');
@@ -114,6 +184,16 @@ export default function RegisterPage() {
     }
   };
 
+  const onInvalid = (fieldErrors: FieldErrors<RegisterFormValues>) => {
+    triggerShake();
+    for (const fieldName of FIELD_ORDER) {
+      if (fieldErrors[fieldName]) {
+        setFocus(fieldName);
+        break;
+      }
+    }
+  };
+
   const onSubmit = async (values: RegisterFormValues) => {
     setServerError(null);
     try {
@@ -140,358 +220,389 @@ export default function RegisterPage() {
           'Gagal mendaftarkan akun. Pastikan email belum terdaftar.'
         )
       );
+      triggerShake();
     }
   };
 
   return (
-    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-[#F8FAFF]">
-      {/* Panel Kiri: Identitas Merek */}
-      <div className="hidden lg:flex flex-col justify-between ff-hero-gradient text-white p-12 xl:p-16 relative overflow-hidden">
-        <Link href="/" className="inline-flex items-center gap-3 w-fit">
-          <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center backdrop-blur-xs">
-            <Snowflake className="w-5 h-5 text-white" />
-          </div>
+    <AuthShell
+      panelTitle="Buat akun, belanja lebih praktis"
+      panelDescription="Tersedia akun ritel untuk kebutuhan rumah tangga dan akun mitra grosir untuk usaha kuliner."
+      facts={REGISTER_FACTS}
+      formTitle="Daftar"
+      formDescription="Lengkapi data singkat di bawah untuk mulai memesan."
+    >
+      <div className="space-y-4">
+        <form
+          onSubmit={handleSubmit(onSubmit, onInvalid)}
+          onAnimationEnd={() => setIsShaking(false)}
+          className={`space-y-3.5 ${isShaking ? 'ff-auth-shake' : ''}`}
+          noValidate
+        >
+          {/* Pilihan Jenis Akun (Radiogroup dengan navigasi panah keyboard) */}
           <div>
-            <span className="font-heading text-xl font-extrabold tracking-tight block leading-none">
-              {BRAND_NAME}
+            <span
+              id="register-account-type-label"
+              className="block text-[13px] font-semibold text-[var(--ff-text-primary)] mb-1.5"
+            >
+              Jenis akun
             </span>
-            <span className="text-xs text-white/85 font-medium mt-1 block">
-              {BRAND_TAGLINE}
-            </span>
-          </div>
-        </Link>
-
-        <div className="my-auto max-w-lg space-y-5">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/15 border border-white/20 text-xs font-semibold text-white">
-            <ShieldCheck className="w-4 h-4 text-orange-300 shrink-0" />
-            <span>Gabung bersama {BRAND_NAME}</span>
-          </div>
-
-          <h1 className="font-heading text-4xl xl:text-5xl font-extrabold leading-[1.12] tracking-tight">
-            Belanja Ritel &amp; Mitra Grosir Lebih Praktis.
-          </h1>
-
-          <p className="text-sm text-white/90 leading-relaxed max-w-md">
-            Daftarkan akun keluarga atau akun usaha kuliner Anda untuk menikmati
-            stok segar berstandar rantai dingin -18°C setiap hari.
-          </p>
-        </div>
-
-        <div className="pt-8 border-t border-white/15 grid grid-cols-3 gap-6 max-w-md">
-          <div>
-            <p className="font-heading text-2xl font-extrabold text-white">
-              Gratis
-            </p>
-            <p className="text-xs text-white/85 mt-0.5">Ongkir ≤ 5 km</p>
-          </div>
-          <div>
-            <p className="font-heading text-2xl font-extrabold text-white">
-              Segar
-            </p>
-            <p className="text-xs text-white/85 mt-0.5">Stok Terjamin Baru</p>
-          </div>
-          <div>
-            <p className="font-heading text-2xl font-extrabold text-white">
-              Nota PDF
-            </p>
-            <p className="text-xs text-white/85 mt-0.5">Bukti Pesanan Resmi</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Panel Kanan: Form Registrasi */}
-      <div className="flex flex-col justify-center p-5 sm:p-10 lg:p-14 bg-white overflow-y-auto">
-        {/* Header Ringan Khusus Mobile (< 1024px) */}
-        <div className="lg:hidden w-full max-w-md mx-auto mb-6 pb-4 border-b border-[#E6E8F0] flex items-center justify-between gap-3">
-          <Link href="/" className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#4737FF] text-white flex items-center justify-center shrink-0 shadow-xs">
-              <Snowflake className="w-4 h-4" />
+            <div
+              role="radiogroup"
+              aria-labelledby="register-account-type-label"
+              className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+            >
+              {ACCOUNT_OPTIONS.map(({ value, title, description, Icon }) => {
+                const isSelected = selectedTipeAkun === value;
+                return (
+                  <button
+                    key={value}
+                    ref={value === 'B2C' ? b2cRadioRef : b2bRadioRef}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    tabIndex={isSelected ? 0 : -1}
+                    onClick={() => handleSelectAccountType(value)}
+                    onKeyDown={(e) => handleAccountRadioKeyDown(e, value)}
+                    className={`min-h-[56px] p-3 rounded-[12px] border text-left transition-[border-color,background-color] duration-150 cursor-pointer flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] focus-visible:ring-offset-1 ${
+                      isSelected
+                        ? 'border-[var(--ff-primary)] bg-[color-mix(in_srgb,var(--ff-primary)_6%,white)]'
+                        : 'border-[var(--ff-border)] bg-[var(--ff-surface)] hover:border-[var(--ff-primary-border)]'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        isSelected
+                          ? 'text-[var(--ff-primary)]'
+                          : 'text-[var(--ff-text-muted)]'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-semibold text-[var(--ff-text-primary)] leading-tight">
+                        {title}
+                      </p>
+                      <p className="text-xs text-[var(--ff-text-secondary)] leading-snug mt-0.5 truncate">
+                        {description}
+                      </p>
+                    </div>
+                    {isSelected && (
+                      <span
+                        aria-hidden="true"
+                        className="w-5 h-5 rounded-full bg-[var(--ff-primary)] text-white flex items-center justify-center shrink-0"
+                      >
+                        <Check className="w-3 h-3" />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
-            <span className="font-heading text-sm font-bold text-[#171725] truncate">
-              {BRAND_NAME}
-            </span>
-          </Link>
-          <Link
-            href="/"
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E6E8F0] bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-[#4B5068] hover:text-[#171725] transition-colors shrink-0"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Katalog</span>
-          </Link>
-        </div>
 
-        <div className="w-full max-w-md mx-auto space-y-5">
+            {selectedTipeAkun === 'B2B' && (
+              <p className="mt-1.5 text-xs font-medium text-[var(--ff-primary)]">
+                Harga grosir bertingkat dan nota PDF resmi untuk mitra.
+              </p>
+            )}
+          </div>
+
+          {/* Nama Lengkap / Usaha */}
           <div>
-            <p className="ff-eyebrow text-[#4737FF]">Pendaftaran Akun Baru</p>
-            <h2 className="font-heading text-2xl sm:text-3xl font-extrabold text-[#171725] mt-1">
-              Buat Akun {BRAND_NAME}
-            </h2>
-            <p className="text-sm text-[#4B5068] mt-1">
-              Lengkapi data Anda di bawah untuk mulai memesan produk pilihan.
-            </p>
+            <label
+              htmlFor="nama"
+              className="block text-[13px] font-semibold text-[var(--ff-text-primary)] mb-1"
+            >
+              Nama lengkap / usaha{' '}
+              <span className="text-[var(--ff-danger)]" aria-hidden="true">
+                *
+              </span>
+            </label>
+            <div className="relative">
+              <User
+                className="w-4 h-4 text-[var(--ff-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                id="nama"
+                type="text"
+                autoComplete="name"
+                placeholder="Budi Santoso atau Warung Dimsum"
+                aria-invalid={Boolean(errors.nama)}
+                aria-describedby={errors.nama ? 'register-nama-error' : undefined}
+                {...register('nama')}
+                className={`w-full h-12 rounded-[12px] border bg-[var(--ff-surface)] pl-10 pr-4 text-base sm:text-sm text-[var(--ff-text-primary)] placeholder:text-[var(--ff-text-muted)] focus:outline-none focus:ring-2 transition-[border-color,box-shadow] duration-150 ${
+                  errors.nama
+                    ? 'border-[var(--ff-danger)] focus:border-[var(--ff-danger)] focus:ring-[var(--ff-danger)]/20'
+                    : 'border-[var(--ff-border)] focus:border-[var(--ff-primary)] focus:ring-[var(--ff-primary)]/25'
+                }`}
+              />
+            </div>
+            {errors.nama && (
+              <p
+                id="register-nama-error"
+                className="mt-1 text-xs font-medium text-[var(--ff-danger-text)]"
+              >
+                {errors.nama.message}
+              </p>
+            )}
+          </div>
+
+          {/* Email & WhatsApp (2 kolom di desktop) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="email"
+                className="block text-[13px] font-semibold text-[var(--ff-text-primary)] mb-1"
+              >
+                Email{' '}
+                <span className="text-[var(--ff-danger)]" aria-hidden="true">
+                  *
+                </span>
+              </label>
+              <div className="relative">
+                <Mail
+                  className="w-4 h-4 text-[var(--ff-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  id="email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="nama@email.com"
+                  aria-invalid={Boolean(errors.email)}
+                  aria-describedby={
+                    errors.email ? 'register-email-error' : undefined
+                  }
+                  {...register('email')}
+                  className={`w-full h-12 rounded-[12px] border bg-[var(--ff-surface)] pl-10 pr-3.5 text-base sm:text-sm text-[var(--ff-text-primary)] placeholder:text-[var(--ff-text-muted)] focus:outline-none focus:ring-2 transition-[border-color,box-shadow] duration-150 ${
+                    errors.email
+                      ? 'border-[var(--ff-danger)] focus:border-[var(--ff-danger)] focus:ring-[var(--ff-danger)]/20'
+                      : 'border-[var(--ff-border)] focus:border-[var(--ff-primary)] focus:ring-[var(--ff-primary)]/25'
+                  }`}
+                />
+              </div>
+              {errors.email && (
+                <p
+                  id="register-email-error"
+                  className="mt-1 text-xs font-medium text-[var(--ff-danger-text)]"
+                >
+                  {errors.email.message}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label
+                htmlFor="noTelp"
+                className="block text-[13px] font-semibold text-[var(--ff-text-primary)] mb-1"
+              >
+                WhatsApp{' '}
+                <span className="text-[var(--ff-danger)]" aria-hidden="true">
+                  *
+                </span>
+              </label>
+              <div className="relative">
+                <Phone
+                  className="w-4 h-4 text-[var(--ff-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  id="noTelp"
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel"
+                  maxLength={13}
+                  placeholder="081234567890"
+                  aria-invalid={Boolean(errors.noTelp)}
+                  aria-describedby={
+                    errors.noTelp ? 'register-phone-error' : undefined
+                  }
+                  {...noTelpRegister}
+                  onChange={handlePhoneChange}
+                  onBlur={handlePhoneBlur}
+                  className={`w-full h-12 rounded-[12px] border bg-[var(--ff-surface)] pl-10 pr-3.5 text-base sm:text-sm text-[var(--ff-text-primary)] placeholder:text-[var(--ff-text-muted)] tabular-nums focus:outline-none focus:ring-2 transition-[border-color,box-shadow] duration-150 ${
+                    errors.noTelp
+                      ? 'border-[var(--ff-danger)] focus:border-[var(--ff-danger)] focus:ring-[var(--ff-danger)]/20'
+                      : 'border-[var(--ff-border)] focus:border-[var(--ff-primary)] focus:ring-[var(--ff-primary)]/25'
+                  }`}
+                />
+              </div>
+              {errors.noTelp && (
+                <p
+                  id="register-phone-error"
+                  className="mt-1 text-xs font-medium text-[var(--ff-danger-text)]"
+                >
+                  {errors.noTelp.message}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Kata Sandi */}
+          <div>
+            <label
+              htmlFor="password"
+              className="block text-[13px] font-semibold text-[var(--ff-text-primary)] mb-1"
+            >
+              Kata sandi{' '}
+              <span className="text-[var(--ff-danger)]" aria-hidden="true">
+                *
+              </span>
+            </label>
+            <div className="relative">
+              <Lock
+                className="w-4 h-4 text-[var(--ff-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                id="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                placeholder="Buat kata sandi"
+                aria-invalid={Boolean(errors.password)}
+                aria-describedby={
+                  errors.password
+                    ? 'register-password-error register-password-hint'
+                    : 'register-password-hint'
+                }
+                {...register('password')}
+                className={`w-full h-12 rounded-[12px] border bg-[var(--ff-surface)] pl-10 pr-12 text-base sm:text-sm text-[var(--ff-text-primary)] placeholder:text-[var(--ff-text-muted)] focus:outline-none focus:ring-2 transition-[border-color,box-shadow] duration-150 ${
+                  errors.password
+                    ? 'border-[var(--ff-danger)] focus:border-[var(--ff-danger)] focus:ring-[var(--ff-danger)]/20'
+                    : 'border-[var(--ff-border)] focus:border-[var(--ff-primary)] focus:ring-[var(--ff-primary)]/25'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={
+                  showPassword
+                    ? 'Sembunyikan kata sandi'
+                    : 'Tampilkan kata sandi'
+                }
+                aria-pressed={showPassword}
+                className="absolute right-0.5 top-1/2 -translate-y-1/2 w-11 h-11 rounded-[10px] flex items-center justify-center text-[var(--ff-text-muted)] hover:text-[var(--ff-text-primary)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)]"
+              >
+                {showPassword ? (
+                  <EyeOff className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Eye className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+            {errors.password ? (
+              <p
+                id="register-password-error"
+                className="mt-1 text-xs font-medium text-[var(--ff-danger-text)]"
+              >
+                {errors.password.message}
+              </p>
+            ) : (
+              <p
+                id="register-password-hint"
+                className="mt-1 text-xs text-[var(--ff-text-muted)]"
+              >
+                Minimal 6 karakter
+              </p>
+            )}
+          </div>
+
+          {/* Alamat Lengkap (textarea 3 baris) */}
+          <div>
+            <label
+              htmlFor="alamat"
+              className="block text-[13px] font-semibold text-[var(--ff-text-primary)] mb-1"
+            >
+              Alamat lengkap{' '}
+              <span className="text-[var(--ff-danger)]" aria-hidden="true">
+                *
+              </span>
+            </label>
+            <div className="relative">
+              <MapPin
+                className="w-4 h-4 text-[var(--ff-text-muted)] absolute left-3.5 top-3.5 pointer-events-none"
+                aria-hidden="true"
+              />
+              <textarea
+                id="alamat"
+                rows={3}
+                autoComplete="street-address"
+                placeholder="Jl. Kaliurang Km 5, Sleman, Yogyakarta"
+                aria-invalid={Boolean(errors.alamat)}
+                aria-describedby={
+                  errors.alamat ? 'register-alamat-error' : undefined
+                }
+                {...register('alamat')}
+                className={`w-full rounded-[12px] border bg-[var(--ff-surface)] pl-10 pr-3.5 py-2.5 text-base sm:text-sm text-[var(--ff-text-primary)] placeholder:text-[var(--ff-text-muted)] focus:outline-none focus:ring-2 transition-[border-color,box-shadow] duration-150 resize-y ${
+                  errors.alamat
+                    ? 'border-[var(--ff-danger)] focus:border-[var(--ff-danger)] focus:ring-[var(--ff-danger)]/20'
+                    : 'border-[var(--ff-border)] focus:border-[var(--ff-primary)] focus:ring-[var(--ff-primary)]/25'
+                }`}
+              />
+            </div>
+            {errors.alamat && (
+              <p
+                id="register-alamat-error"
+                className="mt-1 text-xs font-medium text-[var(--ff-danger-text)]"
+              >
+                {errors.alamat.message}
+              </p>
+            )}
           </div>
 
           {serverError && (
             <div
               role="alert"
-              className="flex items-start gap-2.5 rounded-2xl border border-[#E5484D]/30 bg-red-50 p-3.5 text-sm text-[#B91C1C] font-medium"
+              aria-live="assertive"
+              className="flex items-start gap-2.5 rounded-[12px] border border-[var(--ff-danger)]/35 bg-[#FEF2F2] px-3.5 py-3 text-sm text-[var(--ff-danger-text)] font-medium"
             >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <AlertCircle
+                className="w-4 h-4 shrink-0 mt-0.5 text-[var(--ff-danger)]"
+                aria-hidden="true"
+              />
               <span>{serverError}</span>
             </div>
           )}
 
-          <form
-            onSubmit={handleSubmit(onSubmit)}
-            className="space-y-4"
-            noValidate
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="w-full h-12 inline-flex items-center justify-center gap-2 rounded-[12px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] disabled:opacity-65 text-white font-semibold px-5 text-sm active:scale-[0.98] transition-[background-color,transform] duration-150 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] focus-visible:ring-offset-2"
           >
-            {/* Pilihan Tipe Akun B2C / B2B */}
-            <div>
-              <label className="block text-xs font-semibold text-[#171725] mb-1.5">
-                Pilih Jenis Akun
-              </label>
-              <div
-                role="group"
-                aria-label="Pilih jenis akun"
-                className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
-              >
-                <button
-                  type="button"
-                  aria-pressed={selectedTipeAkun === 'B2C'}
-                  onClick={() => setValue('tipeAkun', 'B2C')}
-                  className={`min-h-[56px] p-3 rounded-xl border-2 text-left transition-all cursor-pointer flex items-center gap-2.5 ${
-                    selectedTipeAkun === 'B2C'
-                      ? 'border-[#4737FF] bg-[#E7EFFF]/60'
-                      : 'border-[#E6E8F0] bg-[#F8FAFF] hover:border-[#4737FF]/50'
-                  }`}
-                >
-                  <ShoppingBag
-                    className={`w-4 h-4 shrink-0 ${
-                      selectedTipeAkun === 'B2C'
-                        ? 'text-[#4737FF]'
-                        : 'text-[#5F6479]'
-                    }`}
-                  />
-                  <div>
-                    <p className="text-xs font-extrabold text-[#171725]">
-                      Retail (B2C)
-                    </p>
-                    <p className="text-xs text-[#5F6479]">
-                      Belanja rumah tangga
-                    </p>
-                  </div>
-                </button>
+            {isSubmitting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                <span>Memproses...</span>
+              </>
+            ) : (
+              <span>Daftar</span>
+            )}
+          </button>
+        </form>
 
-                <button
-                  type="button"
-                  aria-pressed={selectedTipeAkun === 'B2B'}
-                  onClick={() => setValue('tipeAkun', 'B2B')}
-                  className={`min-h-[56px] p-3 rounded-xl border-2 text-left transition-all cursor-pointer flex items-center gap-2.5 ${
-                    selectedTipeAkun === 'B2B'
-                      ? 'border-[#4737FF] bg-[#E7EFFF]/60'
-                      : 'border-[#E6E8F0] bg-[#F8FAFF] hover:border-[#4737FF]/50'
-                  }`}
-                >
-                  <Building2
-                    className={`w-4 h-4 shrink-0 ${
-                      selectedTipeAkun === 'B2B'
-                        ? 'text-[#4737FF]'
-                        : 'text-[#5F6479]'
-                    }`}
-                  />
-                  <div>
-                    <p className="text-xs font-extrabold text-[#171725]">
-                      Mitra Usaha (B2B)
-                    </p>
-                    <p className="text-xs text-[#5F6479]">
-                      Resto, kafe &amp; reseller
-                    </p>
-                  </div>
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="nama"
-                className="block text-xs font-semibold text-[#171725] mb-1.5"
-              >
-                Nama Lengkap / Nama Usaha *
-              </label>
-              <div className="relative">
-                <User className="w-4 h-4 text-[#5F6479] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="nama"
-                  type="text"
-                  autoComplete="name"
-                  placeholder="Contoh: Budi Santoso / Warung Dimsum Berkah"
-                  {...register('nama')}
-                  className="w-full min-h-[44px] rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-10 pr-3.5 py-2.5 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus:outline-none"
-                />
-              </div>
-              {errors.nama && (
-                <p className="mt-1 text-xs text-[#B91C1C]">
-                  {errors.nama.message}
-                </p>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label
-                  htmlFor="email"
-                  className="block text-xs font-semibold text-[#171725] mb-1.5"
-                >
-                  Email *
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-[#5F6479] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    id="email"
-                    type="email"
-                    autoComplete="email"
-                    placeholder="nama@email.com"
-                    {...register('email')}
-                    className="w-full min-h-[44px] rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-10 pr-3.5 py-2.5 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus:outline-none"
-                  />
-                </div>
-                {errors.email && (
-                  <p className="mt-1 text-xs text-[#B91C1C]">
-                    {errors.email.message}
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="noTelp"
-                  className="block text-xs font-semibold text-[#171725] mb-1.5"
-                >
-                  No. WhatsApp / Telepon *
-                </label>
-                <div className="relative">
-                  <Phone className="w-4 h-4 text-[#5F6479] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    id="noTelp"
-                    type="tel"
-                    inputMode="numeric"
-                    autoComplete="tel"
-                    maxLength={13}
-                    placeholder="081234567890"
-                    {...noTelpRegister}
-                    onChange={handlePhoneChange}
-                    onBlur={handlePhoneBlur}
-                    className="w-full min-h-[44px] rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-10 pr-3.5 py-2.5 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus:outline-none tabular-nums"
-                  />
-                </div>
-                {errors.noTelp && (
-                  <p className="mt-1 text-xs text-[#B91C1C]">
-                    {errors.noTelp.message}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="password"
-                className="block text-xs font-semibold text-[#171725] mb-1.5"
-              >
-                Kata Sandi *
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-[#5F6479] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  placeholder="Minimal 6 karakter"
-                  {...register('password')}
-                  className="w-full min-h-[44px] rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-10 pr-12 py-2.5 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={
-                    showPassword
-                      ? 'Sembunyikan kata sandi'
-                      : 'Tampilkan kata sandi'
-                  }
-                  aria-pressed={showPassword}
-                  className="absolute right-0.5 top-1/2 -translate-y-1/2 w-11 h-11 rounded-xl flex items-center justify-center text-[#5F6479] hover:text-[#171725] cursor-pointer"
-                >
-                  {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-              {errors.password && (
-                <p className="mt-1 text-xs text-[#B91C1C]">
-                  {errors.password.message}
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label
-                htmlFor="alamat"
-                className="block text-xs font-semibold text-[#171725] mb-1.5"
-              >
-                Alamat Lengkap Pengiriman *
-              </label>
-              <div className="relative">
-                <MapPin className="w-4 h-4 text-[#5F6479] absolute left-3.5 top-3.5 pointer-events-none" />
-                <textarea
-                  id="alamat"
-                  rows={2}
-                  placeholder="Jl. Kaliurang Km 5, Sleman, Yogyakarta..."
-                  {...register('alamat')}
-                  className="w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white pl-10 pr-3.5 py-2.5 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus:outline-none"
-                />
-              </div>
-              {errors.alamat && (
-                <p className="mt-1 text-xs text-[#B91C1C]">
-                  {errors.alamat.message}
-                </p>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-60 text-white font-semibold py-3 px-5 text-sm shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer"
-            >
-              <span>
-                {isSubmitting ? 'Mendaftarkan Akun...' : 'Daftar Sekarang'}
-              </span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </form>
-
-          <div className="relative flex py-1 items-center">
-            <div className="grow border-t border-[#E6E8F0]" />
-            <span className="shrink mx-3 text-xs font-semibold text-[#5F6479]">
-              Atau daftar dengan Google
-            </span>
-            <div className="grow border-t border-[#E6E8F0]" />
-          </div>
-
-          <GoogleLoginButton onErrorMessage={(msg) => setServerError(msg)} />
-
-          <p className="text-center text-sm text-[#4B5068] pt-1">
-            Sudah punya akun?{' '}
-            <Link
-              href="/login"
-              className="font-bold text-[#4737FF] hover:underline"
-            >
-              Masuk di sini
-            </Link>
-          </p>
+        <div className="flex items-center gap-3" aria-hidden="true">
+          <div className="h-px flex-1 bg-[var(--ff-border)]" />
+          <span className="text-xs font-medium text-[var(--ff-text-muted)]">
+            atau
+          </span>
+          <div className="h-px flex-1 bg-[var(--ff-border)]" />
         </div>
+
+        <GoogleLoginButton
+          mode="register"
+          onErrorMessage={(msg) => setServerError(msg)}
+        />
+
+        <p className="text-center text-sm text-[var(--ff-text-secondary)] pt-0.5">
+          Sudah punya akun?{' '}
+          <Link
+            href="/login"
+            className="font-semibold text-[var(--ff-primary)] hover:text-[var(--ff-primary-hover)] hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)]"
+          >
+            Masuk
+          </Link>
+        </p>
       </div>
-    </div>
+    </AuthShell>
   );
 }

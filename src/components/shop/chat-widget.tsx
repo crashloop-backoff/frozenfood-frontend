@@ -16,9 +16,6 @@ import {
   X,
   Send,
   Snowflake,
-  Sparkles,
-  Tag,
-  ExternalLink,
   Check,
   CheckCheck,
   Store,
@@ -34,8 +31,14 @@ import {
 import { api } from '@/lib/axios';
 import { OrderResponse } from '@/types/api';
 import { useAuthStore } from '@/store/auth-store';
-import { formatRupiah } from '@/lib/utils';
+import {
+  formatRupiah,
+  formatTanggal,
+  formatWaktu,
+  getWibHourFromMs,
+} from '@/lib/format';
 import { resolveProductImageUrl } from '@/components/shop/product-card';
+import { StatusPill } from '@/components/shop/status-pill';
 import {
   useChatStore,
   useCustomerChatFeed,
@@ -49,28 +52,10 @@ import {
 export { STORE_OPERATING_HOURS };
 
 function checkStoreOnline(): boolean {
-  if (typeof window === 'undefined') return true;
-  const now = new Date();
-  try {
-    const formatter = new Intl.DateTimeFormat('en-US', {
-      timeZone: STORE_OPERATING_HOURS.timezone,
-      hour: 'numeric',
-      hour12: false,
-    });
-    const hourWib = Number(formatter.format(now));
-    if (!Number.isNaN(hourWib)) {
-      return (
-        hourWib >= STORE_OPERATING_HOURS.openHour &&
-        hourWib < STORE_OPERATING_HOURS.closeHour
-      );
-    }
-  } catch {
-    // Fallback ke jam lokal perangkat
-  }
-  const localHour = now.getHours();
+  const hourWib = getWibHourFromMs(Date.now());
   return (
-    localHour >= STORE_OPERATING_HOURS.openHour &&
-    localHour < STORE_OPERATING_HOURS.closeHour
+    hourWib >= STORE_OPERATING_HOURS.openHour &&
+    hourWib < STORE_OPERATING_HOURS.closeHour
   );
 }
 
@@ -140,40 +125,7 @@ function writeSavedChatPosition(pos: FloatingPosition | null): void {
   }
 }
 
-function getOrderStatusLabel(status: string): string {
-  const s = (status || '').toUpperCase();
-  if (s === 'PENDING' || s === 'MENUNGGU_PEMBAYARAN') return 'Menunggu Bayar';
-  if (s === 'LUNAS' || s === 'DIBAYAR') return 'Lunas';
-  if (s === 'DIPROSES') return 'Diproses';
-  if (s === 'DIKIRIM') return 'Dikirim';
-  if (s === 'SELESAI') return 'Selesai';
-  if (s === 'DIBATALKAN') return 'Dibatalkan';
-  if (s === 'GAGAL') return 'Gagal';
-  if (s === 'EXPIRED') return 'Kedaluwarsa';
-  return status
-    .toLowerCase()
-    .replace(/_/g, ' ')
-    .replace(/^\w/, (c) => c.toUpperCase());
-}
-
-function getOrderStatusBadgeStyle(status: string): string {
-  const s = (status || '').toUpperCase();
-  if (s === 'LUNAS' || s === 'DIBAYAR' || s === 'SELESAI') {
-    return 'bg-[#ECFDF5] text-[#0F5132] border-emerald-200';
-  }
-  if (s === 'DIPROSES' || s === 'DIKIRIM') {
-    return 'bg-[#4737FF]/10 text-[#4737FF] border-[#4737FF]/25';
-  }
-  if (s === 'DIBATALKAN' || s === 'GAGAL' || s === 'EXPIRED') {
-    return 'bg-[#FEF2F2] text-[#B91C1C] border-red-200';
-  }
-  return 'bg-[#FFFBEB] text-[#92400E] border-amber-200';
-}
-
 const emptySubscribe = () => () => {};
-void Sparkles;
-void Tag;
-void ExternalLink;
 
 const BASE_QUICK_REPLIES = [
   'Stok masih tersedia?',
@@ -212,8 +164,9 @@ export default function ChatWidget({
     pathname === '/chat' || pathname.startsWith('/chat/');
   const isOnCheckoutRoute = Boolean(pathname?.startsWith('/checkout'));
   const isOnProductDetailRoute = Boolean(pathname?.startsWith('/products/'));
+  const isOnCartRoute = pathname === '/cart' || Boolean(pathname?.startsWith('/cart/'));
 
-  const [isOnline, setIsOnline] = useState<boolean>(() => checkStoreOnline());
+  const [isOnline, setIsOnline] = useState<boolean | null>(null);
   const [retryingMessageId, setRetryingMessageId] = useState<string | null>(
     null
   );
@@ -224,13 +177,9 @@ export default function ChatWidget({
     null
   );
 
-  // State khusus fitur Draggable (hanya aktif di mode floating pada desktop >= 1024px)
-  const [isDesktopLg, setIsDesktopLg] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1024 : false
-  );
-  const [floatingPos, setFloatingPos] = useState<FloatingPosition | null>(() =>
-    readSavedChatPosition()
-  );
+  // State khusus fitur Draggable (diisi setelah mount agar SSR dan hidrasi klien identik)
+  const [isDesktopLg, setIsDesktopLg] = useState<boolean>(false);
+  const [floatingPos, setFloatingPos] = useState<FloatingPosition | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
   const panelRef = useRef<HTMLDivElement>(null);
@@ -280,12 +229,21 @@ export default function ChatWidget({
     };
   }, [embeddedExpanded]);
 
-  // Perbarui status jam operasional secara berkala
+  // Sinkronkan status jam operasional, ukuran viewport, dan posisi tersimpan hanya di klien setelah mount
   useEffect(() => {
+    const syncClientState = () => {
+      setIsOnline(checkStoreOnline());
+      setIsDesktopLg(window.innerWidth >= 1024);
+      setFloatingPos(readSavedChatPosition());
+    };
+    const raf = window.requestAnimationFrame(syncClientState);
     const statusTimer = setInterval(() => {
       setIsOnline(checkStoreOnline());
     }, 60_000);
-    return () => clearInterval(statusTimer);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      clearInterval(statusTimer);
+    };
   }, []);
 
   // Hitung ulang batas viewport (clamp) saat window di-resize
@@ -750,11 +708,12 @@ export default function ChatWidget({
 
   return (
     <>
-      {/* MODE 1: "minimized" — Launcher Pill di Pojok Kanan Bawah (disembunyikan khusus di /checkout agar tidak menutupi tombol bayar) */}
+      {/* MODE 1: "minimized" — Launcher Ringkas di Pojok Kanan Bawah (ikon saja < 1024px, ikon + label >= 1024px) */}
       {!embeddedExpanded && mode === 'minimized' && !isOnCheckoutRoute && (
         <button
           type="button"
           data-product-detail={isOnProductDetailRoute ? 'true' : undefined}
+          data-cart={isOnCartRoute ? 'true' : undefined}
           onClick={() => {
             openChat();
             setMode('floating');
@@ -762,28 +721,23 @@ export default function ChatWidget({
           aria-label={
             unreadFromAdmin > 0
               ? `Chat Admin (${unreadFromAdmin} pesan belum dibaca)`
-              : 'Chat Admin — Tanya stok & ongkir'
+              : 'Chat Admin'
           }
-          className="ff-chat-launcher fixed bottom-5 right-5 z-50 inline-flex items-center justify-center sm:justify-start gap-2.5 w-13 h-13 sm:w-auto sm:h-auto p-0 sm:px-4 sm:py-2.5 rounded-full bg-[#4737FF] hover:bg-[#3529BF] text-white shadow-xl shadow-[#4737FF]/30 border border-white/15 transition-all duration-150 motion-reduce:transition-none cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+          className="ff-chat-launcher fixed bottom-5 right-5 z-50 inline-flex items-center justify-center gap-2 w-12 h-12 lg:w-auto lg:h-11 p-0 lg:px-4 rounded-full bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white shadow-sm active:scale-[0.98] transition-[background-color,transform] duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] focus-visible:ring-offset-2"
         >
-          <span className="relative flex items-center justify-center w-9 h-9 sm:w-8 sm:h-8 rounded-full bg-white/15 shrink-0">
+          <span className="relative flex items-center justify-center shrink-0">
             <MessageCircle className="w-5 h-5 text-white" />
             {unreadFromAdmin > 0 && (
               <span
                 aria-label={`${unreadFromAdmin} pesan belum dibaca`}
-                className="absolute -top-1.5 -right-1.5 min-w-[20px] h-[20px] px-1 rounded-full bg-[#C2410C] text-white text-xs font-bold flex items-center justify-center leading-none ring-2 ring-[#4737FF] tabular-nums"
+                className="absolute -top-2 -right-2 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--ff-accent)] text-white text-[11px] font-bold flex items-center justify-center leading-none ring-2 ring-[var(--ff-primary)] tabular-nums"
               >
                 {unreadFromAdmin > 99 ? '99+' : unreadFromAdmin}
               </span>
             )}
           </span>
-          <span className="hidden sm:block text-left pr-0.5">
-            <span className="block font-heading text-xs font-extrabold leading-tight text-white">
-              Chat Admin
-            </span>
-            <span className="block text-xs text-white/90 leading-tight mt-0.5">
-              Tanya stok &amp; ongkir
-            </span>
+          <span className="hidden lg:inline font-heading text-sm font-semibold leading-none text-white">
+            Chat Admin
           </span>
         </button>
       )}
@@ -813,11 +767,11 @@ export default function ChatWidget({
               style={floatingDragStyle}
               className={
                 isExpanded
-                  ? 'w-full lg:max-w-[720px] flex-1 min-w-0 h-full min-h-0 bg-white sm:rounded-2xl sm:border sm:border-[#E6E8F0] shadow-xs flex flex-col overflow-hidden transition-all duration-150 ease-out motion-reduce:transition-none'
-                  : `ff-chat-panel fixed inset-0 sm:inset-auto sm:bottom-5 sm:right-5 z-50 w-full h-dvh sm:w-[400px] sm:max-w-[calc(100vw-2rem)] sm:h-[min(600px,calc(100dvh-2.5rem))] min-h-0 rounded-none sm:rounded-2xl bg-white sm:border sm:border-[#E6E8F0] shadow-2xl flex flex-col overflow-hidden ${
+                  ? 'w-full lg:max-w-[720px] flex-1 min-w-0 h-full min-h-0 bg-white sm:rounded-[12px] sm:border sm:border-[var(--ff-border)] shadow-sm flex flex-col overflow-hidden'
+                  : `ff-chat-panel fixed inset-0 sm:inset-auto sm:bottom-5 sm:right-5 z-50 w-full h-dvh sm:w-[400px] sm:max-w-[calc(100vw-2rem)] sm:h-[min(600px,calc(100dvh-2.5rem))] min-h-0 rounded-none sm:rounded-[12px] bg-white sm:border sm:border-[var(--ff-border)] shadow-sm flex flex-col overflow-hidden ${
                       isDragging
                         ? 'transition-none'
-                        : 'transition-[width,height,transform,opacity] duration-150 ease-out motion-reduce:transition-none'
+                        : 'transition-[transform,opacity] duration-150 ease-out motion-reduce:transition-none'
                     }`
               }
             >
@@ -833,7 +787,7 @@ export default function ChatWidget({
                     ? 'Geser untuk memindahkan panel • Klik 2x untuk reset posisi'
                     : undefined
                 }
-                className={`ff-hero-gradient text-white px-4 py-3 flex items-center justify-between gap-3 shrink-0 ${
+                className={`bg-[var(--ff-primary)] text-white px-4 py-3 flex items-center justify-between gap-3 shrink-0 ${
                   isFloating
                     ? isDragging
                       ? 'lg:cursor-grabbing select-none'
@@ -842,26 +796,30 @@ export default function ChatWidget({
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
-                    <Store className="w-4 h-4 text-amber-300" />
+                  <div className="w-9 h-9 rounded-[10px] bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+                    <Store className="w-4 h-4 text-white" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className="font-heading text-sm font-extrabold leading-tight truncate">
+                    <h3 className="font-heading text-sm font-bold leading-tight truncate">
                       Admin Lezzat Frozen Food
                     </h3>
                     <div className="flex items-center gap-1.5 mt-0.5">
                       <span
                         aria-hidden="true"
                         className={`w-2 h-2 rounded-full shrink-0 ${
-                          isOnline
-                            ? 'bg-emerald-400 motion-safe:animate-pulse'
-                            : 'bg-amber-300'
+                          isOnline === null
+                            ? 'bg-white/60'
+                            : isOnline
+                              ? 'bg-emerald-300'
+                              : 'bg-amber-300'
                         }`}
                       />
-                      <p className="text-xs text-white/95 font-medium leading-tight truncate">
-                        {isOnline
-                          ? 'Online'
-                          : 'Offline - dibalas saat jam buka'}
+                      <p className="text-xs text-white/90 font-medium leading-tight truncate">
+                        {isOnline === null
+                          ? STORE_OPERATING_HOURS.label
+                          : isOnline
+                            ? 'Online'
+                            : 'Offline - dibalas saat jam buka'}
                       </p>
                     </div>
                   </div>
@@ -1026,12 +984,7 @@ export default function ChatWidget({
                     {/* Daftar Riwayat Pesan */}
                     {messages.map((msg) => {
                       const isCustomer = msg.senderRole === 'CUSTOMER';
-                      const timeStr = new Date(
-                        msg.createdAt
-                      ).toLocaleTimeString('id-ID', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      });
+                      const timeStr = formatWaktu(msg.createdAt);
 
                       return (
                         <div
@@ -1208,9 +1161,9 @@ export default function ChatWidget({
 
                   {/* Kartu Konteks Produk sebelum dikirim (foto 40px, nama, harga, tombol X) */}
                   {pendingProduct && (
-                    <div className="px-3.5 py-2 bg-[#FFF7ED] border-t border-[#FED7AA] flex items-center justify-between gap-2.5 shrink-0">
+                    <div className="px-3.5 py-2.5 bg-[var(--ff-pill-indigo)] border-t border-[var(--ff-primary-border)] flex items-center justify-between gap-2.5 shrink-0">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-10 h-10 rounded-lg bg-white border border-amber-200 overflow-hidden shrink-0 flex items-center justify-center">
+                        <div className="w-10 h-10 rounded-[10px] bg-white border border-[var(--ff-border)] overflow-hidden shrink-0 flex items-center justify-center">
                           {resolveProductImageUrl(pendingProduct.gambar) ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
@@ -1221,14 +1174,14 @@ export default function ChatWidget({
                               className="w-full h-full object-cover"
                             />
                           ) : (
-                            <Snowflake className="w-4 h-4 text-[#4737FF]" />
+                            <Snowflake className="w-4 h-4 text-[var(--ff-primary)]" />
                           )}
                         </div>
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-[#171725] truncate">
+                          <p className="text-xs font-semibold text-[var(--ff-text-primary)] truncate">
                             {pendingProduct.namaProduk}
                           </p>
-                          <p className="text-xs font-extrabold text-[#C2410C] mt-0.5 tabular-nums">
+                          <p className="text-xs font-bold text-[var(--ff-primary)] mt-0.5 tabular-nums">
                             {formatRupiah(pendingProduct.harga)}
                           </p>
                         </div>
@@ -1238,22 +1191,22 @@ export default function ChatWidget({
                         type="button"
                         onClick={clearPendingProduct}
                         aria-label={`Hapus konteks produk ${pendingProduct.namaProduk}`}
-                        className="w-10 h-10 sm:w-8 sm:h-8 rounded-full bg-white hover:bg-amber-100 text-[#4B5068] hover:text-[#171725] border border-amber-200 flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+                        className="w-10 h-10 sm:w-8 sm:h-8 rounded-full bg-white hover:bg-[var(--ff-surface-muted)] text-[var(--ff-text-secondary)] hover:text-[var(--ff-text-primary)] border border-[var(--ff-border)] flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)]"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
                   )}
 
-                  {/* Quick Replies (Chips): satu baris horizontal, >=13px, hilang setelah kirim/pilih chip */}
+                  {/* Quick Replies (Chips): gaya chip filter beranda */}
                   {showQuickReplies && (
-                    <div className="px-3.5 py-2 bg-white border-t border-[#E6E8F0] flex items-center gap-2 overflow-x-auto flex-nowrap [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden shrink-0">
+                    <div className="px-3.5 py-2 bg-white border-t border-[var(--ff-border)] flex items-center gap-2 overflow-x-auto flex-nowrap [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden shrink-0">
                       {quickReplies.map((q) => (
                         <button
                           key={q}
                           type="button"
                           onClick={() => handleSend(q)}
-                          className="min-h-[36px] px-3 py-1.5 rounded-full bg-slate-100 hover:bg-[#4737FF]/10 text-[#171725] hover:text-[#4737FF] border border-[#E6E8F0] hover:border-[#4737FF]/30 text-[13px] font-semibold leading-tight whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+                          className="min-h-[36px] px-3 py-1.5 rounded-full bg-[var(--ff-surface-muted)] hover:bg-[var(--ff-pill-indigo)] text-[var(--ff-text-secondary)] hover:text-[var(--ff-primary)] text-[13px] font-semibold leading-tight whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)]"
                         >
                           {q}
                         </button>
@@ -1269,7 +1222,7 @@ export default function ChatWidget({
                         handleSend();
                       }
                     }}
-                    className="p-3 bg-white border-t border-[#E6E8F0] flex items-end gap-2 shrink-0 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:pb-3"
+                    className="p-3 bg-white border-t border-[var(--ff-border)] flex items-end gap-2 shrink-0 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:pb-3"
                   >
                     <textarea
                       ref={inputRef}
@@ -1287,13 +1240,13 @@ export default function ChatWidget({
                           ? `Tanyakan tentang ${pendingProduct.namaProduk}`
                           : 'Tulis pesan untuk admin'
                       }
-                      className="flex-1 min-h-[44px] sm:min-h-[40px] max-h-24 resize-none rounded-xl border border-[#E6E8F0] bg-slate-50 focus:bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#4737FF] leading-snug"
+                      className="flex-1 min-h-[44px] sm:min-h-[40px] max-h-24 resize-none rounded-[10px] border border-[var(--ff-border)] bg-white px-3.5 py-2.5 text-base sm:text-sm text-[var(--ff-text-primary)] placeholder:text-[var(--ff-text-muted)] focus:border-[var(--ff-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--ff-primary)]/20 leading-snug"
                     />
                     <button
                       type="submit"
                       disabled={isSending || !inputText.trim()}
                       aria-label="Kirim pesan"
-                      className="w-11 h-11 sm:w-10 sm:h-10 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] disabled:bg-slate-200 disabled:text-[#5F6479] disabled:cursor-not-allowed text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+                      className="w-11 h-11 sm:w-10 sm:h-10 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] disabled:bg-[var(--ff-surface-muted)] disabled:text-[var(--ff-text-muted)] disabled:cursor-not-allowed text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] focus-visible:ring-offset-2"
                     >
                       <Send className="w-4 h-4" />
                     </button>
@@ -1310,17 +1263,17 @@ export default function ChatWidget({
               >
                 {/* 1. Produk terakhir ditanyakan (maksimal 3 produk unik, terbaru di atas) */}
                 {recentInquiredProducts.length > 0 && (
-                  <div className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-4 space-y-3 shrink-0">
+                  <div className="bg-white rounded-[12px] border border-[var(--ff-border)] p-4 space-y-3 shrink-0">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold uppercase tracking-wider text-[#C2410C]">
-                        Produk Terakhir Ditanyakan
-                      </span>
+                      <h4 className="font-heading text-sm font-semibold text-[var(--ff-text-primary)]">
+                        Produk terakhir ditanyakan
+                      </h4>
                       {pendingProduct && (
                         <button
                           type="button"
                           onClick={clearPendingProduct}
                           aria-label={`Hapus konteks produk ${pendingProduct.namaProduk}`}
-                          className="text-xs font-semibold text-[#5F6479] hover:text-[#171725] cursor-pointer focus-visible:outline-2 focus-visible:outline-[#4737FF] rounded"
+                          className="text-xs font-semibold text-[var(--ff-text-muted)] hover:text-[var(--ff-text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] rounded"
                         >
                           Hapus
                         </button>
@@ -1333,9 +1286,9 @@ export default function ChatWidget({
                           key={prod.idProduk}
                           href={`/products/${prod.idProduk}`}
                           onClick={() => setMode('floating')}
-                          className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 hover:bg-[#4737FF]/5 border border-[#E6E8F0] hover:border-[#4737FF]/30 transition-colors focus-visible:outline-2 focus-visible:outline-[#4737FF]"
+                          className="flex items-center gap-3 p-2.5 rounded-[10px] bg-[var(--ff-bg)] hover:bg-[var(--ff-pill-indigo)] border border-[var(--ff-border)] hover:border-[var(--ff-primary-border)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)]"
                         >
-                          <div className="w-11 h-11 rounded-lg bg-white border border-[#E6E8F0] overflow-hidden shrink-0 flex items-center justify-center">
+                          <div className="w-11 h-11 rounded-[10px] bg-white border border-[var(--ff-border)] overflow-hidden shrink-0 flex items-center justify-center">
                             {resolveProductImageUrl(prod.gambar) ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
@@ -1344,18 +1297,18 @@ export default function ChatWidget({
                                 className="w-full h-full object-cover"
                               />
                             ) : (
-                              <Snowflake className="w-4 h-4 text-[#4737FF]" />
+                              <Snowflake className="w-4 h-4 text-[var(--ff-primary)]" />
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="text-xs font-bold text-[#171725] truncate">
+                            <p className="text-xs font-semibold text-[var(--ff-text-primary)] truncate">
                               {prod.namaProduk}
                             </p>
-                            <p className="text-xs font-extrabold text-[#C2410C] mt-0.5 tabular-nums">
+                            <p className="text-xs font-bold text-[var(--ff-text-primary)] mt-0.5 tabular-nums">
                               {formatRupiah(prod.harga)}
                             </p>
                           </div>
-                          <ArrowRight className="w-3.5 h-3.5 text-[#5F6479] shrink-0" />
+                          <ArrowRight className="w-3.5 h-3.5 text-[var(--ff-text-muted)] shrink-0" />
                         </Link>
                       ))}
                     </div>
@@ -1364,12 +1317,12 @@ export default function ChatWidget({
 
                 {/* 2. Pesanan Terakhir Pelanggan (Hanya tampil jika datanya tersedia) */}
                 {recentOrders.length > 0 && (
-                  <div className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-4 space-y-3 shrink-0">
+                  <div className="bg-white rounded-[12px] border border-[var(--ff-border)] p-4 space-y-3 shrink-0">
                     <div className="flex items-center justify-between gap-2">
-                      <h4 className="font-heading text-xs font-extrabold uppercase tracking-wider text-[#4B5068]">
-                        Pesanan Terakhir
+                      <h4 className="font-heading text-sm font-semibold text-[var(--ff-text-primary)]">
+                        Pesanan terakhir
                       </h4>
-                      <span className="text-xs font-semibold text-[#5F6479] tabular-nums">
+                      <span className="text-xs font-medium text-[var(--ff-text-muted)] tabular-nums">
                         {recentOrders.length} pesanan
                       </span>
                     </div>
@@ -1377,39 +1330,31 @@ export default function ChatWidget({
                     <div className="space-y-2">
                       {recentOrders.map((ord) => {
                         const dateStr = ord.createdAt
-                          ? new Date(ord.createdAt).toLocaleDateString(
-                              'id-ID',
-                              {
-                                day: '2-digit',
-                                month: 'short',
-                              }
-                            )
+                          ? formatTanggal(ord.createdAt, {
+                              shortMonth: true,
+                              includeYear: false,
+                              padDay: true,
+                            })
                           : '';
                         return (
                           <Link
                             key={ord.idOrder}
                             href={`/orders/${ord.idOrder}`}
                             onClick={() => setMode('floating')}
-                            className="block p-2.5 rounded-xl bg-slate-50 hover:bg-[#4737FF]/5 border border-[#E6E8F0] hover:border-[#4737FF]/30 transition-colors space-y-1.5 focus-visible:outline-2 focus-visible:outline-[#4737FF]"
+                            className="block p-2.5 rounded-[10px] bg-[var(--ff-bg)] hover:bg-[var(--ff-pill-indigo)] border border-[var(--ff-border)] hover:border-[var(--ff-primary-border)] transition-colors space-y-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)]"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-mono font-bold text-[#171725] truncate tabular-nums">
-                                #{ord.idOrder.slice(0, 8).toUpperCase()}
+                              <span className="text-xs font-mono font-semibold text-[var(--ff-text-primary)] truncate tabular-nums">
+                                Pesanan #{ord.idOrder.slice(0, 8).toUpperCase()}
                               </span>
-                              <span
-                                className={`px-2 py-0.5 rounded-md border text-xs font-bold shrink-0 ${getOrderStatusBadgeStyle(
-                                  ord.status
-                                )}`}
-                              >
-                                {getOrderStatusLabel(ord.status)}
-                              </span>
+                              <StatusPill status={ord.status} domain="order" />
                             </div>
-                            <div className="flex items-center justify-between text-xs text-[#4B5068] tabular-nums">
+                            <div className="flex items-center justify-between text-xs text-[var(--ff-text-secondary)] tabular-nums">
                               <span>
                                 {ord.items?.length || 0} item
                                 {dateStr ? ` • ${dateStr}` : ''}
                               </span>
-                              <span className="font-extrabold text-[#4737FF]">
+                              <span className="font-bold text-[var(--ff-primary)]">
                                 {formatRupiah(ord.totalTagihan)}
                               </span>
                             </div>
@@ -1421,55 +1366,67 @@ export default function ChatWidget({
                 )}
 
                 {/* 3. Jam Operasional Toko (09.00 - 21.00 WIB dari konstanta tunggal + status dinamis) */}
-                <div className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-4 space-y-2.5 shrink-0">
+                <div className="bg-white rounded-[12px] border border-[var(--ff-border)] p-4 space-y-2.5 shrink-0">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-[#4737FF]/10 text-[#4737FF] flex items-center justify-center shrink-0">
+                    <div className="w-8 h-8 rounded-[10px] bg-[var(--ff-pill-indigo)] text-[var(--ff-primary)] flex items-center justify-center shrink-0">
                       <Clock className="w-4 h-4" />
                     </div>
                     <div>
-                      <h4 className="font-heading text-xs font-extrabold text-[#171725]">
-                        Jam Operasional
+                      <h4 className="font-heading text-sm font-semibold text-[var(--ff-text-primary)]">
+                        Jam operasional
                       </h4>
-                      <p className="text-xs font-bold text-[#4737FF] tabular-nums">
+                      <p className="text-xs font-semibold text-[var(--ff-primary)] tabular-nums">
                         {STORE_OPERATING_HOURS.label}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-50 border border-[#E6E8F0]">
+                  <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[10px] bg-[var(--ff-bg)] border border-[var(--ff-border)]">
                     <span
                       aria-hidden="true"
                       className={`w-2 h-2 rounded-full shrink-0 ${
-                        isOnline ? 'bg-[#0F5132]' : 'bg-[#D97706]'
+                        isOnline === null
+                          ? 'bg-[var(--ff-text-muted)]'
+                          : isOnline
+                            ? 'bg-[#0F5132]'
+                            : 'bg-[#D97706]'
                       }`}
                     />
                     <span
-                      className={`text-xs font-bold ${
-                        isOnline ? 'text-[#0F5132]' : 'text-[#92400E]'
+                      className={`text-xs font-semibold ${
+                        isOnline === null
+                          ? 'text-[var(--ff-text-secondary)]'
+                          : isOnline
+                            ? 'text-[#0F5132]'
+                            : 'text-[#92400E]'
                       }`}
                     >
-                      {isOnline ? 'Online' : 'Offline - dibalas saat jam buka'}
+                      {isOnline === null
+                        ? STORE_OPERATING_HOURS.label
+                        : isOnline
+                          ? 'Online'
+                          : 'Offline - dibalas saat jam buka'}
                     </span>
                   </div>
 
-                  <p className="text-xs text-[#4B5068] leading-relaxed">
+                  <p className="text-xs text-[var(--ff-text-secondary)] leading-relaxed">
                     Admin melayani pertanyaan stok, tanggal kedaluwarsa, dan
                     pengiriman.
                   </p>
                 </div>
 
                 {/* 4. Tautan Cepat ke "Pesanan Saya" */}
-                <div className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-4 space-y-2.5 shrink-0">
-                  <p className="text-xs font-bold text-[#171725]">
-                    Ingin melacak pengiriman atau unduh nota?
-                  </p>
+                <div className="bg-white rounded-[12px] border border-[var(--ff-border)] p-4 space-y-2.5 shrink-0">
+                  <h4 className="font-heading text-sm font-semibold text-[var(--ff-text-primary)]">
+                    Lacak pengiriman atau unduh nota
+                  </h4>
                   <Link
                     href="/orders"
                     onClick={() => setMode('minimized')}
-                    className="w-full min-h-[40px] inline-flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-bold shadow-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+                    className="w-full min-h-[44px] inline-flex items-center justify-between gap-2 px-3.5 py-2 rounded-[10px] bg-white border border-[var(--ff-border)] hover:border-[var(--ff-primary)] text-[var(--ff-text-primary)] hover:text-[var(--ff-primary)] text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)]"
                   >
                     <span className="inline-flex items-center gap-2">
-                      <Package className="w-4 h-4" />
+                      <Package className="w-4 h-4 text-[var(--ff-primary)]" />
                       <span>Pesanan Saya</span>
                     </span>
                     <ArrowRight className="w-4 h-4" />

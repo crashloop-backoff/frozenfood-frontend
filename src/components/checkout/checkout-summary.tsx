@@ -13,7 +13,8 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import { evaluateCartItemPricing, formatRupiah } from '@/lib/utils';
+import { evaluateCartItemPricing } from '@/lib/utils';
+import { formatDesimal, formatRupiah } from '@/lib/format';
 import type { CartItem } from '@/store/cart-store';
 import type { DeliveryEstimateResponse, OrderResponse, TipeAkun } from '@/types/api';
 
@@ -37,10 +38,7 @@ interface CheckoutSummaryProps {
 }
 
 function formatJarakId(km: number): string {
-  return km.toLocaleString('id-ID', {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  });
+  return formatDesimal(km, { minDecimals: 1, maxDecimals: 1 });
 }
 
 function SummaryItemsAndPrices({
@@ -279,10 +277,10 @@ function PayActionBlock({
         type="submit"
         disabled={isBusy}
         aria-describedby={missingReason ? helperId : undefined}
-        className={`w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl font-extrabold py-3 px-5 text-sm transition-all cursor-pointer disabled:cursor-not-allowed ${
+        className={`w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-[10px] font-semibold py-3 px-5 text-sm active:scale-[0.98] transition-[background-color,transform] duration-150 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ff-primary)] ${
           isBlocked && !pendingOrder
-            ? 'bg-[#D94800] hover:bg-[#B83B00] text-white shadow-xs'
-            : 'bg-[#F75C03] hover:bg-[#D94800] disabled:bg-[#F1F3F8] disabled:text-[#5F6479] text-white shadow-sm shadow-[#F75C03]/25 disabled:shadow-none'
+            ? 'bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white'
+            : 'bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] disabled:bg-[var(--ff-bg)] disabled:text-[var(--ff-text-tertiary)] text-white'
         }`}
       >
         {pendingOrder ? (
@@ -365,23 +363,27 @@ export function CheckoutSummary(props: CheckoutSummaryProps) {
       {/* Desktop Sticky Sidebar (selalu terlihat di samping pada xl) */}
       <aside
         aria-label="Ringkasan pesanan"
-        className="hidden xl:block xl:sticky xl:top-6 ff-card bg-white p-6 space-y-5"
+        className="hidden xl:block xl:sticky xl:top-20 ff-card bg-[var(--ff-surface)] p-6 space-y-5"
       >
-        <div className="flex items-start justify-between gap-2 pb-3 border-b border-[#E6E8F0]">
+        <div className="flex items-start justify-between gap-2 pb-3 border-b border-[var(--ff-border)]">
           <div className="space-y-1 min-w-0">
-            <h2 className="font-heading text-lg font-extrabold text-[#171725] leading-tight">
-              Ringkasan Pesanan
+            <h2 className="font-heading text-lg font-bold text-[var(--ff-text-primary)] leading-tight">
+              Ringkasan pesanan
             </h2>
-            <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#E7EFFF] text-[#3529BF] text-xs font-bold tabular-nums">
+            <span className="inline-block text-xs font-medium text-[var(--ff-text-tertiary)] tabular-nums">
               {totalItemQty} produk
             </span>
           </div>
           <Link
             href="/cart"
+<<<<<<< HEAD
             onClick={props.onEditCart}
             className="text-xs font-bold text-[#4737FF] hover:text-[#3529BF] hover:underline shrink-0 pt-1 transition-colors"
+=======
+            className="text-xs font-semibold text-[var(--ff-primary)] hover:text-[var(--ff-primary-hover)] hover:underline shrink-0 pt-1 transition-colors"
+>>>>>>> 59fd697dd3b71a0ef5eb02b9dd4624d8bd435374
           >
-            Ubah Keranjang
+            Ubah keranjang
           </Link>
         </div>
 
@@ -395,13 +397,13 @@ export function CheckoutSummary(props: CheckoutSummaryProps) {
         <div
           aria-hidden="true"
           onClick={() => setMobileSheetOpen(false)}
-          className="xl:hidden fixed inset-0 z-[54] bg-[#101018]/50 backdrop-blur-xs"
+          className="xl:hidden fixed inset-0 z-[54] bg-slate-950/45"
         />
       )}
 
       <div
         aria-label="Ringkasan pesanan mobile"
-        className={`xl:hidden fixed bottom-0 inset-x-0 bg-white border-t border-[#E6E8F0] shadow-[0_-8px_24px_rgba(16,16,24,0.12)] ${
+        className={`xl:hidden fixed bottom-0 inset-x-0 bg-[var(--ff-surface)] border-t border-[var(--ff-border)] shadow-sm ${
           mobileSheetOpen ? 'z-[55]' : 'z-40'
         }`}
       >
@@ -524,7 +526,7 @@ export function CheckoutSummary(props: CheckoutSummaryProps) {
               aria-describedby={
                 props.missingReason ? 'checkout-pay-helper-mobile' : undefined
               }
-              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] disabled:bg-[#F1F3F8] disabled:text-[#5F6479] text-white text-sm font-extrabold shadow-sm shrink-0 cursor-pointer disabled:cursor-not-allowed"
+              className="min-h-[44px] px-4 py-2.5 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] disabled:bg-[var(--ff-bg)] disabled:text-[var(--ff-text-tertiary)] text-white text-sm font-semibold active:scale-[0.98] transition-[background-color,transform] duration-150 shrink-0 cursor-pointer disabled:cursor-not-allowed"
             >
               {props.isSubmitting
                 ? 'Memproses...'

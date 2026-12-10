@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Plus_Jakarta_Sans, Inter } from 'next/font/google';
 import './globals.css';
 import QueryProvider from '@/components/providers/query-provider';
@@ -23,14 +23,26 @@ export const metadata: Metadata = {
   description: BRAND_DESCRIPTION,
 };
 
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="id" className={`${plusJakarta.variable} ${inter.variable}`}>
-      <body className="antialiased selection:bg-[#4737FF] selection:text-white">
+    <html
+      lang="id"
+      suppressHydrationWarning
+      className={`${plusJakarta.variable} ${inter.variable}`}
+    >
+      <body
+        suppressHydrationWarning
+        className="antialiased selection:bg-[#4737FF] selection:text-white"
+      >
         <QueryProvider>{children}</QueryProvider>
       </body>
     </html>

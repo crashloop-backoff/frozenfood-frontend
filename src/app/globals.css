@@ -45,6 +45,32 @@
   --ff-tracking-display: -0.015em;
   --ff-tracking-caps: 0.06em;
   --ff-tracking-badge: 0.04em;
+
+  /* Semantic Storefront Tokens (dipetakan ke token --ff-* yang ada) */
+  --ff-cta: var(--ff-primary);
+  --ff-cta-hover: var(--ff-primary-hover);
+  --ff-deal: var(--ff-accent);
+  --ff-deal-hover: var(--ff-accent-hover);
+  --ff-deal-text: var(--ff-accent-text);
+  --ff-deal-soft: var(--ff-accent-soft);
+  --ff-header-bg: color-mix(in srgb, var(--ff-primary) 6%, white);
+  --ff-header-border: color-mix(in srgb, var(--ff-primary) 12%, transparent);
+  --ff-search-border: color-mix(in srgb, var(--ff-primary) 18%, transparent);
+  --ff-pill-indigo-bg: color-mix(in srgb, var(--ff-primary) 10%, white);
+  --ff-pill-indigo: var(--ff-pill-indigo-bg);
+  --ff-pill-indigo-strong: color-mix(in srgb, var(--ff-primary) 12%, white);
+  --ff-primary-border: color-mix(in srgb, var(--ff-primary) 24%, transparent);
+  --ff-surface-muted: #f1f3f8;
+  --ff-text-muted: var(--ff-text-tertiary);
+  --ff-flash-gradient: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--ff-accent-hover) 78%, var(--ff-text-primary)) 0%,
+    var(--ff-accent) 52%,
+    var(--ff-accent-hover) 100%
+  );
+  --ff-radius-card: 0.75rem;
+  --ff-radius-pill: 9999px;
+  --ff-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @theme inline {
@@ -54,6 +80,12 @@
   --color-ff-accent-hover: var(--ff-accent-hover);
   --color-ff-accent-text: var(--ff-accent-text);
   --color-ff-accent-soft: var(--ff-accent-soft);
+  --color-ff-cta: var(--ff-cta);
+  --color-ff-cta-hover: var(--ff-cta-hover);
+  --color-ff-deal: var(--ff-deal);
+  --color-ff-deal-hover: var(--ff-deal-hover);
+  --color-ff-deal-text: var(--ff-deal-text);
+  --color-ff-deal-soft: var(--ff-deal-soft);
   --color-ff-success: var(--ff-success);
   --color-ff-border: var(--ff-border);
   --color-ff-text-primary: var(--ff-text-primary);
@@ -148,12 +180,12 @@ body {
 .lezzat-main {
   flex: 1;
   min-width: 0;
-  padding: 1.25rem 1rem 2.5rem;
+  padding: 1.25rem 1rem 5.5rem;
 }
 
 @media (min-width: 640px) {
   .lezzat-main {
-    padding: 1.5rem 1.5rem 3rem;
+    padding: 1.5rem 1.5rem 5rem;
   }
 }
 
@@ -327,9 +359,15 @@ body {
   min-height: var(--ff-shop-topbar-h, 56px);
   flex-shrink: 0;
   padding-inline: 1rem;
-  background-color: var(--ff-surface);
+  background-color: var(--ff-header-bg);
   color: var(--ff-text-primary);
-  border-bottom: 1px solid var(--ff-border);
+  border-bottom: 1px solid var(--ff-header-border);
+  box-shadow: none;
+  transition: box-shadow 200ms var(--ff-ease-out);
+}
+
+.lezzat-shop-topbar[data-scrolled='true'] {
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
 }
 
 @media (min-width: 640px) {
@@ -355,18 +393,20 @@ body {
 .ff-card {
   background-color: var(--ff-surface);
   border: 1px solid var(--ff-border);
-  border-radius: 1rem;
+  border-radius: var(--ff-radius-card);
   box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.04);
 }
 
 .ff-card-interactive {
-  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  transition: transform 200ms var(--ff-ease-out),
+    box-shadow 200ms var(--ff-ease-out),
+    border-color 200ms var(--ff-ease-out);
 }
 
 .ff-card-interactive:hover {
   transform: translateY(-2px);
   border-color: #cbd5e1;
-  box-shadow: 0 4px 12px -2px rgba(71, 55, 255, 0.08);
+  box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.08);
 }
 
 .ff-hero-gradient {
@@ -394,6 +434,13 @@ body {
   z-index: 50;
 }
 
+@media (max-width: 767.98px) {
+  .ff-chat-launcher {
+    bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+    right: calc(1rem + env(safe-area-inset-right, 0px));
+  }
+}
+
 .ff-chat-launcher[data-checkout='true'] {
   bottom: 7.5rem;
 }
@@ -410,6 +457,16 @@ body {
 
 @media (min-width: 768px) {
   .ff-chat-launcher[data-product-detail='true'] {
+    bottom: 1.25rem;
+  }
+}
+
+.ff-chat-launcher[data-cart='true'] {
+  bottom: 5.5rem;
+}
+
+@media (min-width: 1280px) {
+  .ff-chat-launcher[data-cart='true'] {
     bottom: 1.25rem;
   }
 }
@@ -477,208 +534,315 @@ body {
   height: 0;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ff-card-interactive,
-  .ff-chat-panel,
-  .ff-chat-expanded,
-  .ff-chat-launcher {
-    transition: none !important;
-    animation: none !important;
-    transform: none !important;
-  }
+/* ==========================================================================
+ * Sistem Animasi Storefront (halus 150-450ms, ease-out, hanya transform/opacity)
+ * ========================================================================== */
 
-  .lezzat-admin-sidebar,
-  .lezzat-admin-backdrop {
-    transition: none !important;
-    animation: none !important;
+@keyframes ffHeroEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
-/* =========================================================
-   FEFO DEALS: Electric Indigo + Amber Yellow
-   ========================================================= */
+.ff-hero-enter {
+  animation: ffHeroEnter 420ms var(--ff-ease-out) both;
+}
 
-.deals-section {
-  --band: 22px;
+.ff-reveal {
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 380ms var(--ff-ease-out),
+    transform 380ms var(--ff-ease-out);
+  transition-delay: calc(min(var(--i, 0), 8) * 40ms);
+}
+
+.ff-reveal[data-revealed='true'] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@keyframes ffBadgePop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.24);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.ff-badge-pop {
+  animation: ffBadgePop 250ms var(--ff-ease-out);
+}
+
+@keyframes ffHeroProgress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.ff-hero-progress {
+  transform-origin: left center;
+  animation: ffHeroProgress 6000ms linear forwards;
+}
+
+.ff-hero-progress[data-paused='true'] {
+  animation-play-state: paused;
+}
+
+@keyframes ffShimmerSweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.ff-shimmer {
   position: relative;
-  background: linear-gradient(115deg, #1e1b4b 0%, #3127b5 55%, #4737ff 100%);
+  overflow: hidden;
+  background-color: #eef1f6;
 }
 
-@media (min-width: 640px) {
-  .deals-section {
-    --band: 30px;
-  }
-}
-
-.deals-section::before {
+.ff-shimmer::after {
   content: '';
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(
-      circle at 0% 0%,
-      rgba(224, 231, 255, 0.12),
-      transparent 45%
-    ),
-    radial-gradient(
-      circle at 100% 100%,
-      rgba(247, 92, 3, 0.12),
-      transparent 45%
-    );
-  pointer-events: none;
-  z-index: 0;
-}
-
-/* ---------- Dekorasi latar elegan (Bagian B) ---------- */
-@keyframes deals-bg-float {
-  0%,
-  100% {
-    transform: translateY(-10px);
-  }
-  50% {
-    transform: translateY(10px);
-  }
-}
-
-.deals-bg-float {
-  animation: deals-bg-float var(--float-dur, 7s) ease-in-out infinite;
-  animation-delay: var(--float-delay, 0s);
-  will-change: transform;
-}
-
-@keyframes deals-starburst-wobble {
-  0%,
-  100% {
-    transform: translateY(-50%) rotate(6deg);
-  }
-  50% {
-    transform: translateY(-50%) rotate(10deg);
-  }
-}
-
-.deals-starburst {
-  clip-path: polygon(
-    50% 0%,
-    61% 14%,
-    75% 7%,
-    78% 23%,
-    93% 25%,
-    86% 39%,
-    100% 50%,
-    86% 61%,
-    93% 75%,
-    78% 77%,
-    75% 93%,
-    61% 86%,
-    50% 100%,
-    39% 86%,
-    25% 93%,
-    22% 77%,
-    7% 75%,
-    14% 61%,
-    0% 50%,
-    14% 39%,
-    7% 25%,
-    22% 23%,
-    25% 7%,
-    39% 14%
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.7) 50%,
+    transparent 100%
   );
-  animation: deals-starburst-wobble 3.5s ease-in-out infinite;
-  will-change: transform;
+  transform: translateX(-100%);
+  animation: ffShimmerSweep 1.35s var(--ff-ease-out) infinite;
 }
 
-@keyframes deals-sparkle-twinkle {
-  0%,
-  100% {
-    opacity: var(--sparkle-min, 0.3);
-    transform: translateY(0px) scale(0.95);
-  }
-  50% {
-    opacity: var(--sparkle-max, 0.55);
-    transform: translateY(-5px) scale(1.08);
-  }
+/* ---------- Flash Deals: Efek Halus (hanya transform & opacity) ---------- */
+.ff-flash-ribbon {
+  background: var(--ff-flash-gradient);
 }
 
-.deals-sparkle {
-  animation: deals-sparkle-twinkle var(--sparkle-dur, 11s) ease-in-out infinite;
-  animation-delay: var(--sparkle-delay, 0s);
-}
-
-/* ---------- Badge "Promo Hemat" & ikon Flame kedip halus (Bagian C) ---------- */
-.deals-badge-pulse {
-  animation: deals-badge-pulse 2.4s ease-in-out infinite;
-}
-
-@keyframes deals-badge-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(247, 92, 3, 0);
-  }
-  50% {
-    box-shadow: 0 0 0 5px rgba(247, 92, 3, 0.45);
-  }
-}
-
-@keyframes deals-flame-pulse {
+@keyframes ffZapPulse {
   0%,
   100% {
     transform: scale(1);
   }
   50% {
-    transform: scale(1.15);
+    transform: scale(1.06);
   }
 }
 
-.deals-flame-pulse {
-  animation: deals-flame-pulse 1.6s ease-in-out infinite;
-  transform-origin: center;
+.ff-zap-pulse {
+  animation: ffZapPulse 1.8s ease-in-out infinite;
 }
 
-/* ---------- Shine di tombol "+ Ambil Promo" ---------- */
-.deals-shine {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-}
-
-.deals-shine::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -60%;
-  width: 40%;
-  background: linear-gradient(
-    100deg,
-    transparent,
-    rgba(255, 255, 255, 0.55),
-    transparent
-  );
-  transform: skewX(-20deg);
-  animation: deals-shine 4.5s ease-in-out infinite;
-  pointer-events: none;
-  z-index: -1;
-}
-
-@keyframes deals-shine {
+@keyframes ffDealSheen {
   0%,
-  65% {
-    left: -60%;
+  84% {
+    opacity: 0;
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  87% {
+    opacity: 1;
+  }
+  96% {
+    opacity: 1;
+    transform: translateX(260%) skewX(-20deg);
   }
   100% {
-    left: 130%;
+    opacity: 0;
+    transform: translateX(260%) skewX(-20deg);
   }
 }
 
-/* ---------- Hormati prefers-reduced-motion (Bagian B & C saja; .deals-frame SVG tetap jalan) ---------- */
+.ff-deal-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.ff-deal-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 100%
+  );
+  opacity: 0;
+  transform: translateX(-140%) skewX(-20deg);
+  animation: ffDealSheen 8s var(--ff-ease-out) infinite;
+  animation-delay: calc(var(--i, 0) * 1.15s);
+}
+
+.ff-stock-fill {
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 500ms var(--ff-ease-out);
+}
+
+[data-revealed='true'] .ff-stock-fill {
+  transform: scaleX(1);
+}
+
+@keyframes ffDiscountPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+[data-revealed='true'] .ff-discount-pop {
+  animation: ffDiscountPop 320ms var(--ff-ease-out) both;
+}
+
+@keyframes ffDigitTick {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ff-digit-tick {
+  display: inline-block;
+  animation: ffDigitTick 150ms var(--ff-ease-out) both;
+}
+
+/* Override Chrome/Safari autofill agar latar input tidak berubah biru muda */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active,
+textarea:-webkit-autofill,
+textarea:-webkit-autofill:hover,
+textarea:-webkit-autofill:focus,
+select:-webkit-autofill,
+select:-webkit-autofill:hover,
+select:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px var(--ff-surface) inset !important;
+  box-shadow: 0 0 0 1000px var(--ff-surface) inset !important;
+  -webkit-text-fill-color: var(--ff-text-primary) !important;
+  caret-color: var(--ff-text-primary);
+  transition: background-color 99999s ease-in-out 0s;
+}
+
+/* Tekstur titik sangat halus (5.5% putih) pada panel gradien auth */
+.ff-auth-texture {
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(135deg, #4737ff 0%, #3529bf 55%, #241b8a 100%);
+  background-size: 20px 20px, 100% 100%;
+}
+
+@keyframes ffAuthEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ff-auth-enter {
+  animation: ffAuthEnter 320ms var(--ff-ease-out) both;
+  animation-delay: calc(var(--i, 0) * 60ms);
+}
+
+@keyframes ffAuthShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-5px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+
+.ff-auth-shake {
+  animation: ffAuthShake 300ms var(--ff-ease-out);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .deals-bg-float,
-  .deals-starburst,
-  .deals-sparkle,
-  .deals-badge-pulse,
-  .deals-flame-pulse,
-  .deals-telemetry-ping,
-  .deals-shine::after {
+  .ff-card-interactive,
+  .ff-chat-panel,
+  .ff-chat-expanded,
+  .ff-chat-launcher,
+  .ff-hero-enter,
+  .ff-badge-pop,
+  .ff-hero-progress,
+  .ff-shimmer::after,
+  .ff-zap-pulse,
+  .ff-deal-sheen::after,
+  .ff-discount-pop,
+  .ff-digit-tick,
+  .ff-auth-enter,
+  .ff-auth-shake {
+    transition: none !important;
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .ff-deal-sheen::after {
+    opacity: 0 !important;
+  }
+
+  .ff-stock-fill {
+    transform: scaleX(1) !important;
+    transition: none !important;
+  }
+
+  .ff-reveal {
+    transform: none !important;
+    transition: opacity 1ms linear !important;
+    transition-delay: 0ms !important;
+  }
+
+  .ff-hero-progress {
+    transform: scaleX(1) !important;
+  }
+
+  .lezzat-admin-sidebar,
+  .lezzat-admin-backdrop,
+  .lezzat-shop-topbar {
+    transition: none !important;
     animation: none !important;
   }
 }

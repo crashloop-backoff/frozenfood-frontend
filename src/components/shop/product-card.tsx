@@ -1,40 +1,47 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState, useSyncExternalStore } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import {
   ShoppingBag,
   Check,
   Snowflake,
-  Layers,
-  Flame,
-  CalendarClock,
-  MessageCircleQuestion,
+  MessageCircle,
 } from 'lucide-react';
 import { api } from '@/lib/axios';
 import { ProductCatalogResponse } from '@/types/api';
 import {
-  formatRupiah,
+  cn,
   getProductStock,
   hasExplicitStock,
 } from '@/lib/utils';
+import {
+  formatAngka,
+  formatDesimal,
+  formatRupiah,
+  formatTanggal,
+} from '@/lib/format';
 import { useCartStore } from '@/store/cart-store';
 import { useAuthStore } from '@/store/auth-store';
 import { useChatStore } from '@/store/chat-store';
+import PriceBlock, {
+  extractProductPromo,
+  type ProductPromoInfo,
+} from '@/components/shop/price-block';
+
+export { extractProductPromo, type ProductPromoInfo };
 
 export interface ProductCardProps {
   product: ProductCatalogResponse;
   promoPercent?: number;
   onAddedToCart?: (product: ProductCatalogResponse) => void;
+  className?: string;
+  style?: React.CSSProperties;
+  'data-revealed'?: string;
 }
 
-const numberFormatterId = new Intl.NumberFormat('id-ID');
-const expDateFormatterId = new Intl.DateTimeFormat('id-ID', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  timeZone: 'UTC',
-});
+const LOW_STOCK_THRESHOLD = 20;
 
 export function formatGramLabel(rawBerat: number | undefined | null): string {
   const val = Number(rawBerat || 0);
@@ -42,14 +49,13 @@ export function formatGramLabel(rawBerat: number | undefined | null): string {
   const grams = Math.round(val);
   if (grams >= 1000) {
     const kg = grams / 1000;
-    return `${kg.toLocaleString('id-ID', { maximumFractionDigits: 2 })} kg`;
+    return `${formatDesimal(kg, { maxDecimals: 2 })} kg`;
   }
-  return `${numberFormatterId.format(grams)} g`;
+  return `${formatAngka(grams)} g`;
 }
 
 /**
- * Mengurai tanggal "YYYY-MM-DD" menggunakan Date.UTC + timeZone: 'UTC'
- * agar bebas pergeseran zona waktu di semua perangkat/browser -> "18 Nov 2026".
+ * Mengurai tanggal "YYYY-MM-DD" secara deterministik tanpa Intl -> "18 Nov 2026".
  */
 export function formatProductExpDate(
   rawDate: string | null | undefined,
@@ -62,38 +68,20 @@ export function formatProductExpDate(
   const cleaned = rawDate.replace(/^exp\s*:\s*/i, '').trim();
   if (!cleaned) return null;
 
-  const ymdMatch = cleaned.match(/(\d{4})-(\d{2})-(\d{2})/);
-  let utcDate: Date | null = null;
-
-  if (ymdMatch) {
-    const year = Number(ymdMatch[1]);
-    const month = Number(ymdMatch[2]);
-    const day = Number(ymdMatch[3]);
-    if (year > 1970 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      utcDate = new Date(Date.UTC(year, month - 1, day));
-    }
-  } else {
-    const parsed = new Date(cleaned);
-    if (!Number.isNaN(parsed.getTime())) {
-      utcDate = new Date(
-        Date.UTC(parsed.getFullYear(), parsed.getMonth(), parsed.getDate())
-      );
-    }
-  }
-
-  if (!utcDate || Number.isNaN(utcDate.getTime())) {
-    return {
-      formatted: cleaned,
-      isUrgent:
-        typeof sisaHariFromApi === 'number' && sisaHariFromApi <= 7,
-    };
-  }
-
   const isUrgent =
     typeof sisaHariFromApi === 'number' ? sisaHariFromApi <= 7 : false;
 
+  const ymdMatch = cleaned.match(/(\d{4})-(\d{2})-(\d{2})/);
+  const targetInput = ymdMatch
+    ? `${ymdMatch[1]}-${ymdMatch[2]}-${ymdMatch[3]}`
+    : cleaned;
+  const formatted = formatTanggal(targetInput, {
+    shortMonth: true,
+    includeYear: true,
+  });
+
   return {
-    formatted: expDateFormatterId.format(utcDate),
+    formatted: formatted === '-' ? cleaned : formatted,
     isUrgent,
   };
 }
@@ -114,142 +102,25 @@ export function resolveProductImageUrl(
   return `${baseUrl}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
 }
 
-export interface ProductPromoInfo {
-  isClearance: boolean;
-  discountPercent: number;
-  originalPrice: number | null;
-  effectivePrice: number;
-  finalPrice: number;
-  labelDeal: string | null;
-  stokClearance: number;
-  nearestExpDate: string | null;
-}
-
-export function extractProductPromo(
-  product: ProductCatalogResponse,
-  overridePercent?: number
-): ProductPromoInfo {
-  const raw = product as unknown as Record<string, unknown>;
-  const basePrice = Number(product.hargaEceran || 0);
-
-  const firstBatch =
-    Array.isArray(product.activeBatches) && product.activeBatches.length > 0
-      ? product.activeBatches[0]
-      : null;
-
-  const nearestExpDate =
-    typeof product.nearestExpDate === 'string' &&
-    product.nearestExpDate.trim() !== ''
-      ? product.nearestExpDate.trim()
-      : firstBatch &&
-          typeof firstBatch.tanggalExp === 'string' &&
-          firstBatch.tanggalExp.trim() !== ''
-        ? firstBatch.tanggalExp.trim()
-        : typeof raw.tanggalExp === 'string' && raw.tanggalExp.trim() !== ''
-          ? raw.tanggalExp.trim()
-          : null;
-
-  const isClearance = Boolean(product.isClearance ?? raw.isClearance);
-  const stokClearance =
-    typeof product.stokClearance === 'number' ? product.stokClearance : 0;
-
-  const dealPriceCandidate =
-    typeof product.hargaClearance === 'number' && product.hargaClearance > 0
-      ? product.hargaClearance
-      : typeof product.hargaSetelahDiskon === 'number' &&
-          product.hargaSetelahDiskon > 0
-        ? product.hargaSetelahDiskon
-        : firstBatch &&
-            firstBatch.isDeal &&
-            typeof firstBatch.hargaEfektif === 'number' &&
-            firstBatch.hargaEfektif > 0
-          ? firstBatch.hargaEfektif
-          : null;
-
-  if (
-    (isClearance || (dealPriceCandidate !== null && dealPriceCandidate < basePrice)) &&
-    dealPriceCandidate !== null &&
-    dealPriceCandidate < basePrice
-  ) {
-    const apiPct =
-      typeof product.diskonPersen === 'number' && product.diskonPersen > 0
-        ? Math.round(product.diskonPersen)
-        : null;
-    const pct =
-      apiPct ??
-      Math.max(
-        1,
-        Math.round(((basePrice - dealPriceCandidate) / basePrice) * 100)
-      );
-    return {
-      isClearance: true,
-      discountPercent: pct,
-      originalPrice: basePrice,
-      effectivePrice: dealPriceCandidate,
-      finalPrice: dealPriceCandidate,
-      labelDeal:
-        product.labelDeal ||
-        (pct >= 50 ? `Cuci Gudang (-${pct}%)` : `Promo Hemat (-${pct}%)`),
-      stokClearance,
-      nearestExpDate,
-    };
-  }
-
-  if (isClearance && basePrice > 0) {
-    const pct =
-      typeof product.diskonPersen === 'number' && product.diskonPersen > 0
-        ? Math.round(product.diskonPersen)
-        : overridePercent ?? 50;
-    const calculatedClearance = Math.round((basePrice * (100 - pct)) / 100);
-    return {
-      isClearance: true,
-      discountPercent: pct,
-      originalPrice: basePrice,
-      effectivePrice: calculatedClearance,
-      finalPrice: calculatedClearance,
-      labelDeal:
-        product.labelDeal ||
-        (pct >= 50 ? `Cuci Gudang (-${pct}%)` : `Promo Hemat (-${pct}%)`),
-      stokClearance,
-      nearestExpDate,
-    };
-  }
-
-  if (overridePercent && overridePercent > 0 && overridePercent < 90) {
-    const discounted = Math.round((basePrice * (100 - overridePercent)) / 100);
-    return {
-      isClearance: false,
-      discountPercent: overridePercent,
-      originalPrice: basePrice,
-      effectivePrice: discounted,
-      finalPrice: discounted,
-      labelDeal: `PROMO SPESIAL (-${overridePercent}%)`,
-      stokClearance: 0,
-      nearestExpDate,
-    };
-  }
-
-  return {
-    isClearance: false,
-    discountPercent: 0,
-    originalPrice: null,
-    effectivePrice: basePrice,
-    finalPrice: basePrice,
-    labelDeal: null,
-    stokClearance: 0,
-    nearestExpDate,
-  };
-}
+const emptySubscribe = () => () => {};
 
 export default function ProductCard({
   product,
   promoPercent,
   onAddedToCart,
+  className,
+  style,
+  'data-revealed': dataRevealed,
 }: ProductCardProps) {
   const addItem = useCartStore((state) => state.addItem);
   const user = useAuthStore((state) => state.user);
   const openChatWithProduct = useChatStore(
     (state) => state.openChatWithProduct
+  );
+  const mounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
   );
   const [added, setAdded] = useState(false);
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
@@ -258,33 +129,40 @@ export default function ProductCard({
   const stock = getProductStock(product);
   const isOutOfStock =
     product.isActive === false || (explicitStock && stock <= 0) || stock <= 0;
-  const isLowStock = !isOutOfStock && explicitStock && stock <= 10;
-  const isB2B = user?.tipeAkun === 'B2B';
+  const isCriticalStock = !isOutOfStock && stock > 0 && stock <= 10;
+  const showLowStockLine =
+    !isOutOfStock && stock > 10 && stock <= LOW_STOCK_THRESHOLD;
+  const isB2B = mounted && user?.tipeAkun === 'B2B';
+  const hasValidWeight =
+    Number.isFinite(Number(product.berat)) && Number(product.berat) > 0;
 
-  const {
-    isClearance,
-    discountPercent,
-    originalPrice,
-    effectivePrice,
-    stokClearance,
-    nearestExpDate,
-  } = extractProductPromo(product, promoPercent);
+  const { discountPercent, originalPrice, effectivePrice } =
+    extractProductPromo(product, promoPercent);
+  const hasPromo =
+    discountPercent > 0 &&
+    originalPrice !== null &&
+    originalPrice > effectivePrice;
 
-  const raw = product as unknown as Record<string, unknown>;
-  const hasTiering =
-    Array.isArray(raw.tieringPrices) && raw.tieringPrices.length > 0;
-
-  const firstBatchSisaHari =
-    Array.isArray(product.activeBatches) && product.activeBatches.length > 0
-      ? product.activeBatches[0].sisaHariExpired
-      : null;
+  const lowestTier = useMemo(() => {
+    if (!isB2B || !Array.isArray(product.tieringPrices)) return null;
+    const validTiers = product.tieringPrices.filter(
+      (t) =>
+        typeof t.minQty === 'number' &&
+        t.minQty > 0 &&
+        typeof t.hargaPerUnit === 'number' &&
+        t.hargaPerUnit > 0
+    );
+    if (validTiers.length === 0) return null;
+    return validTiers.reduce((best, cur) =>
+      cur.hargaPerUnit < best.hargaPerUnit ||
+      (cur.hargaPerUnit === best.hargaPerUnit && cur.minQty < best.minQty)
+        ? cur
+        : best
+    );
+  }, [isB2B, product.tieringPrices]);
 
   const imageUrl = resolveProductImageUrl(product.gambar);
   const showImage = Boolean(imageUrl) && failedImageUrl !== imageUrl;
-  const expInfo = formatProductExpDate(
-    nearestExpDate,
-    product.sisaHariExpired ?? firstBatchSisaHari ?? (isClearance ? 7 : null)
-  );
 
   const handleAddToCart = () => {
     if (isOutOfStock) return;
@@ -307,7 +185,7 @@ export default function ProductCard({
     if (onAddedToCart) {
       onAddedToCart(product);
     }
-    setTimeout(() => setAdded(false), 1400);
+    setTimeout(() => setAdded(false), 1200);
   };
 
   const handleAskProduct = () => {
@@ -316,90 +194,53 @@ export default function ProductCard({
 
   return (
     <article
-      className={`relative @container group rounded-2xl border border-slate-200/80 hover:border-indigo-200 bg-white shadow-xs hover:shadow-md motion-safe:hover:-translate-y-0.5 transition-all duration-200 motion-reduce:transition-none motion-reduce:transform-none flex flex-col overflow-hidden focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#4737FF] ${
-        isOutOfStock ? 'opacity-70' : ''
-      }`}
+      style={style}
+      data-revealed={dataRevealed}
+      className={cn(
+        'relative min-w-0 group rounded-[12px] border border-[var(--ff-border)] hover:border-[#cbd5e1] bg-[var(--ff-surface)] shadow-xs hover:shadow-sm motion-safe:hover:-translate-y-0.5 transition-[transform,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:transform-none flex flex-col overflow-hidden focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--ff-cta)]',
+        className
+      )}
     >
-      {/* Foto Produk + Overlay Badge (Minimal 12px & Berat 700) */}
-      <div className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden shrink-0">
+      {/* Foto Produk 4:3 */}
+      <div className="relative aspect-[4/3] w-full bg-[var(--ff-bg)] overflow-hidden shrink-0">
         {showImage && imageUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          <Image
             src={imageUrl}
             alt={product.namaProduk}
-            loading="lazy"
+            fill
+            sizes="(max-width: 767px) 50vw, (max-width: 1279px) 33vw, 25vw"
+            unoptimized
             onError={() => setFailedImageUrl(imageUrl)}
-            className={`w-full h-full object-cover motion-safe:group-hover:scale-105 transition-transform duration-300 motion-reduce:transition-none ${
-              isOutOfStock ? 'grayscale-[45%] opacity-75' : ''
+            className={`object-cover object-center transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-safe:group-hover:scale-[1.03] motion-reduce:transition-none ${
+              isOutOfStock ? 'opacity-55 grayscale-[30%]' : ''
             }`}
           />
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-slate-100 via-indigo-50/60 to-slate-100 px-4 text-center">
-            <Snowflake className="h-7 w-7 text-indigo-300" />
-            <span className="text-[11px] font-medium text-slate-400 line-clamp-1">
-              {product.kategori || 'Foto produk segera hadir'}
-            </span>
+          <div
+            className={`flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[var(--ff-bg)] px-4 text-center ${
+              isOutOfStock ? 'opacity-60' : ''
+            }`}
+          >
+            <Snowflake
+              className="h-7 w-7 text-[var(--ff-text-tertiary)]"
+              aria-hidden="true"
+            />
           </div>
         )}
 
-        {/* Overlay Foto (Maksimal 2 badge: kiri atas status/promo & kanan bawah berat bersih) */}
-        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-start justify-between gap-1.5 pointer-events-none">
-          {isOutOfStock ? (
-            <span className="px-2.5 py-0.5 rounded-lg bg-slate-800 text-white text-xs font-bold shadow-2xs">
-              Habis
+        {hasPromo && !isOutOfStock && (
+          <div className="absolute top-2.5 left-2.5 pointer-events-none">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[var(--ff-deal)] text-white text-xs font-semibold leading-tight tabular-nums">
+              -{discountPercent}%
             </span>
-          ) : isClearance ? (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-[#F75C03] text-white text-xs font-bold shadow-sm tabular-nums">
-              <Flame className="w-3.5 h-3.5 fill-white text-white shrink-0" />
-              <span>Promo -{discountPercent}%</span>
-            </span>
-          ) : discountPercent > 0 ? (
-            <span className="px-2.5 py-0.5 rounded-lg bg-[#F75C03] text-white text-xs font-bold shadow-sm tabular-nums">
-              Promo -{discountPercent}%
-            </span>
-          ) : isLowStock ? (
-            <span className="px-2.5 py-0.5 rounded-lg bg-[#F75C03] text-white text-xs font-bold shadow-sm">
-              Stok terbatas
-            </span>
-          ) : null}
-        </div>
-
-        <div className="absolute bottom-2.5 right-2.5 pointer-events-none">
-          <span className="px-2.5 py-0.5 rounded-lg bg-white/95 text-[#171725] text-xs font-bold shadow-2xs shrink-0 tabular-nums">
-            {formatGramLabel(product.berat)}
-          </span>
-        </div>
+          </div>
+        )}
       </div>
 
-      {/* Bagian Bawah Kartu: 4 Baris Vertikal Terpisah Selebar Penuh Kartu */}
-      <div className="p-3.5 @[220px]:p-4 flex-1 flex flex-col justify-between gap-3 w-full">
-        <div className="space-y-2 w-full">
-          {/* 1. Baris Meta: Chip Kategori (kiri) & Tanggal Exp (kanan, Intl.DateTimeFormat 'id-ID') */}
-          <div className="w-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1 min-h-[24px]">
-            <span className="inline-block px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200/70 text-[#3730A3] text-xs font-semibold truncate max-w-full">
-              {product.kategori || 'Frozen Food'}
-            </span>
-
-            {expInfo && (
-              <span
-                className={`inline-flex items-center gap-1 text-xs shrink-0 tabular-nums ml-auto ${
-                  expInfo.isUrgent
-                    ? 'font-semibold text-[#C2410C]'
-                    : 'font-medium text-[#5F6479]'
-                }`}
-              >
-                <CalendarClock
-                  className={`hidden @[210px]:inline-block w-3.5 h-3.5 shrink-0 ${
-                    expInfo.isUrgent ? 'text-[#C2410C]' : 'text-[#5F6479]'
-                  }`}
-                />
-                <span>Exp {expInfo.formatted}</span>
-              </span>
-            )}
-          </div>
-
-          {/* 2. Baris Nama Produk: stretched-link agar klik kartu mengarah ke detail produk tanpa nesting button di dalam anchor */}
-          <h3 className="w-full font-heading text-base font-semibold text-[#171725] group-hover:text-[#4737FF] transition-colors line-clamp-2 min-h-[2.7rem] leading-[1.35]">
+      {/* Konten Kartu */}
+      <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-3 w-full">
+        <div className="flex-1 flex flex-col gap-1.5 w-full">
+          <h3 className="w-full font-heading text-sm sm:text-[15px] font-semibold text-[var(--ff-text-primary)] group-hover:text-[var(--ff-cta)] transition-colors line-clamp-2 min-h-[2.45rem] sm:min-h-[2.6rem] leading-[1.35]">
             <Link
               href={`/products/${product.idProduk}`}
               className="focus:outline-none after:content-[''] after:absolute after:inset-0"
@@ -408,110 +249,95 @@ export default function ProductCard({
             </Link>
           </h3>
 
-          {/* Info Stok & Grosir B2B dipindahkan ke tubuh kartu agar foto tetap bersih */}
-          <div className="w-full flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs tabular-nums">
+          {hasValidWeight && (
+            <p className="text-xs text-[var(--ff-text-tertiary)] tabular-nums">
+              {formatGramLabel(product.berat)}
+            </p>
+          )}
+
+          <div className="mt-auto pt-1 space-y-1 w-full">
+            <PriceBlock
+              product={product}
+              promoPercent={promoPercent}
+              isOutOfStock={isOutOfStock}
+              reservePromoSpace
+            />
+
             {isOutOfStock ? (
-              <span className="font-semibold text-[#5F6479]">Stok habis</span>
-            ) : isClearance ? (
-              <span className="font-medium text-[#D94E00]">
-                {stokClearance > 0
-                  ? `Sisa ${stokClearance} promo`
-                  : `Stok: ${stock} unit`}
-              </span>
+              <p className="text-xs font-medium text-[var(--ff-text-tertiary)]">
+                Stok habis
+              </p>
+            ) : isCriticalStock ? (
+              <p className="text-xs font-semibold text-[var(--ff-danger-text)] tabular-nums">
+                Sisa {stock} pack
+              </p>
+            ) : showLowStockLine ? (
+              <p className="text-xs font-medium text-[var(--ff-deal-text)] tabular-nums">
+                Sisa {stock} pack
+              </p>
             ) : (
-              <span
-                className={`font-semibold ${
-                  isLowStock ? 'text-[#D94E00]' : 'text-[#0F5132]'
-                }`}
-              >
-                Stok: {stock} unit
-              </span>
+              <p className="inline-flex items-center gap-1.5 text-xs text-[var(--ff-text-secondary)] tabular-nums">
+                <span
+                  aria-hidden="true"
+                  className="w-1.5 h-1.5 rounded-full bg-[var(--ff-success)] shrink-0"
+                />
+                <span>Stok {formatAngka(stock)} pack</span>
+              </p>
             )}
 
-            {(isB2B || hasTiering) && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200/70 text-[#3730A3] font-semibold">
-                <Layers className="w-3 h-3 shrink-0" />
-                <span>Grosir B2B</span>
-              </span>
+            {lowestTier && !isOutOfStock && (
+              <p className="text-xs text-[var(--ff-text-secondary)] tabular-nums truncate">
+                Grosir mulai {formatRupiah(lowestTier.hargaPerUnit)} (≥{' '}
+                {lowestTier.minQty} pcs)
+              </p>
             )}
           </div>
         </div>
 
-        <div className="pt-3 border-t border-[#E6E8F0] space-y-3 w-full mt-auto">
-          {/* 3. Baris Harga (Tanpa truncate, tanpa ellipsis, tidak pernah terpotong) */}
-          <div className="w-full flex flex-col gap-1">
-            {originalPrice && discountPercent > 0 ? (
-              <div className="w-full flex flex-wrap items-center gap-2 min-h-[22px]">
-                <span className="text-[13px] leading-tight text-[#64748B] line-through font-medium tabular-nums">
-                  {formatRupiah(originalPrice)}
-                </span>
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-orange-50 text-[#D94E00] border border-orange-200/80 text-xs font-semibold leading-none tabular-nums">
-                  -{discountPercent}%
-                </span>
-              </div>
+        {/* Aksi di atas stretched-link */}
+        <div className="relative z-10 pt-2 border-t border-[var(--ff-border)] w-full space-y-1.5 mt-auto">
+          <button
+            type="button"
+            disabled={isOutOfStock}
+            onClick={handleAddToCart}
+            aria-label={
+              isOutOfStock
+                ? `${product.namaProduk} stok habis`
+                : `Tambah ${product.namaProduk} ke keranjang`
+            }
+            className={`w-full min-h-[44px] px-3 rounded-[10px] text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-[background-color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ff-cta)] ${
+              isOutOfStock
+                ? 'bg-[var(--ff-bg)] text-[var(--ff-text-tertiary)] border border-[var(--ff-border)] cursor-not-allowed'
+                : added
+                  ? 'bg-[var(--ff-success-text)] text-white cursor-pointer'
+                  : 'bg-[var(--ff-cta)] hover:bg-[var(--ff-cta-hover)] text-white active:scale-[0.98] cursor-pointer'
+            }`}
+          >
+            {isOutOfStock ? (
+              <span>Stok habis</span>
+            ) : added ? (
+              <>
+                <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Ditambahkan</span>
+              </>
             ) : (
-              <div className="w-full min-h-[22px]" aria-hidden="true" />
+              <>
+                <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Tambah</span>
+              </>
             )}
+          </button>
 
-            <div className="w-full flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <span
-                className={`text-[20px] @[240px]:text-[21px] tabular-nums leading-tight ${
-                  isOutOfStock
-                    ? 'text-slate-400 font-bold'
-                    : 'text-slate-900 font-extrabold tracking-tight'
-                }`}
-              >
-                {formatRupiah(effectivePrice)}
-              </span>
-              <span className="text-xs font-medium text-[#64748B]">
-                Harga satuan
-              </span>
-            </div>
-          </div>
-
-          {/* 4. Baris Tombol: relative z-10 di atas stretched-link agar aksi tombol tidak memicu navigasi kartu */}
-          <div className="relative z-10 w-full flex items-center gap-2">
-            <button
-              type="button"
-              disabled={isOutOfStock}
-              onClick={handleAddToCart}
-              aria-label={
-                isOutOfStock
-                  ? `${product.namaProduk} habis`
-                  : `Tambah ${product.namaProduk} ke keranjang`
-              }
-              className={`flex-1 min-w-0 h-10 @[220px]:h-11 px-2 @[220px]:px-3 rounded-xl text-xs @[210px]:text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
-                isOutOfStock
-                  ? 'bg-slate-100 text-[#5F6479] cursor-not-allowed'
-                  : added
-                    ? 'bg-[#0F5132] border border-transparent text-white'
-                    : 'bg-[#4737FF] hover:bg-[#3529BF] text-white shadow-sm shadow-[#4737FF]/25 active:scale-[0.98]'
-              }`}
-            >
-              {added ? (
-                <>
-                  <Check className="w-4 h-4 shrink-0" />
-                  <span>Masuk</span>
-                </>
-              ) : (
-                <>
-                  <ShoppingBag className="hidden @[210px]:inline-block w-4 h-4 shrink-0" />
-                  <span>+ Keranjang</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleAskProduct}
-              title={`Tanya admin tentang ${product.namaProduk}`}
-              aria-label="Tanya admin tentang produk ini"
-              className="h-10 w-10 @[220px]:h-11 @[220px]:w-11 @[280px]:w-auto @[280px]:px-3.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:border-indigo-300 hover:text-indigo-700 hover:bg-indigo-50/40 text-sm font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
-            >
-              <MessageCircleQuestion className="w-4 h-4 shrink-0" />
-              <span className="hidden @[280px]:inline">Tanya</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleAskProduct}
+            title={`Tanya admin tentang ${product.namaProduk}`}
+            aria-label={`Tanya admin tentang ${product.namaProduk}`}
+            className="w-full min-h-[36px] rounded-lg text-xs font-medium text-[var(--ff-text-secondary)] hover:text-[var(--ff-cta)] hover:bg-[var(--ff-bg)] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ff-cta)]"
+          >
+            <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Tanya admin</span>
+          </button>
         </div>
       </div>
     </article>

@@ -17,12 +17,8 @@ import {
   Plus,
   ShoppingBag,
   AlertCircle,
-  Scale,
-  Box,
   Check,
-  ShieldCheck,
   Truck,
-  Clock,
   ChevronRight,
   ChevronDown,
   ZoomIn,
@@ -30,29 +26,30 @@ import {
   Trash2,
   ArrowRight,
   RefreshCw,
-  Layers,
 } from 'lucide-react';
 import { api } from '@/lib/axios';
 import {
   evaluateCartItemPricing,
-  formatRupiah,
   getErrorMessage,
   getProductStock,
   hasExplicitStock,
 } from '@/lib/utils';
+import { formatAngka, formatRupiah } from '@/lib/format';
 import { ProductCatalogResponse } from '@/types/api';
 import { isCartItemAvailable, useCartStore } from '@/store/cart-store';
 import { useAuthStore } from '@/store/auth-store';
 import { useBodyScrollLock } from '@/hooks/use-body-scroll-lock';
 import ShopSidebar from '@/components/shop/sidebar';
+import ShopHeader from '@/components/shop/shop-header';
 import ShopFooter from '@/components/shop/footer';
+import QuantityStepper from '@/components/shop/quantity-stepper';
+import EmptyState from '@/components/shop/empty-state';
 import ProductCard, {
   formatGramLabel,
   extractProductPromo,
   resolveProductImageUrl,
 } from '@/components/shop/product-card';
 
-const numberFormatterId = new Intl.NumberFormat('id-ID');
 const emptySubscribe = () => () => {};
 
 interface ParsedDescriptionSection {
@@ -307,7 +304,6 @@ function ProductDetailInner({ productId }: { productId: string }) {
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
   const [toastProduct, setToastProduct] = useState<string | null>(null);
-  const [isSummaryExpanded, setIsSummaryExpanded] = useState(false);
   const [selectedTabKey, setActiveTabKey] =
     useState<ParsedDescriptionSection['key']>('deskripsi');
 
@@ -536,93 +532,69 @@ function ProductDetailInner({ productId }: { productId: string }) {
 
   return (
     <div className="lezzat-shell">
-      <ShopSidebar />
+      <ShopSidebar hideMobileTopbar />
 
-      <main className="lezzat-main pb-28 md:pb-12">
-        <div className="max-w-[1200px] mx-auto space-y-6">
-          {/* Topbar: Breadcrumb + Tombol Keranjang yang Membuka Drawer */}
-          <div className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-            <nav
-              aria-label="Breadcrumb"
-              className="flex items-center flex-wrap gap-1.5 text-xs text-[#5F6479] min-w-0"
+      <main className="lezzat-main pb-28 md:pb-20">
+        <ShopHeader />
+
+        <div className="max-w-[1200px] mx-auto pt-5 sm:pt-6 space-y-6">
+          {/* Breadcrumb Ringkas di Bawah Header */}
+          <nav
+            aria-label="Breadcrumb"
+            className="flex items-center flex-wrap gap-1.5 text-xs text-[var(--ff-text-tertiary)] min-w-0"
+          >
+            <Link
+              href="/"
+              className="font-medium text-[var(--ff-text-secondary)] hover:text-[var(--ff-primary)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--ff-primary)] rounded"
             >
-              <Link
-                href="/"
-                className="font-semibold text-[#4B5068] hover:text-[#4737FF] transition-colors focus-visible:outline-2 focus-visible:outline-[#4737FF] rounded"
-              >
-                Beranda
-              </Link>
+              Beranda
+            </Link>
 
-              {product?.kategori && (
-                <>
-                  <ChevronRight className="w-3.5 h-3.5 text-[#5F6479] shrink-0" />
-                  <Link
-                    href={`/?kategori=${encodeURIComponent(
-                      product.kategori
-                    )}#katalog-produk`}
-                    className="font-semibold text-[#4B5068] hover:text-[#4737FF] transition-colors truncate max-w-[160px] focus-visible:outline-2 focus-visible:outline-[#4737FF] rounded"
-                  >
-                    {product.kategori}
-                  </Link>
-                </>
-              )}
+            {product?.kategori && (
+              <>
+                <ChevronRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <Link
+                  href={`/?kategori=${encodeURIComponent(
+                    product.kategori
+                  )}#katalog`}
+                  className="font-medium text-[var(--ff-text-secondary)] hover:text-[var(--ff-primary)] transition-colors truncate max-w-[180px] focus-visible:outline-2 focus-visible:outline-[var(--ff-primary)] rounded"
+                >
+                  {product.kategori}
+                </Link>
+              </>
+            )}
 
-              {product?.namaProduk && (
-                <>
-                  <ChevronRight className="w-3.5 h-3.5 text-[#5F6479] shrink-0" />
-                  <Link
-                    href={`/products/${product.idProduk}`}
-                    aria-current="page"
-                    className="font-bold text-[#171725] truncate max-w-[200px] sm:max-w-[300px] focus-visible:outline-2 focus-visible:outline-[#4737FF] rounded"
-                  >
-                    {product.namaProduk}
-                  </Link>
-                </>
-              )}
-            </nav>
-
-            <button
-              type="button"
-              onClick={() => setIsCartDrawerOpen(true)}
-              aria-label={
-                cartProductCount > 0
-                  ? `Buka keranjang belanja (${cartProductCount} produk)`
-                  : 'Buka keranjang belanja'
-              }
-              className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-sm font-semibold shadow-2xs transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
-            >
-              <ShoppingBag className="w-4 h-4" />
-              <span>Keranjang</span>
-              {cartProductCount > 0 && (
-                <span className="px-2 py-0.5 rounded-md bg-white text-[#C2410C] text-xs font-bold tabular-nums">
-                  {cartProductCount}
+            {product?.namaProduk && (
+              <>
+                <ChevronRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span
+                  aria-current="page"
+                  className="font-semibold text-[var(--ff-text-primary)] truncate max-w-[220px] sm:max-w-[360px]"
+                >
+                  {product.namaProduk}
                 </span>
-              )}
-            </button>
-          </div>
+              </>
+            )}
+          </nav>
 
           {/* Skeleton Loading Hero */}
           {isLoading && (
             <section
               aria-busy="true"
               aria-label="Memuat detail produk"
-              className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-5 sm:p-7 animate-pulse"
+              className="bg-[var(--ff-surface)] rounded-[12px] border border-[var(--ff-border)] shadow-xs p-5 sm:p-7"
             >
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10">
                 <div className="lg:col-span-5">
-                  <div className="aspect-square w-full rounded-2xl bg-slate-100" />
+                  <div className="aspect-square w-full rounded-[12px] ff-shimmer" />
                 </div>
                 <div className="lg:col-span-7 space-y-4">
-                  <div className="h-6 w-28 rounded-lg bg-slate-100" />
-                  <div className="h-9 w-4/5 rounded-lg bg-slate-100" />
-                  <div className="h-8 w-40 rounded-lg bg-slate-100" />
-                  <div className="flex gap-2">
-                    <div className="h-7 w-32 rounded-lg bg-slate-100" />
-                    <div className="h-7 w-36 rounded-lg bg-slate-100" />
-                  </div>
-                  <div className="h-20 w-full rounded-xl bg-slate-100" />
-                  <div className="h-16 w-full rounded-xl bg-slate-100" />
-                  <div className="h-12 w-full rounded-xl bg-slate-100" />
+                  <div className="h-8 w-4/5 rounded ff-shimmer" />
+                  <div className="h-8 w-40 rounded ff-shimmer" />
+                  <div className="h-4 w-3/4 rounded ff-shimmer" />
+                  <div className="h-20 w-full rounded-[12px] ff-shimmer" />
+                  <div className="h-16 w-full rounded-[12px] ff-shimmer" />
+                  <div className="h-12 w-full rounded-[10px] ff-shimmer" />
                 </div>
               </div>
             </section>
@@ -630,55 +602,51 @@ function ProductDetailInner({ productId }: { productId: string }) {
 
           {/* Error State & Produk Tidak Ditemukan */}
           {!isLoading && (isError || !product) && (
-            <section className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-8 text-center max-w-md mx-auto my-6 space-y-4">
-              <div className="w-12 h-12 rounded-2xl bg-slate-100 text-[#4B5068] flex items-center justify-center mx-auto">
-                <AlertCircle className="w-6 h-6 text-[#C2410C]" />
-              </div>
-              <div className="space-y-1">
-                <h1 className="font-heading text-lg font-extrabold text-[#171725]">
-                  Produk Tidak Ditemukan
-                </h1>
-                <p className="text-sm text-[#4B5068] leading-relaxed">
-                  {getErrorMessage(
-                    error,
-                    'Maaf, produk yang Anda cari sedang tidak tersedia atau gagal dimuat.'
-                  )}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => refetch()}
-                  className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#171725] text-sm font-semibold transition-colors cursor-pointer"
-                >
-                  <RefreshCw className="w-4 h-4" />
-                  <span>Coba lagi</span>
-                </button>
-                <Link
-                  href="/"
-                  className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-sm font-bold transition-colors"
-                >
-                  <span>Kembali ke Katalog</span>
-                </Link>
-              </div>
-            </section>
+            <EmptyState
+              tone="danger"
+              icon={<AlertCircle className="w-6 h-6" aria-hidden="true" />}
+              title="Produk tidak ditemukan"
+              description={getErrorMessage(
+                error,
+                'Maaf, produk yang Anda cari sedang tidak tersedia atau gagal dimuat.'
+              )}
+              action={
+                <>
+                  <button
+                    type="button"
+                    onClick={() => refetch()}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2.5 rounded-[10px] bg-[var(--ff-surface)] hover:bg-[var(--ff-bg)] border border-[var(--ff-border)] text-[var(--ff-text-primary)] text-sm font-semibold transition-colors cursor-pointer"
+                  >
+                    <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                    <span>Coba lagi</span>
+                  </button>
+                  <Link
+                    href="/"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-5 py-2.5 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white text-sm font-semibold transition-colors"
+                  >
+                    <span>Kembali ke katalog</span>
+                  </Link>
+                </>
+              }
+              className="my-6"
+            />
           )}
 
           {/* Konten Utama Produk */}
           {!isLoading && !isError && product && (
             <>
-              {/* Hero Produk Dua Kolom (Galeri ±45% / 5 kol, Info ±55% / 7 kol, gap 32-40px) */}
-              <section className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-5 sm:p-7">
+              {/* Hero Produk Dua Kolom */}
+              <section className="bg-[var(--ff-surface)] rounded-[12px] border border-[var(--ff-border)] shadow-xs p-5 sm:p-7">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
-                  {/* Kolom Kiri: Galeri Foto (Sticky di Desktop) */}
-                  <div className="lg:col-span-5 lg:sticky lg:top-6 space-y-3">
-                    <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-slate-50 border border-[#E6E8F0] flex items-center justify-center group">
+                  {/* Kolom Kiri: Galeri Foto */}
+                  <div className="lg:col-span-5 lg:sticky lg:top-20 space-y-3">
+                    <div className="relative aspect-square w-full rounded-[12px] overflow-hidden bg-[var(--ff-bg)] border border-[var(--ff-border)] flex items-center justify-center group">
                       {activeImageUrl ? (
                         <button
                           type="button"
                           onClick={() => setIsLightboxOpen(true)}
                           aria-label={`Perbesar foto ${product.namaProduk}`}
-                          className="w-full h-full relative block cursor-zoom-in focus-visible:outline-2 focus-visible:outline-[#4737FF]"
+                          className="w-full h-full relative block cursor-zoom-in focus-visible:outline-2 focus-visible:outline-[var(--ff-primary)]"
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
@@ -686,22 +654,22 @@ function ProductDetailInner({ productId }: { productId: string }) {
                             alt={product.namaProduk}
                             className="w-full h-full object-cover motion-safe:group-hover:scale-[1.03] transition-transform duration-300 motion-reduce:transition-none"
                           />
-                          <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/95 backdrop-blur-xs text-[#171725] text-xs font-semibold shadow-2xs opacity-95 group-hover:opacity-100 transition-opacity">
-                            <ZoomIn className="w-3.5 h-3.5 text-[#4737FF]" />
+                          <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--ff-surface)]/95 border border-[var(--ff-border)] text-[var(--ff-text-primary)] text-xs font-semibold shadow-xs">
+                            <ZoomIn className="w-3.5 h-3.5 text-[var(--ff-primary)]" aria-hidden="true" />
                             <span>Perbesar</span>
                           </span>
                         </button>
                       ) : (
-                        <div className="flex flex-col items-center justify-center text-[#4737FF]/45 p-6 text-center">
-                          <Snowflake className="w-16 h-16 mb-2" />
-                          <span className="text-xs font-semibold text-[#5F6479]">
+                        <div className="flex flex-col items-center justify-center text-[var(--ff-text-tertiary)] p-6 text-center">
+                          <Snowflake className="w-14 h-14 mb-2" aria-hidden="true" />
+                          <span className="text-xs font-medium">
                             {product.kategori || 'Lezzat Frozen Food'}
                           </span>
                         </div>
                       )}
                     </div>
 
-                    {/* Thumbnail Galeri jika produk memiliki lebih dari 1 gambar */}
+                    {/* Thumbnail Galeri */}
                     {galleryImages.length > 1 && (
                       <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
                         {galleryImages.map((imgUrl, idx) => {
@@ -712,10 +680,10 @@ function ProductDetailInner({ productId }: { productId: string }) {
                               type="button"
                               onClick={() => setSelectedImageIdx(idx)}
                               aria-label={`Pilih gambar ${idx + 1} untuk ${product.namaProduk}`}
-                              className={`w-16 h-16 rounded-xl overflow-hidden border shrink-0 cursor-pointer transition-all focus-visible:outline-2 focus-visible:outline-[#4737FF] ${
+                              className={`w-16 h-16 rounded-[10px] overflow-hidden border shrink-0 cursor-pointer transition-[border-color,opacity] duration-150 focus-visible:outline-2 focus-visible:outline-[var(--ff-primary)] ${
                                 isSelected
-                                  ? 'border-[#4737FF] ring-2 ring-[#4737FF]/20'
-                                  : 'border-[#E6E8F0] opacity-75 hover:opacity-100'
+                                  ? 'border-[var(--ff-primary)] ring-2 ring-[var(--ff-primary)]/20'
+                                  : 'border-[var(--ff-border)] opacity-75 hover:opacity-100'
                               }`}
                             >
                               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -731,271 +699,205 @@ function ProductDetailInner({ productId }: { productId: string }) {
                     )}
                   </div>
 
-                  {/* Kolom Kanan: Informasi Produk, Kepercayaan, Spesifikasi & Pembelian */}
+                  {/* Kolom Kanan: Info, Harga, Spesifikasi & Pembelian */}
                   <div className="lg:col-span-7 space-y-5">
-                    {/* Chip Kategori & Nama Produk */}
                     <div className="space-y-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Link
-                          href={`/?kategori=${encodeURIComponent(
-                            product.kategori || ''
-                          )}#katalog-produk`}
-                          className="inline-block px-2.5 py-1 rounded-lg bg-[#4737FF]/10 text-[#4737FF] text-xs font-bold hover:bg-[#4737FF]/15 transition-colors"
-                        >
-                          {product.kategori || 'Frozen Food'}
-                        </Link>
+                      {discountPercent > 0 && (
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-[var(--ff-accent)] text-white text-xs font-semibold tabular-nums">
+                          {labelDeal || `Hemat ${discountPercent}%`}
+                        </span>
+                      )}
 
-                        {discountPercent > 0 && (
-                          <span className="inline-block px-2.5 py-1 rounded-lg bg-[#C2410C] text-white text-xs font-bold tabular-nums">
-                            {labelDeal || `Promo -${discountPercent}%`}
-                          </span>
-                        )}
-                      </div>
-
-                      <h1 className="font-heading text-2xl sm:text-3xl font-extrabold text-[#171725] line-clamp-2 leading-tight">
+                      <h1 className="font-heading text-2xl sm:text-[28px] font-bold tracking-[-0.015em] text-[var(--ff-text-primary)] leading-tight">
                         {product.namaProduk}
                       </h1>
                     </div>
 
-                    {/* Harga Utama & Deretan Chip Kepercayaan */}
-                    <div className="space-y-3 pb-4 border-b border-[#E6E8F0]">
+                    {/* Harga & Baris Info Ringkas (tanpa blok chip) */}
+                    <div className="space-y-3 pb-4 border-b border-[var(--ff-border)]">
                       <div className="flex items-baseline flex-wrap gap-2.5 tabular-nums">
                         <span
-                          className={`font-heading text-2xl sm:text-3xl font-extrabold ${
-                            originalPrice ? 'text-[#C2410C]' : 'text-[#4737FF]'
+                          className={`font-heading text-2xl sm:text-[28px] font-bold ${
+                            originalPrice
+                              ? 'text-[var(--ff-accent-text)]'
+                              : 'text-[var(--ff-text-primary)]'
                           }`}
                         >
                           {formatRupiah(finalPrice || product.hargaEceran)}
                         </span>
                         {originalPrice && (
-                          <span className="text-sm text-[#5F6479] line-through font-semibold">
+                          <span className="text-sm text-[var(--ff-text-tertiary)] line-through font-normal">
                             {formatRupiah(originalPrice)}
                           </span>
                         )}
-                        <span className="text-xs text-[#5F6479] font-medium">
+                        <span className="text-xs text-[var(--ff-text-tertiary)] font-medium">
                           / {formatGramLabel(product.berat)}
                         </span>
                       </div>
 
-                      {/* Baris Chip Kepercayaan (Maks 4, satu baris, boleh wrap) */}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-[#0F5132] text-xs font-bold">
-                          <Snowflake className="w-3.5 h-3.5 shrink-0" />
-                          <span>-18°C Rantai Dingin</span>
-                        </span>
-
-                        {showHalalChip && (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-[#0F5132] text-xs font-bold">
-                            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                            <span>100% Halal</span>
-                          </span>
-                        )}
-
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-[#171725] text-xs font-semibold">
-                          <Truck className="w-3.5 h-3.5 text-[#4737FF] shrink-0" />
-                          <span>Gratis ongkir ≤ 5 km</span>
-                        </span>
-
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-[#171725] text-xs font-semibold">
-                          <Clock className="w-3.5 h-3.5 text-[#4737FF] shrink-0" />
-                          <span>Sameday sebelum 15.00 WIB</span>
-                        </span>
-                      </div>
+                      <p className="text-xs sm:text-[13px] text-[var(--ff-text-secondary)] leading-relaxed tabular-nums">
+                        {[
+                          'Suhu simpan -18°C',
+                          showHalalChip ? 'Halal dan higienis' : null,
+                          'Gratis ongkir ≤ 5 km',
+                          'Sameday sebelum 15.00 WIB',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
                     </div>
 
-                    {/* Ringkasan Deskripsi 3-4 Baris + Baca Selengkapnya */}
+                    {/* Ringkasan Deskripsi + Satu Tautan Detail Lengkap */}
                     <div className="space-y-1.5">
-                      <p
-                        className={`text-sm sm:text-base text-[#4B5068] leading-relaxed max-w-[65ch] ${
-                          isSummaryExpanded ? '' : 'line-clamp-3'
-                        }`}
-                      >
+                      <p className="text-sm sm:text-base text-[var(--ff-text-secondary)] leading-relaxed max-w-[65ch] line-clamp-3">
                         {parsedDescription.sections[0]?.rawContent ||
                           parsedDescription.fullText}
                       </p>
                       {parsedDescription.fullText.length > 160 && (
-                        <div className="flex items-center gap-3">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setIsSummaryExpanded((prev) => !prev)
-                            }
-                            className="text-xs font-bold text-[#4737FF] hover:underline cursor-pointer focus-visible:outline-2 focus-visible:outline-[#4737FF] rounded"
-                          >
-                            {isSummaryExpanded
-                              ? 'Ringkas tampilan'
-                              : 'Baca selengkapnya'}
-                          </button>
-                          <a
-                            href="#informasi-produk"
-                            className="text-xs font-semibold text-[#4B5068] hover:text-[#4737FF]"
-                          >
-                            Lihat detail lengkap ↓
-                          </a>
-                        </div>
+                        <a
+                          href="#informasi-produk"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ff-primary)] hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--ff-primary)] rounded"
+                        >
+                          <span>Lihat detail lengkap</span>
+                        </a>
                       )}
                     </div>
 
-                    {/* Grid Spesifikasi (Volume 0 ml otomatis disembunyikan) */}
-                    <div
-                      className={`grid gap-3 p-3.5 rounded-xl bg-slate-50 border border-[#E6E8F0] text-xs ${
-                        hasValidVolume
-                          ? 'grid-cols-2 sm:grid-cols-3'
-                          : 'grid-cols-2'
-                      }`}
-                    >
-                      <div className="space-y-0.5">
-                        <span className="text-[#5F6479] flex items-center gap-1">
-                          <Scale className="w-3.5 h-3.5 text-[#4737FF]" />
-                          <span>Berat Bersih</span>
-                        </span>
-                        <span className="font-bold text-[#171725] block text-sm tabular-nums">
+                    {/* Daftar Spesifikasi Ringkas Satu Blok */}
+                    <dl className="rounded-[12px] bg-[var(--ff-bg)] border border-[var(--ff-border)] divide-y divide-[var(--ff-border)] text-sm">
+                      <div className="px-4 py-2.5 flex items-center justify-between gap-4">
+                        <dt className="text-[var(--ff-text-secondary)]">
+                          Berat bersih
+                        </dt>
+                        <dd className="font-semibold text-[var(--ff-text-primary)] tabular-nums">
                           {formatGramLabel(product.berat)}
-                        </span>
+                        </dd>
                       </div>
 
                       {hasValidVolume && (
-                        <div className="space-y-0.5">
-                          <span className="text-[#5F6479] flex items-center gap-1">
-                            <Box className="w-3.5 h-3.5 text-[#4737FF]" />
-                            <span>Volume</span>
-                          </span>
-                          <span className="font-bold text-[#171725] block text-sm tabular-nums">
-                            {numberFormatterId.format(Number(product.volume))}{' '}
-                            ml
-                          </span>
+                        <div className="px-4 py-2.5 flex items-center justify-between gap-4">
+                          <dt className="text-[var(--ff-text-secondary)]">
+                            Volume
+                          </dt>
+                          <dd className="font-semibold text-[var(--ff-text-primary)] tabular-nums">
+                            {formatAngka(Number(product.volume))} ml
+                          </dd>
                         </div>
                       )}
 
-                      <div className="space-y-0.5">
-                        <span className="text-[#5F6479] block">
-                          Status Ketersediaan
-                        </span>
-                        {isOutOfStock ? (
-                          <span className="inline-block px-2 py-0.5 rounded-lg bg-slate-200 text-[#171725] font-bold text-xs">
-                            Stok habis
-                          </span>
-                        ) : isLowStock ? (
-                          <span className="inline-block px-2 py-0.5 rounded-lg bg-[#C2410C] text-white font-bold text-xs tabular-nums">
-                            Stok terbatas ({numberFormatterId.format(safeStock)}{' '}
-                            unit)
-                          </span>
-                        ) : explicitStock ? (
-                          <span className="font-bold text-[#0F5132] block text-sm tabular-nums">
-                            Tersedia ({numberFormatterId.format(safeStock)}{' '}
-                            unit)
-                          </span>
-                        ) : (
-                          <span className="font-bold text-[#0F5132] block text-sm">
-                            Tersedia &amp; Siap Kirim
-                          </span>
-                        )}
+                      <div className="px-4 py-2.5 flex items-center justify-between gap-4">
+                        <dt className="text-[var(--ff-text-secondary)]">
+                          Ketersediaan
+                        </dt>
+                        <dd className="tabular-nums">
+                          {isOutOfStock ? (
+                            <span className="font-semibold text-[var(--ff-text-tertiary)]">
+                              Stok habis
+                            </span>
+                          ) : isLowStock ? (
+                            <span className="font-semibold text-[var(--ff-accent-text)]">
+                              Sisa {formatAngka(safeStock)} pack
+                            </span>
+                          ) : explicitStock ? (
+                            <span className="font-semibold text-[var(--ff-success-text)]">
+                              Tersedia ({formatAngka(safeStock)} pack)
+                            </span>
+                          ) : (
+                            <span className="font-semibold text-[var(--ff-success-text)]">
+                              Tersedia
+                            </span>
+                          )}
+                        </dd>
                       </div>
-                    </div>
+                    </dl>
 
-                    {/* Tabel Harga Bertingkat B2B (Hanya muncul jika user B2B dan datanya tersedia) */}
+                    {/* Tabel Harga Bertingkat B2B Tenang */}
                     {b2bTiers.length > 0 && (
-                      <div className="rounded-xl bg-[#4737FF]/5 border border-[#4737FF]/15 p-3.5 space-y-2">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-[#4737FF]">
-                          <Layers className="w-4 h-4" />
-                          <span>Harga Khusus Mitra B2B</span>
+                      <div className="rounded-[12px] border border-[var(--ff-border)] overflow-hidden">
+                        <div className="px-4 py-2.5 bg-[var(--ff-bg)] border-b border-[var(--ff-border)]">
+                          <h2 className="text-xs sm:text-[13px] font-semibold text-[var(--ff-text-primary)]">
+                            Harga khusus mitra B2B
+                          </h2>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs tabular-nums">
-                          {b2bTiers.map((tier) => (
-                            <div
-                              key={tier.minQty}
-                              className="bg-white rounded-xl px-3 py-2 flex items-center justify-between border border-[#E6E8F0]"
-                            >
-                              <span className="font-semibold text-[#171725]">
-                                {tier.label || `Min. ${tier.minQty} unit`}
-                              </span>
-                              <span className="font-extrabold text-[#4737FF]">
-                                {formatRupiah(tier.price)} / unit
-                              </span>
-                            </div>
-                          ))}
-                        </div>
+                        <table className="w-full text-sm tabular-nums">
+                          <thead className="bg-[var(--ff-surface)] border-b border-[var(--ff-border)] text-xs text-[var(--ff-text-tertiary)]">
+                            <tr>
+                              <th className="text-left font-medium px-4 py-2">
+                                Minimal pembelian
+                              </th>
+                              <th className="text-right font-medium px-4 py-2">
+                                Harga per unit
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[var(--ff-border)] bg-[var(--ff-surface)]">
+                            {b2bTiers.map((tier) => (
+                              <tr key={tier.minQty}>
+                                <td className="px-4 py-2.5 text-[var(--ff-text-secondary)]">
+                                  {tier.label || `Min. ${tier.minQty} unit`}
+                                </td>
+                                <td className="px-4 py-2.5 text-right font-semibold text-[var(--ff-text-primary)]">
+                                  {formatRupiah(tier.price)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
                       </div>
                     )}
 
-                    {/* Kotak Informasi Pengiriman */}
-                    <div className="rounded-xl bg-slate-50 border border-[#E6E8F0] p-3.5 flex items-start gap-3 text-xs">
-                      <div className="w-9 h-9 rounded-xl bg-[#4737FF]/10 text-[#4737FF] flex items-center justify-center shrink-0 mt-0.5">
-                        <Truck className="w-4 h-4" />
-                      </div>
-                      <div className="space-y-1 text-[#4B5068] leading-relaxed">
-                        <p className="font-bold text-[#171725]">
-                          Estimasi tiba: hari ini jika dipesan sebelum 15.00 WIB
-                        </p>
-                        <p>
-                          Gratis ongkir untuk jarak ≤ 5 km dengan kurir motor
-                          toko berinsulasi (jam operasional 09.00–21.00 WIB).
-                          Mendukung pengiriman hingga radius 50 km.
-                        </p>
-                      </div>
-                    </div>
+                    {/* Estimasi Tiba: Satu Baris Berikon */}
+                    <p className="flex items-center gap-2 text-xs sm:text-sm text-[var(--ff-text-secondary)] tabular-nums">
+                      <Truck
+                        className="w-4 h-4 text-[var(--ff-primary)] shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        Estimasi tiba hari ini untuk pesanan sebelum 15.00 WIB
+                        (operasional 09.00–21.00 WIB, radius hingga 50 km).
+                      </span>
+                    </p>
 
-                    {/* Area Beli (Stepper + Tombol Utama 48px + Subtotal) */}
+                    {/* Area Beli (Stepper Bersama + Tombol Utama Indigo + Subtotal) */}
                     <div className="pt-2 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                        <span className="font-semibold text-[#4B5068]">
-                          Atur jumlah pembelian:
+                        <span className="font-medium text-[var(--ff-text-secondary)]">
+                          Jumlah pembelian
                         </span>
-                        <span className="font-bold text-[#171725] tabular-nums">
-                          Subtotal:{' '}
-                          <strong className="text-base font-extrabold text-[#4737FF]">
+                        <span className="font-medium text-[var(--ff-text-secondary)] tabular-nums">
+                          Subtotal{' '}
+                          <strong className="text-base font-bold text-[var(--ff-text-primary)]">
                             {formatRupiah(currentSubtotal)}
                           </strong>
                         </span>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-3">
-                        {/* Stepper Jumlah (Tinggi 48px / h-12) */}
-                        <div className="inline-flex items-center justify-between rounded-xl border border-[#E6E8F0] bg-slate-50 px-1.5 h-12 min-w-[140px]">
-                          <button
-                            type="button"
-                            disabled={isOutOfStock || qty <= 1}
-                            onClick={() => setQty((q) => Math.max(1, q - 1))}
-                            aria-label="Kurangi jumlah"
-                            className="w-10 h-10 rounded-xl flex items-center justify-center text-[#171725] hover:text-[#4737FF] hover:bg-white disabled:opacity-35 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#4737FF]"
-                          >
-                            <Minus className="w-4 h-4" />
-                          </button>
-                          <span
-                            aria-live="polite"
-                            className="text-sm font-extrabold text-[#171725] min-w-[28px] text-center tabular-nums"
-                          >
-                            {numberFormatterId.format(qty)}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={isOutOfStock || qty >= safeStock}
-                            onClick={() =>
-                              setQty((q) => Math.min(safeStock, q + 1))
-                            }
-                            aria-label="Tambah jumlah"
-                            className="w-10 h-10 rounded-xl flex items-center justify-center text-[#171725] hover:text-[#4737FF] hover:bg-white disabled:opacity-35 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#4737FF]"
-                          >
-                            <Plus className="w-4 h-4" />
-                          </button>
-                        </div>
+                        <QuantityStepper
+                          value={qty}
+                          min={1}
+                          max={safeStock}
+                          disabled={isOutOfStock}
+                          onChange={setQty}
+                          itemName={product.namaProduk}
+                          size="md"
+                        />
 
-                        {/* Tombol Utama Tambah ke Keranjang (Tinggi 48px / h-12) */}
                         <button
                           type="button"
                           disabled={isOutOfStock}
                           onClick={handleAddMainProduct}
-                          className={`flex-1 min-w-[200px] h-12 inline-flex items-center justify-center gap-2 rounded-xl font-bold px-6 text-sm transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
+                          className={`flex-1 min-w-[200px] min-h-[44px] h-11 inline-flex items-center justify-center gap-2 rounded-[10px] font-semibold px-6 text-sm transition-[background-color,transform] duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ff-primary)] ${
                             isOutOfStock
-                              ? 'bg-slate-200 text-[#5F6479] cursor-not-allowed'
-                              : 'bg-[#4737FF] hover:bg-[#3529BF] text-white shadow-sm shadow-[#4737FF]/25 active:scale-[0.98]'
+                              ? 'bg-[var(--ff-bg)] text-[var(--ff-text-tertiary)] border border-[var(--ff-border)] cursor-not-allowed'
+                              : 'bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white active:scale-[0.98]'
                           }`}
                         >
-                          <ShoppingBag className="w-4 h-4" />
+                          <ShoppingBag className="w-4 h-4" aria-hidden="true" />
                           <span>
                             {isOutOfStock
-                              ? 'Stok Habis'
-                              : 'Tambah ke Keranjang'}
+                              ? 'Stok habis'
+                              : 'Tambah ke keranjang'}
                           </span>
                         </button>
                       </div>
@@ -1004,17 +906,16 @@ function ProductDetailInner({ productId }: { productId: string }) {
                 </div>
               </section>
 
-              {/* 3. Bagian Deskripsi Terstruktur (Tab di Desktop, Accordion di Mobile) */}
+              {/* 3. Bagian Deskripsi Terstruktur */}
               <section
                 id="informasi-produk"
-                className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-5 sm:p-6 space-y-4"
+                className="scroll-mt-20 bg-[var(--ff-surface)] rounded-[12px] border border-[var(--ff-border)] shadow-xs p-5 sm:p-6 space-y-4"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E6E8F0]">
-                  <h2 className="font-heading text-base sm:text-lg font-extrabold text-[#171725]">
-                    Informasi Lengkap Produk
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--ff-border)]">
+                  <h2 className="font-heading text-base sm:text-lg font-bold text-[var(--ff-text-primary)]">
+                    Informasi produk
                   </h2>
 
-                  {/* Navigasi Tab apabila teks memiliki penanda bagian */}
                   {parsedDescription.hasMarkers && (
                     <div
                       role="tablist"
@@ -1030,10 +931,10 @@ function ProductDetailInner({ productId }: { productId: string }) {
                             role="tab"
                             aria-selected={isActive}
                             onClick={() => setActiveTabKey(sec.key)}
-                            className={`min-h-[38px] px-3.5 py-2 rounded-full text-xs font-bold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#4737FF] ${
+                            className={`min-h-[38px] px-3.5 py-2 rounded-full text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--ff-primary)] ${
                               isActive
-                                ? 'bg-[#4737FF] text-white'
-                                : 'bg-slate-50 border border-[#E6E8F0] text-[#4B5068] hover:bg-slate-100'
+                                ? 'bg-[var(--ff-primary)] text-white'
+                                : 'bg-[var(--ff-surface)] border border-[var(--ff-border)] text-[var(--ff-text-secondary)] hover:text-[var(--ff-text-primary)]'
                             }`}
                           >
                             {sec.label}
@@ -1224,22 +1125,22 @@ function ProductDetailInner({ productId }: { productId: string }) {
               {!isLoadingCatalog &&
                 similarProducts.length === 0 &&
                 otherProducts.length === 0 && (
-                  <section className="bg-white rounded-2xl border border-[#E6E8F0] shadow-xs p-5 flex flex-wrap items-center justify-between gap-3">
+                  <section className="bg-[var(--ff-surface)] rounded-[12px] border border-[var(--ff-border)] shadow-xs p-5 flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="font-heading text-sm font-bold text-[#171725]">
+                      <h2 className="font-heading text-sm font-bold text-[var(--ff-text-primary)]">
                         Ingin melihat produk lainnya?
                       </h2>
-                      <p className="text-xs text-[#5F6479]">
-                        Temukan lebih banyak pilihan produk beku berkualitas di
-                        halaman utama kami.
+                      <p className="text-xs text-[var(--ff-text-tertiary)]">
+                        Temukan lebih banyak pilihan produk beku di halaman
+                        utama kami.
                       </p>
                     </div>
                     <Link
-                      href="/#katalog-produk"
-                      className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4737FF] hover:bg-[#3529BF] text-white text-xs font-semibold shadow-sm shadow-[#4737FF]/25 transition-all"
+                      href="/#katalog"
+                      className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white text-xs font-semibold transition-colors"
                     >
                       <span>Lihat katalog lengkap</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                     </Link>
                   </section>
                 )}
@@ -1252,76 +1153,64 @@ function ProductDetailInner({ productId }: { productId: string }) {
 
       {/* Sticky Bottom Bar untuk Layar Mobile (Safe-area padding, target sentuh >= 44px) */}
       {!isLoading && !isError && product && (
-        <div className="fixed bottom-0 left-0 right-0 z-30 md:hidden bg-white border-t border-[#E6E8F0] px-4 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-lg">
+        <div className="fixed bottom-0 left-0 right-0 z-30 md:hidden bg-[var(--ff-surface)] border-t border-[var(--ff-border)] px-4 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-sm">
           <div className="flex items-center justify-between gap-2.5 max-w-lg mx-auto">
             <div className="min-w-0">
-              <span className="text-xs text-[#5F6479] font-medium block leading-tight tabular-nums">
-                Subtotal ({numberFormatterId.format(qty)} item)
+              <span className="text-xs text-[var(--ff-text-tertiary)] font-medium block leading-tight tabular-nums">
+                Subtotal ({formatAngka(qty)} item)
               </span>
-              <span className="font-heading text-base font-extrabold text-[#4737FF] block truncate tabular-nums">
+              <span className="font-heading text-base font-bold text-[var(--ff-text-primary)] block truncate tabular-nums">
                 {formatRupiah(currentSubtotal)}
               </span>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              <div className="inline-flex items-center rounded-xl border border-[#E6E8F0] bg-slate-50 h-11">
-                <button
-                  type="button"
-                  disabled={isOutOfStock || qty <= 1}
-                  onClick={() => setQty((q) => Math.max(1, q - 1))}
-                  aria-label="Kurangi jumlah"
-                  className="w-11 h-11 rounded-l-xl flex items-center justify-center text-[#171725] disabled:opacity-35 cursor-pointer"
-                >
-                  <Minus className="w-4 h-4" />
-                </button>
-                <span className="text-sm font-extrabold text-[#171725] min-w-[24px] text-center tabular-nums">
-                  {numberFormatterId.format(qty)}
-                </span>
-                <button
-                  type="button"
-                  disabled={isOutOfStock || qty >= safeStock}
-                  onClick={() => setQty((q) => Math.min(safeStock, q + 1))}
-                  aria-label="Tambah jumlah"
-                  className="w-11 h-11 rounded-r-xl flex items-center justify-center text-[#171725] disabled:opacity-35 cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
-              </div>
+              <QuantityStepper
+                value={qty}
+                min={1}
+                max={safeStock}
+                disabled={isOutOfStock}
+                onChange={setQty}
+                itemName={product.namaProduk}
+                size="md"
+              />
 
               <button
                 type="button"
                 disabled={isOutOfStock}
                 onClick={handleAddMainProduct}
-                className={`h-11 inline-flex items-center justify-center gap-1.5 rounded-xl font-bold px-3.5 text-xs transition-colors cursor-pointer ${
+                className={`h-11 inline-flex items-center justify-center gap-1.5 rounded-[10px] font-semibold px-3.5 text-xs transition-[background-color,transform] duration-150 cursor-pointer ${
                   isOutOfStock
-                    ? 'bg-slate-200 text-[#5F6479] cursor-not-allowed'
-                    : 'bg-[#4737FF] hover:bg-[#3529BF] text-white shadow-sm shadow-[#4737FF]/25'
+                    ? 'bg-[var(--ff-bg)] text-[var(--ff-text-tertiary)] border border-[var(--ff-border)] cursor-not-allowed'
+                    : 'bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white active:scale-[0.98]'
                 }`}
               >
-                <ShoppingBag className="w-4 h-4 shrink-0" />
-                <span>{isOutOfStock ? 'Habis' : '+ Keranjang'}</span>
+                <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{isOutOfStock ? 'Habis' : 'Tambah'}</span>
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Toast "Ditambahkan ke keranjang" dengan tautan "Lihat keranjang" */}
+      {/* Toast "Ditambahkan ke keranjang" */}
       {toastProduct && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-16 lg:top-6 inset-x-4 sm:inset-x-auto sm:right-4 sm:w-full sm:max-w-sm z-[55] rounded-2xl bg-white border border-[#E6E8F0] shadow-lg p-3.5 flex items-center justify-between gap-3"
+          className="fixed top-20 inset-x-4 sm:inset-x-auto sm:right-4 sm:w-full sm:max-w-sm z-[55] rounded-[12px] bg-[var(--ff-surface)] border border-[var(--ff-border)] shadow-sm p-3.5 flex items-center justify-between gap-3"
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#0F5132] flex items-center justify-center shrink-0">
-              <Check className="w-4 h-4" />
+            <div className="w-8 h-8 rounded-[10px] bg-[#ECFDF5] text-[#0F5132] flex items-center justify-center shrink-0">
+              <Check className="w-4 h-4" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-bold text-[#171725]">
+              <p className="text-xs font-semibold text-[var(--ff-text-primary)]">
                 Ditambahkan ke keranjang
               </p>
-              <p className="text-xs text-[#5F6479] truncate">{toastProduct}</p>
+              <p className="text-xs text-[var(--ff-text-tertiary)] truncate">
+                {toastProduct}
+              </p>
             </div>
           </div>
 
@@ -1331,14 +1220,14 @@ function ProductDetailInner({ productId }: { productId: string }) {
               setToastProduct(null);
               setIsCartDrawerOpen(true);
             }}
-            className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#4737FF]/10 hover:bg-[#4737FF] text-[#4737FF] hover:text-white text-xs font-bold transition-colors shrink-0 cursor-pointer"
+            className="min-h-[38px] px-3 py-1.5 rounded-[10px] bg-[var(--ff-pill-indigo-bg)] hover:bg-[var(--ff-primary)] text-[var(--ff-primary)] hover:text-white text-xs font-semibold transition-colors shrink-0 cursor-pointer"
           >
             Lihat keranjang
           </button>
         </div>
       )}
 
-      {/* Drawer Keranjang (Menggantikan Panel Keranjang Permanen) */}
+      {/* Drawer Keranjang */}
       {mounted &&
         isCartDrawerOpen &&
         createPortal(
@@ -1351,11 +1240,11 @@ function ProductDetailInner({ productId }: { productId: string }) {
             <div
               aria-hidden="true"
               onClick={() => setIsCartDrawerOpen(false)}
-              className="fixed inset-0 bg-slate-950/40 backdrop-blur-[2px] transition-opacity"
+              className="fixed inset-0 bg-slate-950/40 transition-opacity"
             />
             <aside
               onClick={(e) => e.stopPropagation()}
-              className="relative z-10 w-full max-w-sm bg-white h-full shadow-xl border-l border-[#E6E8F0] p-5 flex flex-col justify-between"
+              className="relative z-10 w-full max-w-sm bg-[var(--ff-surface)] h-full shadow-sm border-l border-[var(--ff-border)] p-5 flex flex-col justify-between"
             >
               <div className="flex-1 overflow-y-auto pr-1">
                 <div className="flex items-center justify-between pb-4 mb-4 border-b border-[#E6E8F0]">
@@ -1368,8 +1257,8 @@ function ProductDetailInner({ productId }: { productId: string }) {
                         Keranjang Anda
                       </h2>
                       <p className="text-xs text-[#5F6479] tabular-nums">
-                        {numberFormatterId.format(cartProductCount)} produk (
-                        {numberFormatterId.format(totalCartQty)} pcs)
+                        {formatAngka(cartProductCount)} produk (
+                        {formatAngka(totalCartQty)} pcs)
                       </p>
                     </div>
                   </div>
@@ -1477,7 +1366,7 @@ function ProductDetailInner({ productId }: { productId: string }) {
                               <Minus className="w-3.5 h-3.5" />
                             </button>
                             <span className="text-xs font-bold text-[#171725] min-w-[24px] text-center tabular-nums">
-                              {numberFormatterId.format(safeItemQty)}
+                              {formatAngka(safeItemQty)}
                             </span>
                             <button
                               type="button"
@@ -1524,14 +1413,14 @@ function ProductDetailInner({ productId }: { productId: string }) {
                 href={displayCartItems.length > 0 ? '/cart' : '#'}
                 aria-disabled={displayCartItems.length === 0}
                 onClick={() => setIsCartDrawerOpen(false)}
-                className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl py-3 px-4 text-sm font-bold transition-colors ${
+                className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-[10px] py-3 px-4 text-sm font-semibold transition-colors ${
                   displayCartItems.length > 0
-                    ? 'bg-[#C2410C] hover:bg-[#9A3412] text-white shadow-xs'
-                    : 'bg-slate-100 text-[#5F6479] pointer-events-none'
+                    ? 'bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white'
+                    : 'bg-[var(--ff-bg)] text-[var(--ff-text-tertiary)] pointer-events-none'
                 }`}
               >
-                <span>Lihat Keranjang</span>
-                <ArrowRight className="w-4 h-4" />
+                <span>Lihat keranjang</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </Link>
               </div>
             </aside>
@@ -1546,22 +1435,22 @@ function ProductDetailInner({ productId }: { productId: string }) {
           aria-modal="true"
           aria-label={`Pratinjau gambar ${product.namaProduk}`}
           onClick={() => setIsLightboxOpen(false)}
-          className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative max-w-2xl w-full bg-white rounded-2xl p-3 shadow-2xl border border-[#E6E8F0]"
+            className="relative max-w-2xl w-full bg-[var(--ff-surface)] rounded-[12px] p-3 shadow-sm border border-[var(--ff-border)]"
           >
             <button
               type="button"
               onClick={() => setIsLightboxOpen(false)}
               aria-label="Tutup pratinjau gambar"
-              className="absolute top-5 right-5 z-10 w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-white/95 hover:bg-white text-[#171725] border border-[#E6E8F0] flex items-center justify-center shadow-sm cursor-pointer"
+              className="absolute top-5 right-5 z-10 w-11 h-11 sm:w-9 sm:h-9 rounded-[10px] bg-[var(--ff-surface)] hover:bg-[var(--ff-bg)] text-[var(--ff-text-primary)] border border-[var(--ff-border)] flex items-center justify-center shadow-xs cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
 
-            <div className="aspect-square w-full rounded-xl overflow-hidden bg-slate-50 flex items-center justify-center">
+            <div className="aspect-square w-full rounded-[10px] overflow-hidden bg-[var(--ff-bg)] flex items-center justify-center">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={activeImageUrl}
@@ -1570,7 +1459,7 @@ function ProductDetailInner({ productId }: { productId: string }) {
               />
             </div>
 
-            <p className="text-center text-sm font-bold text-[#171725] mt-2.5">
+            <p className="text-center text-sm font-semibold text-[var(--ff-text-primary)] mt-2.5">
               {product.namaProduk}
             </p>
           </div>
@@ -1585,10 +1474,10 @@ export default function ProductDetailPage() {
     <Suspense
       fallback={
         <div className="lezzat-shell">
-          <ShopSidebar />
+          <ShopSidebar hideMobileTopbar />
           <main className="lezzat-main">
             <div className="max-w-[1200px] mx-auto">
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 animate-pulse h-96" />
+              <div className="bg-[var(--ff-surface)] rounded-[12px] border border-[var(--ff-border)] p-8 ff-shimmer h-96" />
             </div>
           </main>
         </div>

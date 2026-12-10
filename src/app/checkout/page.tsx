@@ -46,10 +46,10 @@ import { saveCachedOrderSession } from '@/lib/session';
 import {
   evaluateCartItemPricing,
   formatEstimasiTiba,
-  formatRupiah,
   getErrorMessage,
   isSettledPaymentStatus,
 } from '@/lib/utils';
+import { formatDesimal, formatRupiah, getWibYmdFromMs } from '@/lib/format';
 import { useAuthStore } from '@/store/auth-store';
 import {
   buildCartSignature,
@@ -77,6 +77,8 @@ import {
   PaymentResponse,
 } from '@/types/api';
 import ShopSidebar from '@/components/shop/sidebar';
+import { ShopHeader } from '@/components/shop/shop-header';
+import { PageHeading } from '@/components/shop/page-heading';
 import { LencanaSumberRute } from '@/components/admin/lencana-sumber-rute';
 import {
   CheckoutStepId,
@@ -91,7 +93,7 @@ const PemilihLokasi = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="h-[340px] sm:h-[400px] w-full rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] animate-pulse flex items-center justify-center text-sm font-semibold text-[#5F6479]">
+      <div className="h-[340px] sm:h-[400px] w-full rounded-[12px] border border-[var(--ff-border)] ff-shimmer flex items-center justify-center text-sm font-semibold text-[var(--ff-text-secondary)]">
         Memuat peta pemilih lokasi...
       </div>
     ),
@@ -178,13 +180,7 @@ const checkoutSchema = z.object({
 type CheckoutFormValues = z.infer<typeof checkoutSchema>;
 
 function getWibYmdOffset(offsetDays = 0): string {
-  const wibDate = new Date(
-    Date.now() + 7 * 60 * 60 * 1000 + offsetDays * 24 * 60 * 60 * 1000
-  );
-  const yyyy = wibDate.getUTCFullYear();
-  const mm = String(wibDate.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(wibDate.getUTCDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
+  return getWibYmdFromMs(Date.now(), offsetDays);
 }
 
 function formatYmdLabel(ymd: string): string {
@@ -209,10 +205,7 @@ function extractJamMenitWib(raw?: string | null): string | null {
 }
 
 function formatJarakKm(km: number): string {
-  return km.toLocaleString('id-ID', {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  });
+  return formatDesimal(km, { minDecimals: 1, maxDecimals: 1 });
 }
 
 function isOutOfRangeMessage(message: string | null): boolean {
@@ -323,12 +316,12 @@ function SlotDateGroup({
                 disabled={isDisabled}
                 aria-pressed={isSelected}
                 onClick={() => onSelect(slot, ymd)}
-                className={`min-h-[68px] p-3.5 rounded-xl border text-left transition-all ${
+                className={`min-h-[68px] p-3.5 rounded-[12px] border text-left transition-[border-color,background-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] ${
                   isSelected
-                    ? 'border-2 border-[#4737FF] bg-[#E7EFFF]/70 shadow-2xs cursor-pointer'
+                    ? 'border-2 border-[var(--ff-primary)] bg-[var(--ff-pill-indigo)] cursor-pointer'
                     : isDisabled
-                      ? 'border-[#E6E8F0] bg-[#F1F3F8] opacity-75 cursor-not-allowed'
-                      : 'border-[#E6E8F0] bg-white hover:border-[#4737FF] cursor-pointer'
+                      ? 'border-[var(--ff-border)] bg-[var(--ff-surface-muted)] opacity-75 cursor-not-allowed'
+                      : 'border-[var(--ff-border)] bg-white hover:border-[var(--ff-primary)] cursor-pointer'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -1722,54 +1715,59 @@ function CheckoutPageContent() {
 
   return (
     <div className="lezzat-shell">
-      <ShopSidebar />
+      <ShopSidebar hideMobileTopbar />
 
-      <main className="lezzat-main pb-32 xl:pb-10">
-        <div className="mb-4">
+      <main className="lezzat-main pb-36 xl:pb-20">
+        <ShopHeader />
+
+        <div className="pt-4 sm:pt-5 mb-3">
           <Link
             href="/cart"
+<<<<<<< HEAD
             onClick={handleEditCart}
             className="min-h-[44px] inline-flex items-center gap-2 text-sm font-bold text-[#4B5068] hover:text-[#4737FF] transition-colors"
+=======
+            className="min-h-[44px] inline-flex items-center gap-2 text-sm font-semibold text-[var(--ff-text-secondary)] hover:text-[var(--ff-primary)] transition-colors rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)]"
+>>>>>>> 59fd697dd3b71a0ef5eb02b9dd4624d8bd435374
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Kembali ke Keranjang</span>
           </Link>
         </div>
 
-        <div className="mb-5">
-          <p className="text-xs font-extrabold tracking-[0.14em] text-[#4737FF] uppercase">
-            {user?.tipeAkun === 'B2B'
-              ? 'CHECKOUT MITRA GROSIR'
-              : 'CHECKOUT PESANAN'}
-          </p>
-          <h1 className="font-heading text-2xl sm:text-3xl font-extrabold text-[#171725] mt-1">
-            Pengiriman &amp; Pembayaran
-          </h1>
-          <p className="text-sm text-[#4B5068] mt-1 leading-relaxed">
-            Lengkapi 4 langkah singkat di bawah untuk memastikan produk beku
-            tiba aman dan tepat waktu.
-          </p>
-        </div>
+        <PageHeading
+          title="Pengiriman & Pembayaran"
+          description="Lengkapi 4 langkah singkat di bawah untuk memastikan produk beku tiba aman dan tepat waktu."
+          className="mb-5"
+        />
 
+<<<<<<< HEAD
         {!storesReady || isVerifyingRecovery ? (
           <div className="ff-card bg-white p-8 max-w-lg mx-auto my-8 space-y-4 animate-pulse">
             <div className="h-12 w-12 rounded-2xl bg-[#E6E8F0] mx-auto" />
             <div className="h-5 w-48 rounded-lg bg-[#E6E8F0] mx-auto" />
             <div className="h-4 w-64 rounded-lg bg-[#F1F3F8] mx-auto" />
+=======
+        {!mounted ? (
+          <div className="ff-card bg-white p-8 max-w-lg mx-auto my-8 space-y-4">
+            <div className="h-12 w-12 rounded-[12px] ff-shimmer mx-auto" />
+            <div className="h-5 w-48 rounded-lg ff-shimmer mx-auto" />
+            <div className="h-4 w-64 rounded-lg ff-shimmer mx-auto" />
+>>>>>>> 59fd697dd3b71a0ef5eb02b9dd4624d8bd435374
           </div>
         ) : isAdminAccount ? (
           <div
             role="status"
-            className="ff-card bg-white p-8 text-center max-w-lg mx-auto my-8 space-y-4 border border-orange-200"
+            className="ff-card bg-white p-8 text-center max-w-lg mx-auto my-8 space-y-4 border border-[#FED7AA]"
           >
-            <div className="w-12 h-12 rounded-2xl bg-orange-50 border border-orange-200 text-[#F75C03] flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 rounded-[12px] bg-[#FFF7ED] border border-[#FED7AA] text-[var(--ff-accent-text)] flex items-center justify-center mx-auto">
               <AlertTriangle className="w-6 h-6" />
             </div>
             <div className="space-y-1.5">
-              <h2 className="font-heading text-xl font-extrabold text-[#171725]">
+              <h2 className="font-heading text-xl font-bold text-[var(--ff-text-primary)]">
                 Akun Admin Tidak Dapat Melakukan Checkout
               </h2>
-              <p className="text-sm text-[#4B5068] leading-relaxed">
+              <p className="text-sm text-[var(--ff-text-secondary)] leading-relaxed">
                 Akun bertipe <strong>ADMIN</strong> hanya digunakan untuk
                 mengelola toko, stok, dan pengiriman. Untuk berbelanja sebagai
                 pelanggan, silakan keluar terlebih dahulu lalu masuk menggunakan
@@ -1779,14 +1777,14 @@ function CheckoutPageContent() {
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
               <Link
                 href="/admin/dashboard"
-                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white text-sm font-semibold active:scale-[0.98] transition-[background-color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] focus-visible:ring-offset-2"
               >
                 <span>Buka Panel Admin</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
                 href="/"
-                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-[#E6E8F0] bg-white hover:bg-[#F8FAFF] text-[#171725] text-sm font-bold transition-colors"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[10px] border border-[var(--ff-border)] bg-white hover:bg-[var(--ff-bg)] text-[var(--ff-text-primary)] text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)]"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Kembali ke Katalog</span>
@@ -1798,14 +1796,16 @@ function CheckoutPageContent() {
           !infoNotice &&
           !isCompletingOrder ? (
           <div className="ff-card bg-white p-8 text-center max-w-lg mx-auto my-8 space-y-4">
-            <ShoppingBag className="w-12 h-12 text-[#ACA5FF] mx-auto" />
+            <div className="w-12 h-12 rounded-[12px] bg-[var(--ff-pill-indigo)] text-[var(--ff-primary)] flex items-center justify-center mx-auto">
+              <ShoppingBag className="w-6 h-6" />
+            </div>
             <div className="space-y-1.5">
-              <h2 className="font-heading text-xl font-extrabold text-[#171725]">
+              <h2 className="font-heading text-xl font-bold text-[var(--ff-text-primary)]">
                 {items.length === 0
                   ? 'Keranjang Belanja Kosong'
                   : 'Belum Ada Produk yang Dipilih'}
               </h2>
-              <p className="text-sm text-[#4B5068] leading-relaxed">
+              <p className="text-sm text-[var(--ff-text-secondary)] leading-relaxed">
                 {items.length === 0
                   ? 'Tambahkan produk frozen food pilihan Anda terlebih dahulu di keranjang sebelum melanjutkan ke checkout.'
                   : 'Belum ada produk yang tercentang untuk checkout. Silakan kembali ke keranjang dan pilih minimal 1 produk.'}
@@ -1814,8 +1814,12 @@ function CheckoutPageContent() {
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
               <Link
                 href="/cart"
+<<<<<<< HEAD
                 onClick={handleEditCart}
                 className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150"
+=======
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white text-sm font-semibold active:scale-[0.98] transition-[background-color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] focus-visible:ring-offset-2"
+>>>>>>> 59fd697dd3b71a0ef5eb02b9dd4624d8bd435374
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Kembali ke Keranjang</span>
@@ -1823,7 +1827,7 @@ function CheckoutPageContent() {
               {items.length === 0 && (
                 <Link
                   href="/"
-                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-[#E6E8F0] bg-white hover:bg-[#F8FAFF] text-[#171725] text-sm font-bold transition-colors"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-[10px] border border-[var(--ff-border)] bg-white hover:bg-[var(--ff-bg)] text-[var(--ff-text-primary)] text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)]"
                 >
                   <span>Lihat Katalog</span>
                   <ArrowRight className="w-4 h-4" />
@@ -1867,7 +1871,7 @@ function CheckoutPageContent() {
                           <Check className="w-4 h-4" />
                         </span>
                         <div className="min-w-0">
-                          <p className="text-xs font-extrabold uppercase tracking-wide text-[#0F5132]">
+                          <p className="text-[13px] font-semibold text-[#0F5132]">
                             1. Alamat &amp; Lokasi
                           </p>
                           <p className="text-sm font-bold text-[#171725] truncate mt-0.5">
@@ -1952,10 +1956,10 @@ function CheckoutPageContent() {
                             void alamatRegister.onChange(e);
                             handleManualAlamatChange();
                           }}
-                          className={`w-full rounded-xl border bg-[#F8FAFF] focus:bg-white px-3.5 py-3 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:outline-none disabled:bg-[#F1F3F8] transition-colors ${
+                          className={`w-full rounded-[10px] border bg-white px-3.5 py-3 text-base sm:text-sm text-[var(--ff-text-primary)] placeholder:text-[var(--ff-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--ff-primary)]/20 disabled:bg-[var(--ff-surface-muted)] transition-colors ${
                             errors.alamatTujuan
-                              ? 'border-[#E5484D] focus:border-[#E5484D]'
-                              : 'border-[#E6E8F0] focus:border-[#4737FF]'
+                              ? 'border-[var(--ff-danger)] focus:border-[var(--ff-danger)] focus:ring-[var(--ff-danger)]/20'
+                              : 'border-[var(--ff-border)] focus:border-[var(--ff-primary)]'
                           }`}
                         />
                         {geocodeStatus === 'success' && (
@@ -2092,7 +2096,7 @@ function CheckoutPageContent() {
                               className="rounded-2xl border border-[#159A68]/35 bg-[#ECFDF5] p-4 space-y-2"
                             >
                               <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-[#0F5132]">
+                                <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#0F5132]">
                                   <CheckCircle2 className="w-4 h-4 text-[#159A68]" />
                                   <span>Titik lokasi terkonfirmasi</span>
                                 </span>
@@ -2146,8 +2150,8 @@ function CheckoutPageContent() {
                                   </p>
                                 </div>
                               </div>
-                              <div className="rounded-xl bg-white/90 border border-[#FED7AA] p-3 text-sm text-[#171725] space-y-1.5">
-                                <p className="text-xs font-extrabold uppercase tracking-wide text-[#9A3412]">
+                              <div className="rounded-[12px] bg-white border border-[#FED7AA] p-3 text-sm text-[var(--ff-text-primary)] space-y-1.5">
+                                <p className="text-[13px] font-semibold text-[#9A3412]">
                                   Saran untuk Anda
                                 </p>
                                 <ul className="list-disc list-inside space-y-1 text-sm text-[#4B5068]">
@@ -2224,7 +2228,7 @@ function CheckoutPageContent() {
                           type="button"
                           disabled={isEstimating}
                           onClick={handleAdvanceFromStep1}
-                          className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:opacity-60 text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer disabled:cursor-not-allowed"
+                          className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] disabled:opacity-60 text-white text-sm font-semibold active:scale-[0.98] transition-[background-color,transform] duration-150 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] focus-visible:ring-offset-2"
                         >
                           <span>Lanjut ke Pengiriman</span>
                           <ArrowRight className="w-4 h-4" />
@@ -2249,7 +2253,7 @@ function CheckoutPageContent() {
                           <Check className="w-4 h-4" />
                         </span>
                         <div className="min-w-0">
-                          <p className="text-xs font-extrabold uppercase tracking-wide text-[#0F5132]">
+                          <p className="text-[13px] font-semibold text-[#0F5132]">
                             2. Pengiriman
                           </p>
                           <p className="text-sm font-bold text-[#171725] truncate mt-0.5">
@@ -2381,10 +2385,10 @@ function CheckoutPageContent() {
                               disabled={Boolean(pendingOrder)}
                               aria-pressed={slotMode === 'SECEPATNYA'}
                               onClick={() => handleChooseSlotMode('SECEPATNYA')}
-                              className={`min-h-[84px] p-4 rounded-2xl border-2 text-left transition-all cursor-pointer disabled:opacity-60 ${
+                              className={`min-h-[84px] p-4 rounded-[12px] border-2 text-left transition-[border-color,background-color] duration-150 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] ${
                                 slotMode === 'SECEPATNYA'
-                                  ? 'border-[#4737FF] bg-[#E7EFFF]/55 shadow-2xs'
-                                  : 'border-[#E6E8F0] bg-white hover:border-[#ACA5FF]'
+                                  ? 'border-[var(--ff-primary)] bg-[var(--ff-pill-indigo)]'
+                                  : 'border-[var(--ff-border)] bg-white hover:border-[var(--ff-primary-border)]'
                               }`}
                             >
                               <div className="flex items-start justify-between gap-2">
@@ -2409,10 +2413,10 @@ function CheckoutPageContent() {
                               disabled={Boolean(pendingOrder)}
                               aria-pressed={slotMode === 'SLOT'}
                               onClick={() => handleChooseSlotMode('SLOT')}
-                              className={`min-h-[84px] p-4 rounded-2xl border-2 text-left transition-all cursor-pointer disabled:opacity-60 ${
+                              className={`min-h-[84px] p-4 rounded-[12px] border-2 text-left transition-[border-color,background-color] duration-150 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] ${
                                 slotMode === 'SLOT'
-                                  ? 'border-[#4737FF] bg-[#E7EFFF]/55 shadow-2xs'
-                                  : 'border-[#E6E8F0] bg-white hover:border-[#ACA5FF]'
+                                  ? 'border-[var(--ff-primary)] bg-[var(--ff-pill-indigo)]'
+                                  : 'border-[var(--ff-border)] bg-white hover:border-[var(--ff-primary-border)]'
                               }`}
                             >
                               <div className="flex items-start justify-between gap-2">
@@ -2517,7 +2521,7 @@ function CheckoutPageContent() {
                                               setCustomSlotDate(e.target.value);
                                               setSlotValidationError(null);
                                             }}
-                                            className="w-full min-h-[44px] rounded-xl border border-[#E6E8F0] bg-white pl-10 pr-3.5 py-2 text-base sm:text-sm text-[#171725] focus:border-[#4737FF] focus:outline-none disabled:bg-[#F1F3F8]"
+                                            className="w-full min-h-[44px] rounded-[10px] border border-[var(--ff-border)] bg-white pl-10 pr-3.5 py-2 text-base sm:text-sm text-[var(--ff-text-primary)] focus:border-[var(--ff-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--ff-primary)]/20 disabled:bg-[var(--ff-surface-muted)]"
                                           />
                                         </div>
                                       </div>
@@ -2567,7 +2571,7 @@ function CheckoutPageContent() {
                         <button
                           type="button"
                           onClick={handleAdvanceFromStep2}
-                          className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer"
+                          className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white text-sm font-semibold active:scale-[0.98] transition-[background-color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] focus-visible:ring-offset-2"
                         >
                           <span>Lanjut ke Pembayaran</span>
                           <ArrowRight className="w-4 h-4" />
@@ -2592,7 +2596,7 @@ function CheckoutPageContent() {
                           <Check className="w-4 h-4" />
                         </span>
                         <div className="min-w-0">
-                          <p className="text-xs font-extrabold uppercase tracking-wide text-[#0F5132]">
+                          <p className="text-[13px] font-semibold text-[#0F5132]">
                             3. Pembayaran
                           </p>
                           <p className="text-sm font-bold text-[#171725] truncate mt-0.5">
@@ -2653,10 +2657,10 @@ function CheckoutPageContent() {
                             disabled={Boolean(pendingOrder)}
                             aria-pressed={selectedMetodePay === 'QRIS'}
                             onClick={() => setValue('metodePay', 'QRIS')}
-                            className={`min-h-[76px] p-4 rounded-2xl border-2 text-left transition-all cursor-pointer disabled:opacity-60 ${
+                            className={`min-h-[76px] p-4 rounded-[12px] border-2 text-left transition-[border-color,background-color] duration-150 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] ${
                               selectedMetodePay === 'QRIS'
-                                ? 'border-[#4737FF] bg-[#E7EFFF]/60'
-                                : 'border-[#E6E8F0] hover:border-[#ACA5FF] bg-[#F8FAFF]'
+                                ? 'border-[var(--ff-primary)] bg-[var(--ff-pill-indigo)]'
+                                : 'border-[var(--ff-border)] hover:border-[var(--ff-primary-border)] bg-white'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
@@ -2679,10 +2683,10 @@ function CheckoutPageContent() {
                             disabled={Boolean(pendingOrder)}
                             aria-pressed={selectedMetodePay === 'TRANSFER'}
                             onClick={() => setValue('metodePay', 'TRANSFER')}
-                            className={`min-h-[76px] p-4 rounded-2xl border-2 text-left transition-all cursor-pointer disabled:opacity-60 ${
+                            className={`min-h-[76px] p-4 rounded-[12px] border-2 text-left transition-[border-color,background-color] duration-150 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] ${
                               selectedMetodePay === 'TRANSFER'
-                                ? 'border-[#4737FF] bg-[#E7EFFF]/60'
-                                : 'border-[#E6E8F0] hover:border-[#ACA5FF] bg-[#F8FAFF]'
+                                ? 'border-[var(--ff-primary)] bg-[var(--ff-pill-indigo)]'
+                                : 'border-[var(--ff-border)] hover:border-[var(--ff-primary-border)] bg-white'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
@@ -2721,7 +2725,7 @@ function CheckoutPageContent() {
                           disabled={Boolean(pendingOrder)}
                           placeholder="Contoh: Tolong titipkan di satpam jika sedang tidak di rumah"
                           {...register('catatan')}
-                          className="w-full min-h-[44px] rounded-xl border border-[#E6E8F0] bg-[#F8FAFF] focus:bg-white px-3.5 py-2.5 text-base sm:text-sm text-[#171725] placeholder:text-[#5F6479] focus:border-[#4737FF] focus:outline-none disabled:bg-[#F1F3F8] transition-colors"
+                          className="w-full min-h-[44px] rounded-[10px] border border-[var(--ff-border)] bg-white px-3.5 py-2.5 text-base sm:text-sm text-[var(--ff-text-primary)] placeholder:text-[var(--ff-text-muted)] focus:border-[var(--ff-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--ff-primary)]/20 disabled:bg-[var(--ff-surface-muted)] transition-colors"
                         />
                       </div>
 
@@ -2729,7 +2733,7 @@ function CheckoutPageContent() {
                         <button
                           type="button"
                           onClick={handleAdvanceFromStep3}
-                          className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white text-sm font-semibold shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer"
+                          className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] text-white text-sm font-semibold active:scale-[0.98] transition-[background-color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] focus-visible:ring-offset-2"
                         >
                           <span>Tinjau Ringkasan</span>
                           <ArrowRight className="w-4 h-4" />
@@ -2772,7 +2776,7 @@ function CheckoutPageContent() {
                   <dl className="divide-y divide-[#E6E8F0] text-sm">
                     <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <dt className="text-xs font-bold uppercase tracking-wide text-[#5F6479]">
+                        <dt className="text-[13px] font-semibold text-[var(--ff-text-secondary)]">
                           Alamat &amp; Lokasi
                         </dt>
                         <dd className="font-semibold text-[#171725] mt-0.5 break-words">
@@ -2796,7 +2800,7 @@ function CheckoutPageContent() {
 
                     <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <dt className="text-xs font-bold uppercase tracking-wide text-[#5F6479]">
+                        <dt className="text-[13px] font-semibold text-[var(--ff-text-secondary)]">
                           Pengiriman
                         </dt>
                         <dd className="font-semibold text-[#171725] mt-0.5 break-words">
@@ -2820,7 +2824,7 @@ function CheckoutPageContent() {
 
                     <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <dt className="text-xs font-bold uppercase tracking-wide text-[#5F6479]">
+                        <dt className="text-[13px] font-semibold text-[var(--ff-text-secondary)]">
                           Pembayaran
                         </dt>
                         <dd className="font-semibold text-[#171725] mt-0.5 break-words">
@@ -2895,7 +2899,7 @@ function CheckoutPageContent() {
                         disabled={
                           isSubmitting || isEstimating || Boolean(infoNotice)
                         }
-                        className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#F75C03] hover:bg-[#D94800] disabled:bg-[#F1F3F8] disabled:text-[#5F6479] text-white font-semibold py-3 px-5 text-sm shadow-sm shadow-[#F75C03]/25 active:scale-[0.98] transition-all duration-150 cursor-pointer disabled:cursor-not-allowed"
+                        className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-[10px] bg-[var(--ff-primary)] hover:bg-[var(--ff-primary-hover)] disabled:bg-[var(--ff-surface-muted)] disabled:text-[var(--ff-text-muted)] text-white font-semibold py-3 px-5 text-sm active:scale-[0.98] transition-[background-color,transform] duration-150 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ff-primary)] focus-visible:ring-offset-2"
                       >
                         {pendingOrder ? (
                           <>

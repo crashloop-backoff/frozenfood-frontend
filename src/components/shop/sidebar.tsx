@@ -3,6 +3,8 @@
 import React, {
   useState,
   useEffect,
+  useMemo,
+  useRef,
   Suspense,
   useSyncExternalStore,
 } from 'react';
@@ -31,6 +33,7 @@ import {
 } from '@/store/chat-store';
 import CustomerAvatar from '@/components/shop/customer-avatar';
 import ChatWidget from '@/components/shop/chat-widget';
+import { SHOP_SIDEBAR_TOGGLE_EVENT } from '@/components/shop/shop-header';
 import { BRAND_NAME, BRAND_TAGLINE } from '@/lib/brand';
 import { performCleanLogout } from '@/lib/session';
 
@@ -48,12 +51,17 @@ function getDesktopViewportSnapshot(): boolean {
   return window.matchMedia('(min-width: 1024px)').matches;
 }
 
-function ShopSidebarContent() {
+interface ShopSidebarProps {
+  hideMobileTopbar?: boolean;
+}
+
+function ShopSidebarContent({ hideMobileTopbar = false }: ShopSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
-  const rawCartProductCount = useCartStore((state) => state.items.length);
+  const cartItems = useCartStore((state) => state.items);
+  const rawCartProductCount = cartItems.length;
   const setChatMode = useChatStore((state) => state.setMode);
 
   const mounted = useSyncExternalStore(
@@ -76,6 +84,62 @@ function ShopSidebarContent() {
     }
   });
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const [isTopbarScrolled, setIsTopbarScrolled] = useState(false);
+  const [badgePopKey, setBadgePopKey] = useState(0);
+
+  const topbarSentinelRef = useRef<HTMLDivElement | null>(null);
+  const prevTotalQtyRef = useRef<number | null>(null);
+
+  const cartTotalQty = useMemo(() => {
+    if (!mounted) return 0;
+    return cartItems.reduce(
+      (sum, item) => sum + (Number.isFinite(item.qty) ? Math.max(1, item.qty) : 1),
+      0
+    );
+  }, [mounted, cartItems]);
+
+  useEffect(() => {
+    const handleToggleEvent = () => {
+      setIsMobileOpen((prev) => !prev);
+    };
+    window.addEventListener(SHOP_SIDEBAR_TOGGLE_EVENT, handleToggleEvent);
+    return () => {
+      window.removeEventListener(SHOP_SIDEBAR_TOGGLE_EVENT, handleToggleEvent);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (hideMobileTopbar) return;
+    const sentinel = topbarSentinelRef.current;
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const first = entries[0];
+        if (first) {
+          setIsTopbarScrolled(!first.isIntersecting);
+        }
+      },
+      { threshold: 0 }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hideMobileTopbar]);
+
+  useEffect(() => {
+    if (!mounted) return;
+    if (prevTotalQtyRef.current === null) {
+      prevTotalQtyRef.current = cartTotalQty;
+      return;
+    }
+    if (cartTotalQty > prevTotalQtyRef.current) {
+      const raf = requestAnimationFrame(() =>
+        setBadgePopKey((prev) => prev + 1)
+      );
+      prevTotalQtyRef.current = cartTotalQty;
+      return () => cancelAnimationFrame(raf);
+    }
+    prevTotalQtyRef.current = cartTotalQty;
+  }, [mounted, cartTotalQty]);
 
   useEffect(() => {
     if (!isMobileOpen) return;
@@ -150,72 +214,105 @@ function ShopSidebarContent() {
 
   return (
     <>
-      {/* Top Bar Sticky Mobile/Tablet (56px, dalam alur layout; disembunyikan di >= 1024px) */}
-      <header className="lezzat-shop-topbar">
-        <Link
-          href="/"
-          onClick={() => setIsMobileOpen(false)}
-          className="flex items-center gap-2.5 min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] rounded-lg"
-        >
-          <div className="w-8 h-8 rounded-xl bg-[#4737FF] text-white flex items-center justify-center shrink-0 shadow-xs">
-            <Snowflake className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <span className="font-heading text-sm font-bold text-[#171725] block leading-tight truncate">
-              {BRAND_NAME}
-            </span>
-            <span className="text-xs font-medium text-[#5F6479] block leading-tight truncate">
-              Segar Beku -18°C
-            </span>
-          </div>
-        </Link>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <Link
-            href="/cart"
-            onClick={() => setIsMobileOpen(false)}
-            aria-label={
-              cartProductCount > 0
-                ? `Keranjang belanja (${cartProductCount} produk)`
-                : 'Keranjang belanja'
-            }
-            className="relative min-w-[44px] min-h-[44px] px-2.5 rounded-xl bg-[#F75C03] hover:bg-[#D94800] text-white inline-flex items-center justify-center gap-1.5 text-xs font-bold shadow-2xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+      {/* Top Bar Sticky Mobile/Tablet Lavender Tipis tanpa logo (56px; disembunyikan di >= 1024px) */}
+      {!hideMobileTopbar && (
+        <>
+          <div
+            ref={topbarSentinelRef}
+            aria-hidden="true"
+            className="h-px w-full pointer-events-none lg:hidden"
+          />
+          <header
+            data-scrolled={isTopbarScrolled ? 'true' : 'false'}
+            className="lezzat-shop-topbar"
           >
-            <ShoppingBag className="w-4 h-4 shrink-0" />
-            {cartProductCount > 0 && (
-              <span className="tabular-nums">{cartProductCount}</span>
-            )}
-          </Link>
+            <button
+              type="button"
+              onClick={() => setIsMobileOpen((prev) => !prev)}
+              aria-expanded={isMobileOpen}
+              aria-controls="shop-sidebar-drawer"
+              aria-label={
+                isMobileOpen
+                  ? 'Tutup menu navigasi'
+                  : 'Buka menu navigasi'
+              }
+              title="Menu navigasi"
+              className="min-w-[44px] min-h-[44px] -ml-1.5 rounded-full text-[var(--ff-text-primary)] hover:text-[var(--ff-primary)] hover:bg-[var(--ff-pill-indigo-bg)] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ff-primary)]"
+            >
+              <Menu className="w-5 h-5" aria-hidden="true" />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setIsMobileOpen((prev) => !prev)}
-            aria-expanded={isMobileOpen}
-            aria-controls="shop-sidebar-drawer"
-            aria-label={
-              isMobileOpen
-                ? 'Tutup Menu Navigasi'
-                : 'Tampilkan Menu Navigasi'
-            }
-            title="Tampilkan Menu Navigasi"
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-[#E6E8F0] text-[#171725] hover:text-[#4737FF] hover:border-[#4737FF]/40 text-xs font-semibold transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
-          >
-            <Menu className="w-4 h-4 text-[#4737FF] shrink-0" />
-            <span>Menu</span>
-          </button>
-        </div>
-      </header>
+            <div className="flex items-center gap-2 shrink-0">
+              {activeUser ? (
+                <Link
+                  href="/profile"
+                  onClick={() => setIsMobileOpen(false)}
+                  aria-label={`Profil ${activeUser.nama}`}
+                  className="min-w-[44px] min-h-[44px] pl-1.5 pr-1.5 sm:pr-3 rounded-full bg-[var(--ff-surface)] border border-[var(--ff-header-border)] text-sm font-medium text-[var(--ff-text-primary)] hover:text-[var(--ff-primary)] inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ff-primary)]"
+                >
+                  <span className="w-8 h-8 rounded-full bg-[var(--ff-pill-indigo-strong)] text-[var(--ff-primary)] text-xs font-semibold inline-flex items-center justify-center shrink-0">
+                    {(activeUser.nama || activeUser.email || 'U')
+                      .trim()
+                      .split(/\s+/)
+                      .slice(0, 2)
+                      .map((part) => part[0]?.toUpperCase() || '')
+                      .join('')}
+                  </span>
+                  <span className="hidden sm:inline max-w-[110px] truncate">
+                    {activeUser.nama.trim().split(/\s+/)[0]}
+                  </span>
+                </Link>
+              ) : (
+                <Link
+                  href="/login"
+                  onClick={() => setIsMobileOpen(false)}
+                  aria-label="Masuk akun"
+                  className="min-w-[44px] min-h-[44px] pl-1.5 pr-1.5 sm:pr-3 rounded-full bg-[var(--ff-surface)] border border-[var(--ff-header-border)] text-sm font-medium text-[var(--ff-text-primary)] hover:text-[var(--ff-primary)] inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ff-primary)]"
+                >
+                  <span className="w-8 h-8 rounded-full bg-[var(--ff-pill-indigo-strong)] text-[var(--ff-primary)] inline-flex items-center justify-center shrink-0">
+                    <User className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                  <span className="hidden sm:inline">Masuk</span>
+                </Link>
+              )}
+
+              <Link
+                href="/cart"
+                onClick={() => setIsMobileOpen(false)}
+                aria-label={
+                  cartProductCount > 0
+                    ? `Keranjang belanja, ${cartProductCount} produk`
+                    : 'Keranjang belanja'
+                }
+                className="relative min-w-[44px] min-h-[44px] px-3 rounded-full bg-[var(--ff-pill-indigo-bg)] hover:bg-[var(--ff-pill-indigo-strong)] text-[var(--ff-primary)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ff-primary)]"
+              >
+                <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
+                {cartProductCount > 0 && (
+                  <span
+                    key={badgePopKey}
+                    className={`min-w-[20px] h-5 px-1.5 rounded-full bg-[var(--ff-accent)] text-white text-xs font-bold inline-flex items-center justify-center tabular-nums ${
+                      badgePopKey > 0 ? 'ff-badge-pop' : ''
+                    }`}
+                  >
+                    {cartProductCount}
+                  </span>
+                )}
+              </Link>
+            </div>
+          </header>
+        </>
+      )}
 
       {/* Tombol Pembuka Sidebar saat Disembunyikan di Desktop (>= 1024px) */}
       <button
         type="button"
         onClick={toggleDesktopSidebar}
         title="Tampilkan Menu Navigasi"
-        className={`fixed top-3.5 left-3.5 z-50 hidden items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-[#E6E8F0] text-[#171725] hover:text-[#4737FF] hover:border-[#4737FF]/40 shadow-sm text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
+        className={`fixed top-3.5 left-3.5 z-50 hidden items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--ff-surface)] border border-[var(--ff-border)] text-[var(--ff-text-primary)] hover:text-[var(--ff-cta)] hover:border-[var(--ff-cta)]/40 shadow-sm text-xs font-medium transition-[color,border-color,background-color] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ff-cta)] ${
           isDesktopHidden ? 'lg:inline-flex' : 'lg:hidden'
         }`}
       >
-        <Menu className="w-4 h-4 text-[#4737FF]" />
+        <Menu className="w-4 h-4 text-[var(--ff-cta)]" />
         <span>Menu</span>
       </button>
 
@@ -223,7 +320,7 @@ function ShopSidebarContent() {
       {isMobileOpen && (
         <div
           onClick={() => setIsMobileOpen(false)}
-          className="fixed inset-0 z-40 bg-slate-900/30 backdrop-blur-xs lg:hidden"
+          className="fixed inset-0 z-40 bg-slate-900/30 lg:hidden"
         />
       )}
 
@@ -234,9 +331,9 @@ function ShopSidebarContent() {
         aria-modal={isMobileOpen ? true : undefined}
         aria-label="Menu navigasi pelanggan"
         inert={isDesktopViewport ? isDesktopHidden : !isMobileOpen}
-        className={`lezzat-shop-sidebar fixed lg:sticky top-0 left-0 z-50 h-dvh overflow-y-auto bg-white border-r border-[#E6E8F0] flex flex-col justify-between gap-4 transition-all duration-300 motion-reduce:transition-none shrink-0 ${
+        className={`lezzat-shop-sidebar fixed lg:sticky top-0 left-0 z-50 h-dvh overflow-y-auto bg-[var(--ff-surface)] border-r border-[var(--ff-border)] flex flex-col justify-between gap-4 transition-[transform,opacity] duration-250 motion-reduce:transition-none shrink-0 ${
           isMobileOpen
-            ? 'translate-x-0 w-64 p-4 shadow-lg visible pointer-events-auto'
+            ? 'translate-x-0 w-64 p-4 shadow-sm visible pointer-events-auto'
             : '-translate-x-full invisible pointer-events-none lg:translate-x-0'
         } ${
           isDesktopHidden
@@ -246,21 +343,21 @@ function ShopSidebarContent() {
       >
         <div className="space-y-5 min-w-[220px]">
           {/* Header Brand + Tombol Sembunyikan */}
-          <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-[#E6E8F0]">
+          <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-[var(--ff-border)]">
             <Link
               href="/"
               onClick={() => setIsMobileOpen(false)}
-              className="flex items-center gap-2.5 min-w-0 focus-visible:outline-2 focus-visible:outline-[#4737FF] rounded-lg"
+              className="flex items-center gap-2.5 min-w-0 focus-visible:outline-2 focus-visible:outline-[var(--ff-cta)] rounded-lg"
             >
-              <div className="w-9 h-9 rounded-xl bg-[#4737FF] text-white flex items-center justify-center shrink-0 shadow-xs">
+              <div className="w-9 h-9 rounded-lg bg-[var(--ff-cta)] text-white flex items-center justify-center shrink-0">
                 <Snowflake className="w-4 h-4" />
               </div>
               <div className="truncate">
-                <span className="font-heading text-sm font-bold text-[#171725] block leading-tight truncate">
+                <span className="font-heading text-sm font-semibold text-[var(--ff-text-primary)] block leading-tight truncate">
                   {BRAND_NAME}
                 </span>
-                <span className="text-xs font-medium text-[#5F6479] block mt-0.5 truncate" title={BRAND_TAGLINE}>
-                  Segar Beku -18°C
+                <span className="text-xs font-normal text-[var(--ff-text-tertiary)] block mt-0.5 truncate" title={BRAND_TAGLINE}>
+                  Rantai dingin -18°C
                 </span>
               </div>
             </Link>
@@ -276,17 +373,17 @@ function ShopSidebarContent() {
               }}
               title="Sembunyikan Sidebar"
               aria-label="Sembunyikan Sidebar"
-              className="w-11 h-11 lg:w-9 lg:h-9 rounded-xl text-[#5F6479] hover:text-[#171725] hover:bg-slate-100 flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#4737FF]"
+              className="w-11 h-11 lg:w-9 lg:h-9 rounded-xl text-[var(--ff-text-tertiary)] hover:text-[var(--ff-text-primary)] hover:bg-[var(--ff-bg)] flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--ff-cta)]"
             >
               <PanelLeftClose className="w-4 h-4 hidden lg:block" />
               <X className="w-4 h-4 lg:hidden" />
             </button>
           </div>
 
-          {/* D. Menu Navigasi Pelanggan */}
+          {/* Menu Navigasi Pelanggan */}
           <nav aria-label="Menu pelanggan" className="space-y-1">
-            <p className="px-3 text-xs font-semibold uppercase tracking-[0.06em] text-[#5F6479] mb-2">
-              MENU PELANGGAN
+            <p className="px-3 text-xs font-medium text-[var(--ff-text-tertiary)] mb-2">
+              Menu pelanggan
             </p>
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -296,10 +393,10 @@ function ShopSidebarContent() {
                   href={item.href}
                   onClick={() => setIsMobileOpen(false)}
                   aria-current={item.active ? 'page' : undefined}
-                  className={`min-h-[42px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
+                  className={`min-h-[40px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ff-cta)] ${
                     item.active
-                      ? 'bg-[#4737FF] text-white font-semibold shadow-xs'
-                      : 'text-[#4B5068] font-medium hover:bg-slate-100 hover:text-[#171725]'
+                      ? 'bg-[var(--ff-cta)] text-white font-semibold'
+                      : 'text-[var(--ff-text-secondary)] font-medium hover:bg-[var(--ff-bg)] hover:text-[var(--ff-text-primary)]'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 truncate">
@@ -308,10 +405,12 @@ function ShopSidebarContent() {
                   </div>
                   {item.badge && (
                     <span
-                      className={`px-2 py-0.5 rounded-md text-xs font-bold tabular-nums ${
+                      className={`min-w-[20px] h-5 px-1.5 rounded-full text-xs font-bold inline-flex items-center justify-center tabular-nums ${
                         item.active
-                          ? 'bg-white text-[#4737FF]'
-                          : 'bg-[#F75C03] text-white'
+                          ? 'bg-white text-[var(--ff-primary)]'
+                          : item.href === '/cart'
+                            ? 'bg-[var(--ff-accent)] text-white'
+                            : 'bg-[var(--ff-primary)] text-white'
                       }`}
                     >
                       {item.badge}
@@ -330,10 +429,10 @@ function ShopSidebarContent() {
                   setChatMode('expanded');
                 }}
                 aria-current={isOnChatRoute ? 'page' : undefined}
-                className={`min-h-[42px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF] ${
+                className={`min-h-[40px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ff-cta)] ${
                   isOnChatRoute
-                    ? 'bg-[#4737FF] text-white font-semibold shadow-xs'
-                    : 'text-[#4B5068] font-medium hover:bg-slate-100 hover:text-[#171725]'
+                    ? 'bg-[var(--ff-cta)] text-white font-semibold'
+                    : 'text-[var(--ff-text-secondary)] font-medium hover:bg-[var(--ff-bg)] hover:text-[var(--ff-text-primary)]'
                 }`}
               >
                 <div className="flex items-center gap-2.5 truncate">
@@ -342,10 +441,10 @@ function ShopSidebarContent() {
                 </div>
                 {unreadChatCount > 0 && (
                   <span
-                    className={`px-2 py-0.5 rounded-md text-xs font-bold tabular-nums ${
+                    className={`min-w-[20px] h-5 px-1.5 rounded-full text-xs font-semibold inline-flex items-center justify-center tabular-nums ${
                       isOnChatRoute
-                        ? 'bg-white text-[#4737FF]'
-                        : 'bg-[#F75C03] text-white'
+                        ? 'bg-white text-[var(--ff-cta)]'
+                        : 'bg-[var(--ff-cta)] text-white'
                     }`}
                   >
                     {unreadChatCount > 99 ? '99+' : unreadChatCount}
@@ -355,11 +454,11 @@ function ShopSidebarContent() {
             )}
 
             {activeUser?.tipeAkun === 'ADMIN' && (
-              <div className="pt-2 mt-2 border-t border-[#E6E8F0]">
+              <div className="pt-2 mt-2 border-t border-[var(--ff-border)]">
                 <Link
                   href="/admin/dashboard"
                   onClick={() => setIsMobileOpen(false)}
-                  className="min-h-[42px] flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[#4737FF]/10 text-[#4737FF] hover:bg-[#4737FF] hover:text-white text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4737FF]"
+                  className="min-h-[40px] flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[var(--ff-bg)] border border-[var(--ff-border)] text-[var(--ff-cta)] hover:bg-[var(--ff-cta)] hover:text-white text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ff-cta)]"
                 >
                   <ShieldCheck className="w-[18px] h-[18px] shrink-0" />
                   <span>Panel Admin</span>
@@ -368,16 +467,18 @@ function ShopSidebarContent() {
             )}
           </nav>
 
-          {/* Kartu "Suhu Gudang": judul 13px berat 600, isi 12-13px warna sekunder */}
-          <div className="rounded-xl bg-slate-50 border border-[#E6E8F0] p-3.5 space-y-1.5">
+          {/* Info Suhu Gudang */}
+          <div className="rounded-xl bg-[var(--ff-bg)] border border-[var(--ff-border)] p-3.5 space-y-1.5">
             <div className="flex items-center justify-between text-[13px]">
-              <span className="font-semibold text-[#171725]">Suhu Gudang</span>
-              <span className="font-bold text-[#0F5132] text-xs">
-                -18°C Segar
+              <span className="font-medium text-[var(--ff-text-primary)]">
+                Suhu gudang
+              </span>
+              <span className="font-semibold text-[var(--ff-success-text)] text-xs tabular-nums">
+                -18°C
               </span>
             </div>
-            <p className="text-xs text-[#4B5068] leading-relaxed">
-              Gratis ongkir ≤ 5 km • Sameday order sebelum 15.00 WIB.
+            <p className="text-xs text-[var(--ff-text-secondary)] leading-relaxed">
+              Gratis ongkir ≤ 5 km · Sameday sebelum 15.00 WIB
             </p>
           </div>
         </div>
@@ -446,20 +547,24 @@ function ShopSidebarContent() {
   );
 }
 
-export default function ShopSidebar() {
+export default function ShopSidebar({
+  hideMobileTopbar = false,
+}: ShopSidebarProps = {}) {
   return (
     <Suspense
       fallback={
         <>
-          <div className="lezzat-shop-topbar" aria-hidden="true" />
+          {!hideMobileTopbar && (
+            <div className="lezzat-shop-topbar" aria-hidden="true" />
+          )}
           <aside
             aria-hidden="true"
-            className="lezzat-shop-sidebar hidden lg:block w-64 shrink-0 bg-white border-r border-[#E6E8F0] p-4 h-dvh"
+            className="lezzat-shop-sidebar hidden lg:block w-64 shrink-0 bg-[var(--ff-surface)] border-r border-[var(--ff-border)] p-4 h-dvh"
           />
         </>
       }
     >
-      <ShopSidebarContent />
+      <ShopSidebarContent hideMobileTopbar={hideMobileTopbar} />
     </Suspense>
   );
 }
